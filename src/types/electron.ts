@@ -915,12 +915,35 @@ declare global {
         environment?: string;
         tenant?: string;
       }) => Promise<{ success: boolean; error?: string; errorCode?: string; status?: number }>;
+      setPressEnterAfterTargetPaste?: (enabled: boolean) => Promise<{ success: boolean; enabled: boolean }>;
+      speakText?: (
+        text: string,
+        options?: { interrupt?: boolean; rate?: number; volume?: number; timeoutMs?: number }
+      ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
+      captureResponseReadbackBaseline?: () => Promise<{
+        success: boolean;
+        kind?: "codex" | "discord";
+        targetWindow?: string;
+        baselineText?: string;
+        error?: string;
+      }>;
+      readLatestTargetResponse?: (
+        baseline: {
+          success?: boolean;
+          kind?: "codex" | "discord";
+          targetWindow?: string;
+          baselineText?: string;
+        },
+        options?: { timeoutMs?: number; intervalMs?: number; stableMs?: number }
+      ) => Promise<{ success: boolean; kind?: "codex" | "discord"; text?: string; error?: string }>;
       pasteText: (
         text: string,
         options?: {
           fromStreaming?: boolean;
           restoreClipboard?: boolean;
           allowClipboardFallback?: boolean;
+          pressEnterAfterTargetPaste?: boolean;
+          spokenCommandOnly?: boolean;
         }
       ) => Promise<void>;
       captureSelectedText?: () => Promise<
@@ -2732,11 +2755,15 @@ declare global {
       onPreviewHold?: (callback: (payload: { showCleanup: boolean }) => void) => () => void;
       onPreviewResult?: (callback: (payload: { text: string }) => void) => () => void;
       onPreviewHide?: (callback: () => void) => () => void;
+      onDictationCommandPreview?: (
+        callback: (payload: { text?: string; append?: boolean }) => void
+      ) => () => void;
       startDictationPreview?: (opts: {
         provider: string;
         model: string;
         language?: string;
         display?: boolean;
+        commandDetection?: boolean;
       }) => Promise<{ success: boolean }>;
       stopDictationPreview?: (opts?: {
         showCleanup?: boolean;

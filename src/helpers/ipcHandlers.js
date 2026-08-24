@@ -24,6 +24,11 @@ const {
 } = require("./policyResponseError");
 const { classifyAndLog } = require("./networkErrors");
 const { resolveSystemDefaultMicrophone } = require("./systemDefaultMicrophone");
+const { speakText } = require("./speechFeedback");
+const {
+  captureResponseReadbackBaseline,
+  readLatestTargetResponse,
+} = require("./responseReadback");
 // The renderer's ModelRegistry is not main-loadable; the raw registry data is
 // packaged, and the route resolver only needs {id, baseUrl} per provider.
 const transcriptionProviderBaseUrls = () =>
@@ -40,6 +45,143 @@ const serializeIpcError =
       return { error: error.message, code: error.code, messageKey: error.messageKey };
     }
   };
+
+const VSCODE_AUTO_SUBMIT_TARGET = {
+  label: "Codex chat",
+  exes: ["code.exe", "code - insiders.exe", "codium.exe"],
+  mode: "vscode-codex-chat",
+};
+
+const AUTO_SUBMIT_TARGETS = {
+  codex: VSCODE_AUTO_SUBMIT_TARGET,
+  "codex terminal": VSCODE_AUTO_SUBMIT_TARGET,
+  "vs code": VSCODE_AUTO_SUBMIT_TARGET,
+  "vs code terminal": VSCODE_AUTO_SUBMIT_TARGET,
+  vscode: VSCODE_AUTO_SUBMIT_TARGET,
+  "vscode terminal": VSCODE_AUTO_SUBMIT_TARGET,
+  code: VSCODE_AUTO_SUBMIT_TARGET,
+  "code terminal": VSCODE_AUTO_SUBMIT_TARGET,
+  "v s code": VSCODE_AUTO_SUBMIT_TARGET,
+  "v s code terminal": VSCODE_AUTO_SUBMIT_TARGET,
+  "visual studio code": VSCODE_AUTO_SUBMIT_TARGET,
+  "visual studio code terminal": VSCODE_AUTO_SUBMIT_TARGET,
+  cursor: { label: "Cursor", exes: ["cursor.exe"] },
+  windsurf: { label: "Windsurf", exes: ["windsurf.exe"] },
+  discord: { label: "Discord", exes: ["discord.exe"] },
+  notepad: { label: "Notepad", exes: ["notepad.exe"] },
+  chrome: { label: "Chrome", exes: ["chrome.exe"] },
+  edge: { label: "Edge", exes: ["msedge.exe"] },
+  browser: { label: "Browser", exes: ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe"] },
+};
+
+function normalizeAutoSubmitCommandText(text) {
+  return String(text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/g, "")
+    .replace(/[,.]+/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+function stripAutoSubmitCommandFiller(text) {
+  return text
+    .replace(/^(?:okay|ok|hey|please|um|uh|codex|open whispr|open whisper)\s+/i, "")
+    .replace(/\s+(?:please|thanks|thank you)$/i, "")
+    .trim();
+}
+
+function resolveAutoSubmitCommand(text) {
+  let normalized = stripAutoSubmitCommandFiller(normalizeAutoSubmitCommandText(text));
+  normalized = normalized.replace(/^command\s+/, "");
+  if (!normalized) return null;
+
+  if (/^(auto send|autosend|auto submit|autosubmit)( off| disabled?| false)?$/.test(normalized)) {
+    return { action: "off" };
+  }
+  if (/^(stop auto send|disable auto send|turn off auto send|switch target off|clear target)$/.test(normalized)) {
+    return { action: "off" };
+  }
+
+  const match = normalized.match(
+    /^(?:switch(?: target)? to|set(?: auto send| autosend)?(?: target)? to|auto send to|autosend to|send to|sent to|send|sent) (.+)$/
+  );
+  if (!match) return null;
+
+  const requested = match[1].trim().replace(/^(the )/, "");
+  const target = AUTO_SUBMIT_TARGETS[requested];
+  if (!target) return null;
+  return { action: "target", target, requested };
+}
+
+function getOpenWhisprUserEnvPath() {
+  return path.join(app.getPath("userData"), ".env");
+}
+
+function writeEnvValue(filePath, key, value) {
+  let lines = [];
+  try {
+    lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+  } catch {}
+
+  const nextLine = value == null ? null : `${key}=${value}`;
+  let found = false;
+  lines = lines.filter((line) => {
+    if (!line.startsWith(`${key}=`)) return true;
+    if (!found && nextLine != null) {
+      found = true;
+      return true;
+    }
+    return false;
+  });
+
+  if (nextLine != null) {
+    if (found) {
+      lines = lines.map((line) => (line.startsWith(`${key}=`) ? nextLine : line));
+    } else {
+      lines.push(nextLine);
+    }
+  }
+
+  const envText = lines.join("\n").replace(/\n{3,}/g, "\n\n").replace(/\s*$/, "\n");
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, envText);
+}
+
+function applyAutoSubmitCommand(command) {
+  const envPath = getOpenWhisprUserEnvPath();
+  if (command.action === "off") {
+    process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE = "false";
+    delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES;
+    delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE;
+    writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_VSCODE", "false");
+    writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES", null);
+    writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", null);
+    return { handled: true, message: "Auto-send target cleared" };
+  }
+
+  process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE = "true";
+  process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES = command.target.exes.join(",");
+  if (command.target.mode) {
+    process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = command.target.mode;
+  } else {
+    delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE;
+  }
+  writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_VSCODE", "true");
+  writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES", command.target.exes.join(","));
+  writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", command.target.mode || null);
+  return { handled: true, message: `Auto-send target set to ${command.target.label}` };
+}
+
+function applyPressEnterAfterTargetPasteSetting(value) {
+  const enabled = value !== false;
+  process.env.OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE = enabled ? "true" : "false";
+  writeEnvValue(
+    getOpenWhisprUserEnvPath(),
+    "OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE",
+    enabled ? "true" : "false"
+  );
+  return { success: true, enabled };
+}
 // Which diarization dialect a resolved endpoint speaks, for Custom endpoints
 // that front a known provider. Null when the host offers no known dialect.
 const diarizationHost = (endpoint) => {
@@ -2620,6 +2762,24 @@ class IPCHandlers {
       });
     });
 
+    ipcMain.handle("set-press-enter-after-target-paste", (_event, enabled) => {
+      const result = applyPressEnterAfterTargetPasteSetting(enabled);
+      debugLogger.info("Press-enter-after-target-paste setting updated", result, "clipboard");
+      return result;
+    });
+
+    ipcMain.handle("speak-text", async (_event, text, options = {}) => {
+      return speakText(text, options);
+    });
+
+    ipcMain.handle("capture-response-readback-baseline", async () => {
+      return captureResponseReadbackBaseline({ clipboardManager: this.clipboardManager });
+    });
+
+    ipcMain.handle("read-latest-target-response", async (_event, baseline, options = {}) => {
+      return readLatestTargetResponse(baseline, options);
+    });
+
     ipcMain.handle("paste-text", async (event, text, options) => {
       // An onboarding demo already puts the transcript in its own textarea from
       // the demo event, and that textarea is what has focus — pasting on top of
@@ -2650,6 +2810,16 @@ class IPCHandlers {
         }
       }
 
+      const autoSubmitCommand = resolveAutoSubmitCommand(text);
+      if (autoSubmitCommand) {
+        const result = applyAutoSubmitCommand(autoSubmitCommand);
+        debugLogger.info("Auto-submit voice command handled", result, "clipboard");
+        return { success: true, autoSubmitCommand: true, message: result.message };
+      }
+      if (options?.spokenCommandOnly) {
+        return { success: false, autoSubmitCommand: false, message: "No spoken command recognized" };
+      }
+
       // Smart spacing (#856): append a trailing space so the next paste's leading
       // space self-corrects the gap. macOS prepend-mode (getPrecedingChar) is
       // intentionally skipped here — its Accessibility read costs hundreds of ms,
@@ -2660,10 +2830,15 @@ class IPCHandlers {
       // paste lands in the field the user was dictating into, not wherever focus
       // drifted during transcription (#859). macOS handles this via
       // activateTargetPid above; Linux re-detects the target inside pasteLinux.
-      const targetWindow =
-        process.platform === "win32"
-          ? ((await this.selectionManager?.getWinTargetHwnd?.()) ?? null)
-          : null;
+      let targetWindow = null;
+      if (process.platform === "win32") {
+        const capturedTargetWindow = (await this.selectionManager?.getWinTargetHwnd?.()) ?? null;
+        const configuredTargetWindow =
+          (await this.clipboardManager.resolveWindowsConfiguredAutoSubmitTargetWindow?.(
+            capturedTargetWindow
+          )) ?? null;
+        targetWindow = configuredTargetWindow || capturedTargetWindow;
+      }
 
       await this.clipboardManager.pasteText(textToPaste, {
         ...options,
@@ -7112,6 +7287,7 @@ class IPCHandlers {
     let dictationPreviewStream = null;
     // false = headless streaming session (commit-only, no preview window).
     let dictationPreviewDisplay = true;
+    let dictationPreviewCommandDetection = false;
     // Bumped on every reset so async preview work can detect a stale session.
     let dictationPreviewGen = 0;
     // Cloud partials can arrive faster than the preview window is created. Keep
@@ -7148,17 +7324,24 @@ class IPCHandlers {
       dictationPreviewModel = null;
       dictationPreviewLanguage = null;
       dictationPreviewDisplay = true;
+      dictationPreviewCommandDetection = false;
     };
+
+    const getDictationPreviewIntervalMs = () =>
+      dictationPreviewCommandDetection && !dictationPreviewDisplay ? 4000 : 1500;
 
     const startDictationPreviewTimer = () => {
       if (!dictationPreviewTimer) {
-        dictationPreviewTimer = setInterval(() => transcribeDictationPreviewChunk(), 1500);
+        dictationPreviewTimer = setInterval(
+          () => transcribeDictationPreviewChunk(),
+          getDictationPreviewIntervalMs()
+        );
       }
     };
 
     const transcribeDictationPreviewChunk = async () => {
-      // The chunked path only feeds the preview window.
-      if (!dictationPreviewDisplay) return;
+      // The chunked path feeds the preview window and hidden spoken-command detection.
+      if (!dictationPreviewDisplay && !dictationPreviewCommandDetection) return;
       if (dictationPreviewTranscribing) return;
       if (!dictationPreviewBuffer.length) return;
 
@@ -7198,7 +7381,11 @@ class IPCHandlers {
         }
 
         if (result?.success && result.text?.trim()) {
-          this.windowManager.appendTranscriptionPreview(result.text.trim());
+          const previewText = result.text.trim();
+          if (dictationPreviewDisplay) this.windowManager.appendTranscriptionPreview(previewText);
+          if (dictationPreviewCommandDetection) {
+            this.windowManager.sendDictationCommandPreview?.(previewText, { append: true });
+          }
         } else if (result && !result.success) {
           debugLogger.warn("Dictation preview chunk returned failure", {
             error: result.error || result.message,
@@ -7972,7 +8159,7 @@ class IPCHandlers {
 
     ipcMain.handle(
       "start-dictation-preview",
-      async (_event, { provider, model, language, display = true }) => {
+      async (_event, { provider, model, language, display = true, commandDetection = false }) => {
         resetDictationPreviewState();
         const gen = dictationPreviewGen;
         dictationPreviewMode = true;
@@ -7981,6 +8168,7 @@ class IPCHandlers {
         dictationPreviewModel = model;
         dictationPreviewLanguage = language || null;
         dictationPreviewDisplay = display;
+        dictationPreviewCommandDetection = !!commandDetection;
         dictationPreviewChunkCount = 0;
         if (display) this.windowManager.showTranscriptionPreview("");
 
@@ -7988,7 +8176,11 @@ class IPCHandlers {
           try {
             const stream = await this.parakeetManager.createOnlineStream(model, {
               onUpdate: (text) => {
-                if (gen === dictationPreviewGen && text && dictationPreviewDisplay) {
+                if (gen !== dictationPreviewGen || !text) return;
+                if (dictationPreviewCommandDetection) {
+                  this.windowManager.sendDictationCommandPreview?.(text, { append: false });
+                }
+                if (dictationPreviewDisplay) {
                   this.windowManager.showTranscriptionPreview(text);
                 }
               },
@@ -8023,9 +8215,9 @@ class IPCHandlers {
         }
 
         if (gen !== dictationPreviewGen) return { success: true };
-        if (!display) {
-          // A headless session exists only to feed the online stream; without
-          // one, buffered PCM would just accumulate with no consumer.
+        if (!display && !dictationPreviewCommandDetection) {
+          // A headless session exists only to feed the online stream or spoken-command detection;
+          // without either, buffered PCM would just accumulate with no consumer.
           resetDictationPreviewState();
           return { success: true };
         }

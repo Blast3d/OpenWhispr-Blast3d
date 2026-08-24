@@ -1,0 +1,296 @@
+const { spawn } = require("child_process");
+const { killProcess } = require("../utils/process");
+const debugLogger = require("./debugLogger");
+
+const CODE_EXES = new Set(["code.exe", "code - insiders.exe", "codium.exe"]);
+const DISCORD_EXES = new Set(["discord.exe"]);
+const DEFAULT_INTERVAL_MS = 1500;
+const DEFAULT_STABLE_MS = 1800;
+const CODEX_TIMEOUT_MS = 300000;
+const DISCORD_TIMEOUT_MS = 30000;
+const MAX_RESPONSE_CHARS = 2500;
+
+function normalizeText(text) {
+  return String(text || "").replace(/\s+/g, " ").trim();
+}
+
+function truncateForSpeech(text) {
+  const normalized = normalizeText(text);
+  if (normalized.length <= MAX_RESPONSE_CHARS) return normalized;
+  return normalized.slice(0, MAX_RESPONSE_CHARS).replace(/\s+\S*$/, "") + "...";
+}
+
+function getConfiguredTargetKind() {
+  if (process.platform !== "win32") return null;
+  if (!/^true$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE || "")) return null;
+
+  const exes = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "")
+    .split(",")
+    .map((exe) => exe.trim().toLowerCase())
+    .filter(Boolean);
+  const mode = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "").trim().toLowerCase();
+
+  if (mode === "vscode-codex-chat" || exes.some((exe) => CODE_EXES.has(exe))) {
+    return "codex";
+  }
+  if (exes.some((exe) => DISCORD_EXES.has(exe))) {
+    return "discord";
+  }
+  return null;
+}
+
+function encodePowerShell(script) {
+  return Buffer.from(script, "utf16le").toString("base64");
+}
+
+function runPowerShellJson(script, payload = {}, timeoutMs = 10000) {
+  if (process.platform !== "win32") {
+    return Promise.resolve({ success: false, error: "unsupported_platform" });
+  }
+
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    let child;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    try {
+      child = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-EncodedCommand",
+          encodePowerShell(script),
+        ],
+        { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }
+      );
+    } catch (error) {
+      resolve({ success: false, error: error.message });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      killProcess(child, "SIGKILL");
+      finish({ success: false, error: "response_readback_timeout" });
+    }, timeoutMs);
+
+    child.stdout?.on("data", (data) => {
+      stdout += data.toString();
+    });
+    child.stderr?.on("data", (data) => {
+      stderr += data.toString();
+    });
+    child.on("error", (error) => finish({ success: false, error: error.message }));
+    child.on("close", (code) => {
+      if (code !== 0 && !stdout.trim()) {
+        finish({ success: false, error: stderr.trim() || `PowerShell exited with code ${code}` });
+        return;
+      }
+      const text = stdout.replace(/^#< CLIXML\s*/i, "").trim();
+      const firstBrace = text.indexOf("{");
+      const xmlStart = firstBrace >= 0 ? text.indexOf("\n<Objs", firstBrace) : -1;
+      const jsonText =
+        firstBrace >= 0
+          ? text.slice(firstBrace, xmlStart >= 0 ? xmlStart : undefined).trim()
+          : text;
+      try {
+        finish(JSON.parse(jsonText));
+      } catch (error) {
+        finish({ success: false, error: error.message, raw: text.slice(0, 500) });
+      }
+    });
+
+    child.stdin?.end(JSON.stringify(payload));
+  });
+}
+
+const CODEX_CAPTURE_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$payloadText = [Console]::In.ReadToEnd()
+$payload = if ([string]::IsNullOrWhiteSpace($payloadText)) { [pscustomobject]@{} } else { $payloadText | ConvertFrom-Json }
+$hwndText = [string]$payload.targetWindow
+if ([string]::IsNullOrWhiteSpace($hwndText)) { @{ success = $false; error = 'missing_target_window' } | ConvertTo-Json -Compress; exit 0 }
+$hwnd = [IntPtr]([Convert]::ToInt64(($hwndText -replace '^0x', ''), 16))
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+if ($null -eq $root) { @{ success = $false; error = 'root_not_found' } | ConvertTo-Json -Compress; exit 0 }
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$docRect = $null
+for ($i = 0; $i -lt $all.Count; $i++) {
+  $el = $all.Item($i)
+  $type = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.', ''
+  if ($type -ne 'Document') { continue }
+  $rect = $el.Current.BoundingRectangle
+  if ($rect.Width -lt 100 -or $rect.Height -lt 100) { continue }
+  $name = [string]$el.Current.Name
+  if ($name -eq 'Codex' -or $name -like 'vscode-webview://*') {
+    if ($null -eq $docRect -or $rect.X -gt $docRect.X) { $docRect = $rect }
+  }
+}
+if ($null -eq $docRect) { @{ success = $false; error = 'codex_document_not_found' } | ConvertTo-Json -Compress; exit 0 }
+$items = @()
+$composerY = [double]::PositiveInfinity
+$codexBusy = $false
+for ($i = 0; $i -lt $all.Count; $i++) {
+  $el = $all.Item($i)
+  $type = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.', ''
+  $rect = $el.Current.BoundingRectangle
+  if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+  if ($rect.X -lt ($docRect.X - 2) -or $rect.X -gt ($docRect.X + $docRect.Width + 2)) { continue }
+  if ($rect.Y -lt ($docRect.Y - 2) -or $rect.Y -gt ($docRect.Y + $docRect.Height + 2)) { continue }
+  if ($type -eq 'Button' -and ([string]$el.Current.Name).Trim() -eq 'Stop' -and $el.Current.IsEnabled) { $codexBusy = $true }
+  if ($type -eq 'Edit' -and ([string]$el.Current.ClassName) -like '*ProseMirror*' -and $rect.Y -lt $composerY) { $composerY = $rect.Y }
+  if ($type -ne 'Text') { continue }
+  $text = ([string]$el.Current.Name -replace '\\s+', ' ').Trim()
+  if ($text.Length -lt 2) { continue }
+  $items += [pscustomobject]@{ Text = $text; X = [double]$rect.X; Y = [double]$rect.Y; Class = [string]$el.Current.ClassName }
+}
+$items = $items | Sort-Object Y, X
+$statusItems = @($items | Where-Object { $_.Text -eq 'Response complete' })
+if ($statusItems.Count -eq 0) { @{ success = $true; status = 'waiting'; text = '' } | ConvertTo-Json -Compress; exit 0 }
+$status = $statusItems[-1]
+$chunks = @()
+$newerTurnStarted = $false
+foreach ($item in $items) {
+  if ($item.Y -le $status.Y) { continue }
+  if ($item.Y -ge $composerY) { continue }
+  if ($item.Text -eq 'You said:' -or $item.Text -eq 'User said:') { $newerTurnStarted = $true; continue }
+  if ($item.Text -eq 'ChatGPT said:' -or $item.Text -eq 'Response complete') { continue }
+  if ($item.Text -match '^(Sent\.|Running |Ran |Ask for follow-up changes|Change permissions|Select where to run the chat)$') { continue }
+  if ($item.Class -match 'sr-only') { continue }
+  $chunks += $item.Text
+}
+if ($newerTurnStarted) { @{ success = $true; status = 'waiting'; text = ''; busy = $codexBusy; completionCount = $statusItems.Count } | ConvertTo-Json -Compress; exit 0 }
+$text = (($chunks -join ' ') -replace '\\s+', ' ').Trim()
+@{ success = $true; status = if ($text) { 'complete' } else { 'waiting' }; text = $text; busy = $codexBusy; completionCount = $statusItems.Count } | ConvertTo-Json -Compress
+`;
+
+const DISCORD_CAPTURE_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$payloadText = [Console]::In.ReadToEnd()
+$payload = if ([string]::IsNullOrWhiteSpace($payloadText)) { [pscustomobject]@{} } else { $payloadText | ConvertFrom-Json }
+$hwndText = [string]$payload.targetWindow
+if ([string]::IsNullOrWhiteSpace($hwndText)) { @{ success = $false; error = 'missing_target_window' } | ConvertTo-Json -Compress; exit 0 }
+$hwnd = [IntPtr]([Convert]::ToInt64(($hwndText -replace '^0x', ''), 16))
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+if ($null -eq $root) { @{ success = $false; error = 'root_not_found' } | ConvertTo-Json -Compress; exit 0 }
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$ownName = ''
+$profileTexts = @()
+for ($i = 0; $i -lt $all.Count; $i++) {
+  $el = $all.Item($i)
+  $type = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.', ''
+  if ($type -ne 'Text') { continue }
+  $rect = $el.Current.BoundingRectangle
+  if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+  $text = ([string]$el.Current.Name -replace '\\s+', ' ').Trim()
+  if ($text.Length -lt 2) { continue }
+  if ($rect.Y -gt 1200 -and $rect.X -lt 3900) { $profileTexts += [pscustomobject]@{ Text = $text; Y = [double]$rect.Y; X = [double]$rect.X } }
+}
+$ownCandidate = $profileTexts | Sort-Object Y, X | Where-Object { $_.Text -notin @('Online','Idle','Do Not Disturb','Invisible') -and $_.Text -notmatch '#|@|^[a-z0-9_.-]{6,}$' } | Select-Object -First 1
+if ($ownCandidate) { $ownName = $ownCandidate.Text }
+$messages = @()
+for ($i = 0; $i -lt $all.Count; $i++) {
+  $el = $all.Item($i)
+  $type = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.', ''
+  if ($type -ne 'Group') { continue }
+  $class = [string]$el.Current.ClassName
+  if ($class -notlike '*message__*') { continue }
+  $rect = $el.Current.BoundingRectangle
+  if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+  $text = ([string]$el.Current.Name -replace '\\s+', ' ').Trim()
+  if ($text.Length -lt 8) { continue }
+  $parts = $text -split ' , '
+  if ($parts.Count -lt 3) { continue }
+  $author = $parts[0].Trim()
+  $body = ($parts[1..($parts.Count - 2)] -join ', ').Trim()
+  if ([string]::IsNullOrWhiteSpace($body)) { continue }
+  if ($ownName -and $author -eq $ownName) { continue }
+  $body = $body -replace '\b(Add Reaction|Message Actions|Click to react|Edit|Forward|More|View Thread)\b.*$', ''
+  $body = ($body -replace '\\s+', ' ').Trim()
+  if ($body.Length -lt 2) { continue }
+  $messages += [pscustomobject]@{ Author = $author; Text = $body; Y = [double]$rect.Y; Raw = $text }
+}
+if ($messages.Count -eq 0) { @{ success = $true; status = 'waiting'; text = ''; ownName = $ownName } | ConvertTo-Json -Compress; exit 0 }
+$message = @($messages | Sort-Object Y)[-1]
+@{ success = $true; status = 'complete'; text = ($message.Author + ' says: ' + $message.Text); author = $message.Author; ownName = $ownName } | ConvertTo-Json -Compress
+`;
+
+async function captureTargetResponse(kind, targetWindow) {
+  const script = kind === "discord" ? DISCORD_CAPTURE_SCRIPT : CODEX_CAPTURE_SCRIPT;
+  const result = await runPowerShellJson(script, { targetWindow }, 12000);
+  if (result?.success && result.text) result.text = truncateForSpeech(result.text);
+  return result;
+}
+
+async function captureResponseReadbackBaseline({ clipboardManager } = {}) {
+  const kind = getConfiguredTargetKind();
+  if (!kind) return { success: false, error: "unsupported_or_unconfigured_target" };
+  const targetWindow = await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null);
+  if (!targetWindow) return { success: false, error: "target_window_not_found", kind };
+  const capture = await captureTargetResponse(kind, targetWindow);
+  return {
+    success: true,
+    kind,
+    targetWindow,
+    baselineText: capture?.text || "",
+    baselineStatus: capture?.status || "unknown",
+  };
+}
+
+async function readLatestTargetResponse(baseline = {}, options = {}) {
+  const kind = baseline.kind || getConfiguredTargetKind();
+  const targetWindow = baseline.targetWindow;
+  if (!kind || !targetWindow) return { success: false, error: "missing_readback_target" };
+
+  const timeoutMs = Number(options.timeoutMs) || (kind === "discord" ? DISCORD_TIMEOUT_MS : CODEX_TIMEOUT_MS);
+  const intervalMs = Number(options.intervalMs) || DEFAULT_INTERVAL_MS;
+  const stableMs = Number(options.stableMs) || DEFAULT_STABLE_MS;
+  const baselineText = normalizeText(baseline.baselineText);
+  const startedAt = Date.now();
+  let lastText = "";
+  let stableSince = 0;
+  let lastBusy = false;
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const capture = await captureTargetResponse(kind, targetWindow);
+    if (!capture?.success) {
+      debugLogger.debug("Response readback capture failed", capture || {}, "clipboard");
+    } else {
+      const text = normalizeText(capture.text);
+      const busy = capture.busy === true;
+      if (capture.status === "complete" && text && text !== baselineText) {
+        if (text !== lastText || busy !== lastBusy) {
+          lastText = text;
+          lastBusy = busy;
+          stableSince = Date.now();
+        } else if (!busy && Date.now() - stableSince >= stableMs) {
+          return { success: true, kind, text: truncateForSpeech(text) };
+        }
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+
+  return { success: false, kind, error: "response_readback_timeout", lastBusy };
+}
+
+module.exports = {
+  captureResponseReadbackBaseline,
+  readLatestTargetResponse,
+};

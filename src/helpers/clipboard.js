@@ -29,6 +29,20 @@ const RESTORE_DELAYS = {
   linux_kde_wayland: 1200,
 };
 
+const DEFAULT_AUTO_SUBMIT_EXES = [
+  "code.exe",
+  "cursor.exe",
+  "windsurf.exe",
+  "code - insiders.exe",
+  "codium.exe",
+];
+
+const VS_CODE_CODEX_CHAT_AUTO_SUBMIT_EXES = new Set([
+  "code.exe",
+  "code - insiders.exe",
+  "codium.exe",
+]);
+
 // Window classes that identify terminal emulators, which expect
 // Ctrl+Shift+V/C instead of Ctrl+V/C. Mirrors terminal_classes in
 // resources/linux-fast-paste.c — keep the two lists in sync.
@@ -944,6 +958,7 @@ class ClipboardManager {
           method = nircmdPath ? "nircmd" : "powershell";
         }
         pasteResult = await this.pasteWindows(originalClipboard, {
+          ...options,
           expectedClipboardText: text,
           targetWindow: options.targetWindow,
         });
@@ -1114,12 +1129,483 @@ class ClipboardManager {
 
   async pasteWindows(originalClipboard, options = {}) {
     const fastPastePath = this.resolveWindowsFastPasteBinary();
+    const shouldAutoSubmit = await this._shouldAutoSubmitWindowsTarget(
+      options.targetWindow,
+      options
+    );
+    if (shouldAutoSubmit?.enabled && shouldAutoSubmit.targetMode === "vscode-codex-chat") {
+      const composerFocus = await this._focusWindowsVsCodeCodexComposer(
+        shouldAutoSubmit.targetWindow
+      );
+      if (!composerFocus.success) {
+        throw new Error(composerFocus.error || "Codex composer could not be focused.");
+      }
 
-    if (fastPastePath) {
-      return this.pasteWithFastPaste(fastPastePath, originalClipboard, options);
+      const result = await this.pasteWithNircmdOrPowerShell(originalClipboard, options);
+      if (shouldAutoSubmit.pressEnterAfterTargetPaste !== false) {
+        await this._sendWindowsEnter(shouldAutoSubmit);
+      }
+      return result;
     }
 
-    return this.pasteWithNircmdOrPowerShell(originalClipboard, options);
+    if (fastPastePath) {
+      return this._withWindowsAutoSubmit(
+        this.pasteWithFastPaste(fastPastePath, originalClipboard, options),
+        shouldAutoSubmit
+      );
+    }
+
+    return this._withWindowsAutoSubmit(
+      this.pasteWithNircmdOrPowerShell(originalClipboard, options),
+      shouldAutoSubmit
+    );
+  }
+
+  async _withWindowsAutoSubmit(pastePromise, autoSubmitInfo) {
+    const result = await pastePromise;
+    if (
+      autoSubmitInfo?.enabled &&
+      autoSubmitInfo.pressEnterAfterTargetPaste !== false &&
+      autoSubmitInfo.targetMode !== "vscode-codex-chat"
+    ) {
+      await this._sendWindowsEnter(autoSubmitInfo);
+    }
+    return result;
+  }
+
+  _getConfiguredWindowsAutoSubmitTargetExes() {
+    if (process.platform !== "win32") return [];
+    if (!/^true$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE || "")) return [];
+    return (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "")
+      .split(",")
+      .map((exe) => exe.trim().toLowerCase())
+      .filter(Boolean);
+  }
+
+  async resolveWindowsConfiguredAutoSubmitTargetWindow(capturedTargetWindow = null) {
+    const targetExes = this._getConfiguredWindowsAutoSubmitTargetExes();
+    if (targetExes.length === 0) return null;
+
+    const resolvedTargetWindow = await this._findWindowsMainWindowByExe(targetExes);
+    if (!resolvedTargetWindow) {
+      this.safeLog("Configured auto-submit target window not found", {
+        capturedTargetWindow,
+        targetExes,
+      });
+      return null;
+    }
+
+    if (String(resolvedTargetWindow).toLowerCase() !== String(capturedTargetWindow || "").toLowerCase()) {
+      this.safeLog("Routing paste to configured auto-submit target", {
+        capturedTargetWindow,
+        resolvedTargetWindow,
+        targetExes,
+      });
+    }
+    return resolvedTargetWindow;
+  }
+
+  _findWindowsMainWindowByExe(targetExes) {
+    return new Promise((resolve) => {
+      const escapedTargetExes = targetExes.map((exe) => exe.replace(/'/g, "''")).join(",");
+      const script = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class User32ConfiguredTarget {
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetForegroundWindow();
+}
+"@
+$targetExes = '${escapedTargetExes}'.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ }
+$foreground = [User32ConfiguredTarget]::GetForegroundWindow()
+$matches = @()
+foreach ($proc in Get-Process) {
+  if ($proc.MainWindowHandle -eq 0) { continue }
+  try {
+    $exe = if ($proc.Path) { [System.IO.Path]::GetFileName($proc.Path) } else { "$($proc.ProcessName).exe" }
+  } catch {
+    $exe = "$($proc.ProcessName).exe"
+  }
+  if ($targetExes -notcontains $exe.ToLowerInvariant()) { continue }
+  $startTime = try { $proc.StartTime } catch { [datetime]::MinValue }
+  $matches += [pscustomobject]@{
+    Hwnd = $proc.MainWindowHandle
+    Exe = $exe
+    StartTime = $startTime
+    Foreground = ($proc.MainWindowHandle -eq $foreground)
+  }
+}
+$match = $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, @{ Expression = 'StartTime'; Descending = $true } | Select-Object -First 1
+if ($match) { $match.Hwnd.ToInt64().ToString('X') }
+`;
+      const child = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          script,
+        ],
+        { windowsHide: true }
+      );
+
+      let stdout = "";
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(stdout.trim() || null);
+      };
+
+      child.stdout?.on("data", (data) => {
+        stdout += data.toString();
+      });
+      child.on("error", finish);
+      child.on("close", finish);
+      const timer = setTimeout(() => {
+        try {
+          killProcess(child, "SIGKILL");
+        } catch {}
+        finish();
+      }, 1000);
+    });
+  }
+  async _shouldAutoSubmitWindowsTarget(targetWindow, options = {}) {
+    const info = {
+      enabled: false,
+      targetWindow: targetWindow || null,
+      exeName: "",
+      reason: "not_checked",
+    };
+    if (process.platform !== "win32") {
+      info.reason = "not_windows";
+      return info;
+    }
+    if (!/^true$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE || "")) {
+      info.reason = "disabled_env";
+      this.safeLog("Auto-submit skipped", info);
+      return info;
+    }
+    info.pressEnterAfterTargetPaste =
+      !/^false$/i.test(process.env.OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE || "") &&
+      options.pressEnterAfterTargetPaste !== false;
+    if (!targetWindow) {
+      info.reason = "missing_target_window";
+      this.safeLog("Auto-submit skipped", info);
+      return info;
+    }
+
+    const exeName = await this._getWindowsTargetExeName(targetWindow);
+    const ancestorExes = await this._getWindowsTargetAncestorExeNames(targetWindow);
+    const targetExes = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "")
+      .split(",")
+      .map((exe) => exe.trim().toLowerCase())
+      .filter(Boolean);
+    const targetMode = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "")
+      .trim()
+      .toLowerCase();
+    const allowedExes = new Set(targetExes.length > 0 ? targetExes : DEFAULT_AUTO_SUBMIT_EXES);
+    const normalizedExeName = (exeName || "").toLowerCase();
+    const shellExes = new Set(["powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe"]);
+    const matchedAncestor = ancestorExes.find((exe) => allowedExes.has(exe.toLowerCase()));
+    const normalizedTargetMode = targetMode === "vscode-terminal" ? "vscode-codex-chat" : targetMode;
+    const inferredVsCodeCodexChatMode =
+      !normalizedTargetMode &&
+      targetExes.some((exe) => VS_CODE_CODEX_CHAT_AUTO_SUBMIT_EXES.has(exe.toLowerCase()));
+    info.exeName = exeName || "";
+    info.ancestorExes = ancestorExes;
+    info.allowedExes = Array.from(allowedExes);
+    info.targetMode = normalizedTargetMode || (inferredVsCodeCodexChatMode ? "vscode-codex-chat" : "");
+    info.enabled = allowedExes.has(normalizedExeName) || (shellExes.has(normalizedExeName) && !!matchedAncestor);
+    info.reason = info.enabled
+      ? matchedAncestor
+        ? "matched_editor_parent_process"
+        : "matched_target_exe"
+      : "target_exe_not_allowed";
+    this.safeLog(info.enabled ? "Auto-submit enabled for Windows target" : "Auto-submit skipped", info);
+    return info;
+  }
+
+  _getWindowsTargetExeName(targetWindow) {
+    return new Promise((resolve) => {
+      const script = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class User32 {
+  [DllImport("user32.dll")]
+  public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+}
+"@
+$hwnd = [IntPtr]([Convert]::ToInt64('${String(targetWindow).replace(/^0x/i, "")}', 16))
+$targetPid = 0
+[void][User32]::GetWindowThreadProcessId($hwnd, [ref]$targetPid)
+if ($targetPid -gt 0) {
+  try { [System.IO.Path]::GetFileName((Get-Process -Id $targetPid -ErrorAction Stop).Path) } catch { "" }
+}
+`;
+      const child = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          script,
+        ],
+        { windowsHide: true }
+      );
+
+      let stdout = "";
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(stdout.trim());
+      };
+
+      child.stdout?.on("data", (data) => {
+        stdout += data.toString();
+      });
+      child.on("error", finish);
+      child.on("close", finish);
+      const timer = setTimeout(() => {
+        try {
+          killProcess(child, "SIGKILL");
+        } catch {}
+        finish();
+      }, 750);
+    });
+  }
+
+  _getWindowsTargetAncestorExeNames(targetWindow) {
+    return new Promise((resolve) => {
+      const script = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class User32ParentWalk {
+  [DllImport("user32.dll")]
+  public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+}
+"@
+$hwnd = [IntPtr]([Convert]::ToInt64('${String(targetWindow).replace(/^0x/i, "")}', 16))
+$targetPid = 0
+[void][User32ParentWalk]::GetWindowThreadProcessId($hwnd, [ref]$targetPid)
+$names = @()
+$seen = @{}
+while ($targetPid -gt 0 -and -not $seen.ContainsKey([string]$targetPid)) {
+  $seen[[string]$targetPid] = $true
+  try {
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $targetPid" -ErrorAction Stop
+    if ($proc.ExecutablePath) { $names += [System.IO.Path]::GetFileName($proc.ExecutablePath) }
+    $targetPid = [int]$proc.ParentProcessId
+  } catch {
+    $targetPid = 0
+  }
+}
+$names -join ','
+`;
+      const child = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          script,
+        ],
+        { windowsHide: true }
+      );
+
+      let stdout = "";
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(
+          stdout
+            .trim()
+            .split(",")
+            .map((exe) => exe.trim())
+            .filter(Boolean)
+        );
+      };
+
+      child.stdout?.on("data", (data) => {
+        stdout += data.toString();
+      });
+      child.on("error", finish);
+      child.on("close", finish);
+      const timer = setTimeout(() => {
+        try {
+          killProcess(child, "SIGKILL");
+        } catch {}
+        finish();
+      }, 1000);
+    });
+  }
+
+  _focusWindowsVsCodeCodexComposer(targetWindow) {
+    return new Promise((resolve) => {
+      const hwndHex = String(targetWindow || "").replace(/^0x/i, "");
+      if (!hwndHex) {
+        resolve({ success: false, error: "Missing VS Code window handle." });
+        return;
+      }
+
+      const escapedHwnd = hwndHex.replace(/'/g, "''");
+      const script = `
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class User32CodexComposerFocus {
+  [DllImport("user32.dll")]
+  public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")]
+  public static extern bool SetForegroundWindow(IntPtr hWnd);
+}
+"@
+$hwnd = [IntPtr]([Convert]::ToInt64('${escapedHwnd}', 16))
+[void][User32CodexComposerFocus]::ShowWindowAsync($hwnd, 9)
+[void][User32CodexComposerFocus]::SetForegroundWindow($hwnd)
+Start-Sleep -Milliseconds 120
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+if ($null -eq $root) { Write-Output "ERROR root_not_found"; exit 0 }
+$editCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+$edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCondition)
+$candidateEdits = @()
+for ($i = 0; $i -lt $edits.Count; $i++) {
+  $el = $edits.Item($i)
+  if (-not $el.Current.IsEnabled -or -not $el.Current.IsKeyboardFocusable) { continue }
+  $name = $el.Current.Name
+  $class = $el.Current.ClassName
+  $score = 0
+  if ($class -match 'ProseMirror') { $score += 8 }
+  if ($name -match 'Ask for follow-up changes|Ask Codex|Message Codex|Message|follow-up|prompt') { $score += 4 }
+  if ($name -match 'Search|Filter|Find') { $score -= 6 }
+  if ($score -gt 0) {
+    $candidateEdits += [pscustomobject]@{ Element = $el; Score = $score; Index = $i; Name = $name; Class = $class }
+  }
+}
+$match = $candidateEdits | Sort-Object @{ Expression = 'Score'; Descending = $true }, @{ Expression = 'Index'; Descending = $true } | Select-Object -First 1
+if ($null -eq $match) { Write-Output "ERROR composer_not_found"; exit 0 }
+try {
+  $match.Element.SetFocus()
+  Start-Sleep -Milliseconds 80
+  Write-Output ("OK " + $match.Name)
+} catch {
+  Write-Output ("ERROR " + $_.Exception.Message)
+}
+`;
+      this.safeLog("Focusing VS Code Codex composer", { targetWindow });
+      const child = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          script,
+        ],
+        { windowsHide: true }
+      );
+
+      let stdout = "";
+      let stderr = "";
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const output = stdout.trim();
+        if (output.startsWith("OK")) {
+          resolve({ success: true, detail: output.slice(2).trim() });
+          return;
+        }
+        resolve({
+          success: false,
+          error: output || stderr.trim() || "Codex composer was not found in the VS Code window.",
+        });
+      };
+
+      child.stdout?.on("data", (data) => {
+        stdout += data.toString();
+      });
+      child.stderr?.on("data", (data) => {
+        stderr += data.toString();
+      });
+      child.on("error", (error) => {
+        stderr += error.message;
+        finish();
+      });
+      child.on("close", finish);
+      const timer = setTimeout(() => {
+        try {
+          killProcess(child, "SIGKILL");
+        } catch {}
+        stderr += "Codex composer focus timed out.";
+        finish();
+      }, 2500);
+    });
+  }
+
+  _sendWindowsEnter(autoSubmitInfo = {}) {
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        this.safeLog("Auto-submit sending Enter", autoSubmitInfo);
+        const child = spawn(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class KB { [DllImport(\"user32.dll\")] public static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo); }'; [KB]::keybd_event(0x0D, 0, 0, 0); Start-Sleep -Milliseconds 30; [KB]::keybd_event(0x0D, 0, 2, 0)",
+          ],
+          { windowsHide: true }
+        );
+
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+
+        child.on("error", finish);
+        child.on("close", finish);
+        const timer = setTimeout(() => {
+          try {
+            killProcess(child, "SIGKILL");
+          } catch {}
+          finish();
+        }, 1000);
+      }, 260);
+    });
   }
 
   async pasteWithFastPaste(fastPastePath, originalClipboard, options = {}) {

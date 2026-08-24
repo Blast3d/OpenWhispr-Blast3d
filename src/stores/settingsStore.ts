@@ -286,6 +286,12 @@ const BOOLEAN_SETTINGS = new Set([
   "meetingSileroEnabled",
   "isSignedIn",
   "autoPasteEnabled",
+  "pressEnterAfterTargetPaste",
+  "handsFreeSpokenCommands",
+  "alwaysListeningDictation",
+  "spokenFeedbackEnabled",
+  "responseReadbackEnabled",
+  "spokenCommandPrefixRequired",
   "keepTranscriptionInClipboard",
   "dataRetentionEnabled",
   "saveDiscardedTranscriptions",
@@ -643,6 +649,12 @@ export interface SettingsState
   panelStartPosition: "bottom-right" | "center" | "bottom-left";
   showTranscriptionPreview: boolean;
   autoPasteEnabled: boolean;
+  pressEnterAfterTargetPaste: boolean;
+  handsFreeSpokenCommands: boolean;
+  alwaysListeningDictation: boolean;
+  spokenFeedbackEnabled: boolean;
+  responseReadbackEnabled: boolean;
+  spokenCommandPrefixRequired: boolean;
   keepTranscriptionInClipboard: boolean;
   noteFilesEnabled: boolean;
   noteFilesPath: string;
@@ -943,6 +955,12 @@ export interface SettingsState
   setPanelStartPosition: (position: "bottom-right" | "center" | "bottom-left") => void;
   setShowTranscriptionPreview: (value: boolean) => void;
   setAutoPasteEnabled: (value: boolean) => void;
+  setPressEnterAfterTargetPaste: (value: boolean) => void;
+  setHandsFreeSpokenCommands: (value: boolean) => void;
+  setAlwaysListeningDictation: (value: boolean) => void;
+  setSpokenFeedbackEnabled: (value: boolean) => void;
+  setResponseReadbackEnabled: (value: boolean) => void;
+  setSpokenCommandPrefixRequired: (value: boolean) => void;
   setKeepTranscriptionInClipboard: (value: boolean) => void;
   setNoteFilesEnabled: (value: boolean) => void;
   setNoteFilesPath: (value: string) => void;
@@ -1392,6 +1410,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   })(),
   showTranscriptionPreview: readBoolean("showTranscriptionPreview", false),
   autoPasteEnabled: readBoolean("autoPasteEnabled", true),
+  pressEnterAfterTargetPaste: readBoolean("pressEnterAfterTargetPaste", true),
+  handsFreeSpokenCommands: readBoolean("handsFreeSpokenCommands", true),
+  alwaysListeningDictation: readBoolean("alwaysListeningDictation", false),
+  spokenFeedbackEnabled: readBoolean("spokenFeedbackEnabled", true),
+  responseReadbackEnabled: readBoolean("responseReadbackEnabled", true),
+  spokenCommandPrefixRequired: readBoolean("spokenCommandPrefixRequired", true),
   keepTranscriptionInClipboard: readBoolean("keepTranscriptionInClipboard", false),
   noteFilesEnabled: readBoolean("noteFilesEnabled", false),
   noteFilesPath: readString("noteFilesPath", ""),
@@ -2227,6 +2251,18 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   setShowTranscriptionPreview: createBooleanSetter("showTranscriptionPreview"),
   setAutoPasteEnabled: createBooleanSetter("autoPasteEnabled"),
+  setPressEnterAfterTargetPaste: (value: boolean) => {
+    if (isBrowser) {
+      localStorage.setItem("pressEnterAfterTargetPaste", String(value));
+      window.electronAPI?.setPressEnterAfterTargetPaste?.(value);
+    }
+    set({ pressEnterAfterTargetPaste: value });
+  },
+  setHandsFreeSpokenCommands: createBooleanSetter("handsFreeSpokenCommands"),
+  setAlwaysListeningDictation: createBooleanSetter("alwaysListeningDictation"),
+  setSpokenFeedbackEnabled: createBooleanSetter("spokenFeedbackEnabled"),
+  setResponseReadbackEnabled: createBooleanSetter("responseReadbackEnabled"),
+  setSpokenCommandPrefixRequired: createBooleanSetter("spokenCommandPrefixRequired"),
   setKeepTranscriptionInClipboard: createBooleanSetter("keepTranscriptionInClipboard"),
   setNoteFilesEnabled: createBooleanSetter("noteFilesEnabled"),
   setNoteFilesPath: createStringSetter("noteFilesPath"),

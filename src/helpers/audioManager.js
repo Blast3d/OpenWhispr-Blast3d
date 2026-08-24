@@ -1251,12 +1251,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         localTranscriptionProvider,
         whisperModel,
         parakeetModel,
+        handsFreeSpokenCommands,
       } = getSettings();
       const isNvidia = localTranscriptionProvider === "nvidia";
       // Online models stream+commit during capture, so PCM runs even with preview off.
       const streamingCommit = useLocalWhisper && isNvidia && isOnlineParakeetModel(parakeetModel);
       this._streamingCommitActive = false;
-      if (useLocalWhisper && (showTranscriptionPreview || streamingCommit)) {
+      if (useLocalWhisper && (showTranscriptionPreview || streamingCommit || handsFreeSpokenCommands)) {
         try {
           this._previewAudioContext = new AudioContext({ sampleRate: 16000 });
           this._previewSource = this._previewAudioContext.createMediaStreamSource(micStream);
@@ -1286,6 +1287,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               showTranscriptionPreview,
               this.voiceAgentRequested
             ),
+            commandDetection: !!handsFreeSpokenCommands,
           });
           this._streamingCommitActive = streamingCommit;
         } catch (e) {

@@ -1213,6 +1213,15 @@ class WindowManager {
     this.mainWindow.webContents.send("preview-append", text);
   }
 
+  sendDictationCommandPreview(text, options = {}) {
+    if (this._onboardingActive) return;
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
+    this.mainWindow.webContents.send("dictation-command-preview", {
+      text,
+      append: !!options.append,
+    });
+  }
+
   holdTranscriptionPreview(options = {}) {
     if (this._onboardingActive) return;
     if (!this.mainWindow || this.mainWindow.isDestroyed()) return;

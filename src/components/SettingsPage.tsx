@@ -865,6 +865,18 @@ export default function SettingsPage({
     setShowTranscriptionPreview,
     autoPasteEnabled,
     setAutoPasteEnabled,
+    pressEnterAfterTargetPaste,
+    setPressEnterAfterTargetPaste,
+    handsFreeSpokenCommands,
+    setHandsFreeSpokenCommands,
+    alwaysListeningDictation,
+    setAlwaysListeningDictation,
+    spokenFeedbackEnabled,
+    setSpokenFeedbackEnabled,
+    responseReadbackEnabled,
+    setResponseReadbackEnabled,
+    spokenCommandPrefixRequired,
+    setSpokenCommandPrefixRequired,
     keepTranscriptionInClipboard,
     setKeepTranscriptionInClipboard,
     floatingIconAutoHide,
@@ -1218,6 +1230,9 @@ export default function SettingsPage({
     readAutoStartState().finally(() => setAutoStartLoading(false));
   }, [readAutoStartState]);
 
+  useEffect(() => {
+    window.electronAPI?.setPressEnterAfterTargetPaste?.(pressEnterAfterTargetPaste);
+  }, [pressEnterAfterTargetPaste]);
   useEffect(() => {
     window.electronAPI?.syncNotificationPreferences?.({
       notificationsEnabled,
@@ -2655,6 +2670,89 @@ export default function SettingsPage({
                     description={t("settingsPage.general.clipboard.autoPasteDescription")}
                   >
                     <Toggle checked={autoPasteEnabled} onChange={setAutoPasteEnabled} />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.pressEnterAfterTargetPaste")}
+                    description={t(
+                      "settingsPage.general.clipboard.pressEnterAfterTargetPasteDescription"
+                    )}
+                  >
+                    <Toggle
+                      checked={pressEnterAfterTargetPaste}
+                      onChange={setPressEnterAfterTargetPaste}
+                      disabled={!autoPasteEnabled}
+                    />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.handsFreeSpokenCommands")}
+                    description={t(
+                      "settingsPage.general.clipboard.handsFreeSpokenCommandsDescription"
+                    )}
+                  >
+                    <Toggle
+                      checked={handsFreeSpokenCommands}
+                      onChange={setHandsFreeSpokenCommands}
+                    />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.alwaysListeningDictation")}
+                    description={t(
+                      "settingsPage.general.clipboard.alwaysListeningDictationDescription"
+                    )}
+                  >
+                    <Toggle
+                      checked={alwaysListeningDictation}
+                      onChange={setAlwaysListeningDictation}
+                      disabled={!handsFreeSpokenCommands}
+                    />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.spokenFeedback")}
+                    description={t(
+                      "settingsPage.general.clipboard.spokenFeedbackDescription"
+                    )}
+                  >
+                    <Toggle
+                      checked={spokenFeedbackEnabled}
+                      onChange={setSpokenFeedbackEnabled}
+                      disabled={!handsFreeSpokenCommands}
+                    />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.responseReadback")}
+                    description={t(
+                      "settingsPage.general.clipboard.responseReadbackDescription"
+                    )}
+                  >
+                    <Toggle
+                      checked={responseReadbackEnabled}
+                      onChange={setResponseReadbackEnabled}
+                      disabled={!handsFreeSpokenCommands || !spokenFeedbackEnabled}
+                    />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.spokenCommandPrefixRequired")}
+                    description={t(
+                      "settingsPage.general.clipboard.spokenCommandPrefixRequiredDescription"
+                    )}
+                  >
+                    <Toggle
+                      checked={spokenCommandPrefixRequired}
+                      onChange={setSpokenCommandPrefixRequired}
+                      disabled={!handsFreeSpokenCommands}
+                    />
                   </SettingsRow>
                 </SettingsPanelRow>
                 <SettingsPanelRow>

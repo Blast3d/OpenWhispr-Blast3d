@@ -73,6 +73,13 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
   testProviderConnection: (config) => ipcRenderer.invoke("test-provider-connection", config),
   pasteText: (text, options) => ipcRenderer.invoke("paste-text", text, options),
+  speakText: (text, options) => ipcRenderer.invoke("speak-text", text, options),
+  captureResponseReadbackBaseline: () =>
+    ipcRenderer.invoke("capture-response-readback-baseline"),
+  readLatestTargetResponse: (baseline, options) =>
+    ipcRenderer.invoke("read-latest-target-response", baseline, options),
+  setPressEnterAfterTargetPaste: (enabled) =>
+    ipcRenderer.invoke("set-press-enter-after-target-paste", enabled),
   captureSelectedText: () => ipcRenderer.invoke("capture-selected-text"),
   replaceSelectedText: (sessionId, text, options) =>
     ipcRenderer.invoke("replace-selected-text", sessionId, text, options),
@@ -948,6 +955,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     (callback) => (_event, payload) => callback(payload)
   ),
   onPreviewHide: registerListener("preview-hide", (callback) => () => callback()),
+  onDictationCommandPreview: registerListener(
+    "dictation-command-preview",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   startDictationPreview: (opts) => ipcRenderer.invoke("start-dictation-preview", opts),
   stopDictationPreview: (opts) => ipcRenderer.invoke("stop-dictation-preview", opts),
   dismissDictationPreview: () => ipcRenderer.invoke("dismiss-dictation-preview"),
