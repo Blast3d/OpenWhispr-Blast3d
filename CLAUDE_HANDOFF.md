@@ -223,6 +223,17 @@ Start-Process -FilePath 'node' `
   -RedirectStandardError $err
 ```
 
+## Pause Mic Requirement
+
+New user note after testing: closing the OpenWhispr app window did not stop the recording process, but killing the Electron/dev-runner/key-listener processes did release the mic. The app needs an explicit pause/suspend control for when the user wants to use the microphone for something else, such as a call.
+
+Desired behavior:
+- Provide an easy pause listening command and/or UI toggle, separate from closing/minimizing the app.
+- Pause should stop active recording, prevent always-listening from re-arming, and release the microphone.
+- Resume should re-enable always-listening only when the user asks for it.
+- Closing the app should cleanly stop Electron child processes, the Windows key listener, and any active recording/listening state.
+- This is especially important before calls or any other app that needs exclusive or clean microphone access.
+
 ## Suggested Next Debugging Steps
 
 1. Have the user do one short voice test with the latest code.
