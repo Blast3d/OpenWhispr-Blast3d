@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const debugLogger = require("./debugLogger");
 const { isPortAvailable } = require("../utils/serverUtils");
 const { broadcastToWindows } = require("./windowBroadcast");
+const { truncateForSpeech } = require("./responseReadback");
 
 const PORT_RANGE_START = 8200;
 const PORT_RANGE_END = 8219;
@@ -287,6 +288,29 @@ class CliBridge {
 
     return [
       exact("GET", "/v1/health", () => ({ data: { ok: true, version: 1 } })),
+      // Pushed by a Claude Code `Stop` hook (see scripts/claude-code-stop-hook.js)
+      // once a turn's final answer is known. Sidesteps UI-Automation scraping
+      // entirely for the Claude Code hands-free readback target: the renderer
+      // just speaks whatever text arrives here, gated by the usual
+      // handsFreeSpokenCommands/spokenFeedbackEnabled/responseReadbackEnabled
+      // settings (see useAudioRecording.js's onClaudeCodeResponseReady listener).
+      exact(
+        "POST",
+        "/v1/readback/claude-code-response",
+        ({ body }) => {
+          const text = typeof body?.text === "string" ? body.text.trim() : "";
+          if (!text) {
+            const err = new Error("'text' is required");
+            err.code = "VALIDATION";
+            throw err;
+          }
+          broadcastToWindows("claude-code-response-ready", {
+            text: truncateForSpeech(text),
+          });
+          return { data: { accepted: true } };
+        },
+        202
+      ),
       exact("GET", "/v1/notes/list", ({ query }) => {
         const noteType = query.get("note_type") || null;
         const limit = query.get("limit") ? Number(query.get("limit")) : 100;

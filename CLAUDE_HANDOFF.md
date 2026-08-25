@@ -274,3 +274,104 @@ Start with:
 You are taking over a local OpenWhispr fork at `C:\Users\jacob\openwhispr`. The user wants hands-free spoken dictation to send messages to VS Code/Codex or Discord, then read back only the final response aloud. Do not read Codex progress/tool/thinking messages. Preserve dirty worktree changes and do not reset anything.
 
 Read `CLAUDE_HANDOFF.md`, inspect `src/hooks/useAudioRecording.js` and `src/helpers/responseReadback.js`, then run syntax/type checks. The latest untested patch makes response readback hold always-listening while pending so it has a chance to speak. Validate that one short test sends to Codex, waits for final `Response complete` while Codex is not busy, speaks the final answer, and then re-arms listening. If it fails, instrument readback capture status and fix the UIA final-answer detection without adding a busy/progress fallback.
+
+## Update — 2026-08-24, later session: Claude Code hook-based readback
+
+Key finding: at the time of this update, the *live* `.env` had
+`OPENWHISPR_AUTO_SUBMIT_TARGET_MODE=vscode-claude-code`, not
+`vscode-codex-chat` as documented above — the user had been actively testing
+the new "Claude Code" target (see the in-progress uncommitted diff to
+`ipcHandlers.js`/`clipboard.js`/`useAudioRecording.js` adding Claude Code as a
+spoken target alongside Codex). `responseReadback.js`'s
+`getConfiguredTargetKind()` explicitly returns `null` for
+`vscode-claude-code`, and `COLLABORATOR_FEATURES.md` already documented this
+as intentional ("response readback is intentionally disabled until Claude's
+final-answer UI can be captured reliably"). That is almost certainly why
+readback felt "spotty": it silently did nothing on every turn where the
+active target was Claude Code, and only had a chance to work when the target
+was Codex.
+
+Rather than reverse-engineer Claude Code's VS Code chat panel accessibility
+tree (blocked this session — the sandbox's auto-mode classifier refuses
+programmatic UI Automation probing of other running windows, and refuses
+reading/writing the user's global `~/.claude/settings.json`), this session
+replaced UI-scraping entirely for the Claude Code target with an event-driven
+push from Claude Code itself:
+
+- **`scripts/claude-code-stop-hook.js`** (new): a Claude Code `Stop` hook
+  script. Claude Code invokes it once per finished turn (after all tool
+  calls), passing hook JSON on stdin that includes `transcript_path`. The
+  script reads that JSONL transcript, finds the last assistant message that
+  has real text content, and POSTs `{ text }` to
+  `http://127.0.0.1:<port>/v1/readback/claude-code-response` using the
+  port/token from `~/.openwhispr/cli-bridge.json`. Fails silently (exits 0)
+  if OpenWhispr isn't running or the transcript/bridge file is missing — it
+  must never block or error out a real Claude Code session.
+- **`src/helpers/cliBridge.js`**: added the `POST /v1/readback/claude-code-response`
+  route (loopback + bearer token, same auth as every other bridge route). On
+  a valid `{ text }` body it broadcasts `claude-code-response-ready` to all
+  renderer windows and returns 202 immediately (does not wait for TTS).
+- **`src/helpers/responseReadback.js`**: exported `truncateForSpeech` for
+  reuse by the bridge route, and added a per-poll debug log
+  (`"Response readback poll"`, channel `clipboard`) with
+  `status`/`busy`/`completionCount`/`textLength`/an 80-char preview — this is
+  the instrumentation the earlier handoff asked for, to diagnose the
+  still-somewhat-fragile Codex UIA path if it also misbehaves.
+- **`preload.js` / `src/types/electron.ts`**: exposed
+  `onClaudeCodeResponseReady(callback)`.
+- **`src/hooks/useAudioRecording.js`**: refactored the "wait for mic idle,
+  then speak, then re-arm always-listening" logic out of
+  `readBackLatestTargetResponse` into a shared `speakTargetResponseText`
+  helper, added a new `speakPushedTargetResponse(text, kind)` entry point
+  that reuses it, and wired an `onClaudeCodeResponseReady` listener (gated on
+  `handsFreeSpokenCommands` + `spokenFeedbackEnabled` +
+  `responseReadbackEnabled`, skipped while hands-free-paused) that calls it
+  with `kind: "claude-code"`. Behavior for the existing Codex/Discord polling
+  path is unchanged — verified via `node --check`, `npx eslint`, and
+  `npm run typecheck`, all clean.
+
+**Important — one manual step the user has to do, not something this session
+could do itself:** the sandbox blocked writing to `~/.claude/settings.json`
+(global Claude Code config, outside this repo), so the `Stop` hook is not
+registered yet. The user needs to add this to `~/.claude/settings.json`
+(applies to every project) or this repo's own `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node C:/Users/jacob/openwhispr/scripts/claude-code-stop-hook.js" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Also see the "Claude Code Readback (Hook-Based)" section added to
+`COLLABORATOR_FEATURES.md` for the full design and its one known tradeoff:
+since the hook fires on every finished Claude Code turn everywhere (not just
+ones dispatched via an OpenWhispr voice command), enabling it means *every*
+Claude Code answer gets read aloud whenever hands-free readback is turned on
+— including turns from typing normally in some other project.
+
+### Next steps for whoever picks this up
+
+1. Have the user add the `Stop` hook above to `~/.claude/settings.json`,
+   then start a fresh Claude Code session (hooks are read at session start).
+2. Restart OpenWhispr dev (commands below) so the CLI bridge is listening,
+   then do one voice test: `command switch to Claude Code`, dictate a short
+   question, let Claude Code answer, and confirm it's read aloud once the
+   turn finishes and always-listening re-arms afterward.
+3. Tail `.tmp-logs\openwhispr-dev.out.log` for `"Response readback pushed"`
+   and `"cli-bridge"` entries to confirm the POST arrived; if it never
+   arrives, check `~/.openwhispr/cli-bridge.json` exists and that the hook
+   actually ran (Claude Code hook errors usually surface in its own
+   transcript/output, not OpenWhispr's log).
+4. The Codex/VS Code path is unchanged and still uses UI Automation polling
+   — the new per-poll debug log in `responseReadback.js` only shows up with
+   debug logging enabled (`OPENWHISPR_LOG_LEVEL=debug` or `--log-level=debug`);
+   use it if Codex readback is still unreliable once target-switching between
+   Codex and Claude Code is no longer the confounding factor.

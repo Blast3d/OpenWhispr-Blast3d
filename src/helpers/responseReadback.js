@@ -30,7 +30,11 @@ function getConfiguredTargetKind() {
     .filter(Boolean);
   const mode = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "").trim().toLowerCase();
 
-  if (mode === "vscode-codex-chat" || exes.some((exe) => CODE_EXES.has(exe))) {
+  const normalizedMode = mode === "vscode-terminal" ? "vscode-codex-chat" : mode;
+  if (normalizedMode === "vscode-claude-code") {
+    return null;
+  }
+  if (normalizedMode === "vscode-codex-chat" || (!normalizedMode && exes.some((exe) => CODE_EXES.has(exe)))) {
     return "codex";
   }
   if (exes.some((exe) => DISCORD_EXES.has(exe))) {
@@ -274,6 +278,20 @@ async function readLatestTargetResponse(baseline = {}, options = {}) {
     } else {
       const text = normalizeText(capture.text);
       const busy = capture.busy === true;
+      // Diagnostic trail for tuning the UIA completion heuristic without
+      // logging full response text (see CLAUDE_HANDOFF.md debugging steps).
+      debugLogger.debug(
+        "Response readback poll",
+        {
+          kind,
+          status: capture.status,
+          busy,
+          completionCount: capture.completionCount,
+          textLength: text.length,
+          preview: text.slice(0, 80),
+        },
+        "clipboard"
+      );
       if (capture.status === "complete" && text && text !== baselineText) {
         if (text !== lastText || busy !== lastBusy) {
           lastText = text;
@@ -293,4 +311,5 @@ async function readLatestTargetResponse(baseline = {}, options = {}) {
 module.exports = {
   captureResponseReadbackBaseline,
   readLatestTargetResponse,
+  truncateForSpeech,
 };

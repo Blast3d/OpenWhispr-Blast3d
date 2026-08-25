@@ -37,8 +37,28 @@ const HANDS_FREE_AUTO_STOP_SPEECH_RMS = 0.006;
 const HANDS_FREE_AUTO_STOP_ACTIVE_RMS = 0.004;
 const ALWAYS_LISTENING_RESTART_DELAY_MS = 900;
 
+const SPOKEN_VSCODE_PATTERN =
+  "(?:v\\s*s\\s*code|vs\\s*code|visual\\s+studio\\s+code|vscode|code)";
+const SPOKEN_CLAUDE_WORD_PATTERN =
+  "(?:claude|claud|cloud|clawed|clod|clode|clock|c\\s+clock)";
+const SPOKEN_CLAUDE_CODE_PATTERN =
+  "(?:" +
+  SPOKEN_CLAUDE_WORD_PATTERN +
+  "(?:\\s+code)?|" +
+  SPOKEN_CLAUDE_WORD_PATTERN +
+  "\\s+in\\s+" +
+  SPOKEN_VSCODE_PATTERN +
+  "|" +
+  SPOKEN_VSCODE_PATTERN +
+  "\\s+" +
+  SPOKEN_CLAUDE_WORD_PATTERN +
+  "(?:\\s+code)?)";
 const SPOKEN_TARGET_PATTERN =
-  "(?:codex(?:\\s+terminal)?|v\\s*s\\s*code(?:\\s+terminal)?|vs\\s*code(?:\\s+terminal)?|visual\\s+studio\\s+code(?:\\s+terminal)?|vscode(?:\\s+terminal)?|code(?:\\s+terminal)?|cursor|windsurf|discord|notepad|chrome|edge|browser)";
+  "(?:" +
+  SPOKEN_CLAUDE_CODE_PATTERN +
+  "|codex(?:\\s+terminal)?|" +
+  SPOKEN_VSCODE_PATTERN +
+  "(?:\\s+terminal)?|cursor|windsurf|discord|notepad|chrome|edge|browser)";
 const SPOKEN_TARGET_COMMAND_PATTERN =
   "(?:switch(?:\\s+target)?\\s+to|set(?:\\s+auto\\s*send|\\s+autosend)?(?:\\s+target)?\\s+to|auto\\s*send\\s+to|autosend\\s+to|send\\s+to|sent\\s+to|send|sent)\\s+(?:the\\s+)?" +
   SPOKEN_TARGET_PATTERN;
@@ -148,6 +168,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const stopRequestedDuringStartRef = useRef(false);
   const stopLockRef = useRef(false);
   const previewCommandTextRef = useRef("");
+  const pendingSpokenCommandRef = useRef(null);
   const autoStopRequestedRef = useRef(false);
   const autoStopIntervalRef = useRef(null);
   const autoStopRecordingStartedAtRef = useRef(0);
@@ -240,14 +261,16 @@ export const useAudioRecording = (toast, options = {}) => {
   const handleSpokenTranscriptCommand = useCallback(async (text, settings) => {
     if (!settings.handsFreeSpokenCommands) return { text };
 
-    const command = resolveSpokenTranscriptCommand(text, settings);
+    const detectedCommand = resolveSpokenTranscriptCommand(text, settings);
+    const pendingCommand = pendingSpokenCommandRef.current;
+    pendingSpokenCommandRef.current = null;
+    const command = detectedCommand || (pendingCommand ? {
+      ...pendingCommand,
+      body: trimSpokenCommandBody(text),
+    } : null);
 
     if (command?.type === "pause" || command?.type === "unpause") {
       const wasPaused = handsFreePausedRef.current;
-      if (command.body && !wasPaused) return { text };
-      if (command.body && command.type !== "unpause") {
-        return { discard: true, paused: true };
-      }
       const paused = command.type === "pause";
       setHandsFreePaused(paused);
       logger.info(
@@ -283,7 +306,7 @@ export const useAudioRecording = (toast, options = {}) => {
         await speakFeedback(result.message, settings);
       }
       if (!command.body) return { discard: true };
-      return { text: command.body };
+      return { text: command.body, autoSubmitCommand: true };
     }
 
     return { text };
@@ -296,6 +319,7 @@ export const useAudioRecording = (toast, options = {}) => {
       startLockRef.current = true;
       stopRequestedDuringStartRef.current = false;
       previewCommandTextRef.current = "";
+      pendingSpokenCommandRef.current = null;
       autoStopRequestedRef.current = false;
       clearHandsFreeAutoStop();
       clearAlwaysListeningRestart();
@@ -499,6 +523,43 @@ export const useAudioRecording = (toast, options = {}) => {
     },
     [clearAlwaysListeningRestart, performStartRecording]
   );
+  // Shared by both readback entry points below: waits for the mic to go
+  // idle (never interrupts active dictation), then speaks. Caller owns
+  // responseReadbackWaitingRef/generation bookkeeping so always-listening
+  // stays held for exactly as long as this text is pending.
+  const speakTargetResponseText = useCallback(
+    async (text, kind, generation) => {
+      const speechSlotStartedAt = Date.now();
+      while (Date.now() - speechSlotStartedAt < 30000) {
+        const state = audioManagerRef.current?.getState?.();
+        if (!state?.isRecording && !state?.isProcessing && !startLockRef.current && !stopLockRef.current) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+
+      if (generation !== responseReadbackGenerationRef.current) return;
+      const state = audioManagerRef.current?.getState?.();
+      if (state?.isRecording || state?.isProcessing || startLockRef.current || stopLockRef.current) {
+        logger.info(
+          "Response readback skipped because dictation is still active",
+          { kind },
+          "clipboard"
+        );
+        return;
+      }
+
+      clearAlwaysListeningRestart();
+      alwaysListeningOutputInFlightRef.current = true;
+      try {
+        await speakFeedback(text, getSettings());
+      } finally {
+        alwaysListeningOutputInFlightRef.current = false;
+      }
+    },
+    [clearAlwaysListeningRestart, speakFeedback]
+  );
+
   const readBackLatestTargetResponse = useCallback(
     (baseline) => {
       if (!baseline?.success) return;
@@ -515,33 +576,7 @@ export const useAudioRecording = (toast, options = {}) => {
           if (generation !== responseReadbackGenerationRef.current) return;
 
           if (responseReadback?.success && responseReadback.text) {
-            const speechSlotStartedAt = Date.now();
-            while (Date.now() - speechSlotStartedAt < 30000) {
-              const state = audioManagerRef.current?.getState?.();
-              if (!state?.isRecording && !state?.isProcessing && !startLockRef.current && !stopLockRef.current) {
-                break;
-              }
-              await new Promise((resolve) => setTimeout(resolve, 250));
-            }
-
-            if (generation !== responseReadbackGenerationRef.current) return;
-            const state = audioManagerRef.current?.getState?.();
-            if (state?.isRecording || state?.isProcessing || startLockRef.current || stopLockRef.current) {
-              logger.info(
-                "Response readback skipped because dictation is still active",
-                { kind: responseReadback.kind },
-                "clipboard"
-              );
-              return;
-            }
-
-            clearAlwaysListeningRestart();
-            alwaysListeningOutputInFlightRef.current = true;
-            try {
-              await speakFeedback(responseReadback.text, getSettings());
-            } finally {
-              alwaysListeningOutputInFlightRef.current = false;
-            }
+            await speakTargetResponseText(responseReadback.text, baseline.kind, generation);
           } else {
             logger.info("Response readback skipped", responseReadback || {}, "clipboard");
           }
@@ -555,7 +590,51 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       })();
     },
-    [clearAlwaysListeningRestart, scheduleAlwaysListeningRestart, speakFeedback]
+    [scheduleAlwaysListeningRestart, speakTargetResponseText]
+  );
+
+  // Entry point for text pushed from the main process (Claude Code Stop hook
+  // via the CLI bridge) instead of discovered by polling a target window.
+  const speakPushedTargetResponse = useCallback(
+    (text, kind) => {
+      if (!text) return;
+      const generation = ++responseReadbackGenerationRef.current;
+      responseReadbackWaitingRef.current = true;
+      logger.info("Response readback pushed", { kind, textLength: text.length }, "clipboard");
+
+      void (async () => {
+        try {
+          // Unlike the polled Codex/Discord path, nothing holds always-listening
+          // between the original send and this push arriving — Claude Code can
+          // take anywhere from seconds to minutes to finish. So the mic is
+          // usually back in passive idle-listening (isRecording true, no speech
+          // ever started) by the time the answer is ready, and that idle
+          // capture never stops on its own. Waiting it out would mean this
+          // almost never gets read. Discard it silently (no transcription, no
+          // error toast) instead; a real in-progress utterance getting cut off
+          // by this is a rare, acceptable tradeoff versus readback routinely
+          // going missing.
+          const idleState = audioManagerRef.current?.getState?.();
+          if (
+            idleState?.isRecording &&
+            !idleState?.isProcessing &&
+            !startLockRef.current &&
+            !stopLockRef.current
+          ) {
+            audioManagerRef.current?.cancelRecording?.();
+          }
+          await speakTargetResponseText(text, kind, generation);
+        } finally {
+          if (generation === responseReadbackGenerationRef.current) {
+            responseReadbackWaitingRef.current = false;
+            if (!alwaysListeningOutputInFlightRef.current) {
+              scheduleAlwaysListeningRestart("response-readback-complete");
+            }
+          }
+        }
+      })();
+    },
+    [scheduleAlwaysListeningRestart, speakTargetResponseText]
   );
 
   const startHandsFreeAutoStop = useCallback(() => {
@@ -836,6 +915,7 @@ export const useAudioRecording = (toast, options = {}) => {
             result.text = expandSnippets(result.text, settingsAfterSnippets.snippets);
           }
 
+          let usedSpokenTargetCommand = false;
           if (!result.selectionEdit?.sessionId && !result.assistantConversation) {
             const spokenCommandResult = await handleSpokenTranscriptCommand(
               result.text,
@@ -845,6 +925,7 @@ export const useAudioRecording = (toast, options = {}) => {
               window.electronAPI?.hideDictationPreview?.();
               return;
             }
+            usedSpokenTargetCommand = spokenCommandResult?.autoSubmitCommand === true;
             if (spokenCommandResult?.text && spokenCommandResult.text !== result.text) {
               result.text = spokenCommandResult.text;
             }
@@ -906,6 +987,7 @@ export const useAudioRecording = (toast, options = {}) => {
             let responseReadbackBaseline = null;
             if (
               !result.selectionEdit?.sessionId &&
+              usedSpokenTargetCommand &&
               handsFreeSpokenCommands &&
               spokenFeedbackEnabled &&
               responseReadbackEnabled
@@ -1087,6 +1169,7 @@ export const useAudioRecording = (toast, options = {}) => {
       if (command?.type !== "autoSubmit" && !shouldStopForPauseCommand) return;
       if (handsFreePausedRef.current && command?.type !== "unpause") return;
 
+      pendingSpokenCommandRef.current = command;
       autoStopRequestedRef.current = true;
       logger.info(
         command.type === "autoSubmit"
@@ -1144,6 +1227,21 @@ export const useAudioRecording = (toast, options = {}) => {
       handleDictationCommandPreview
     );
 
+    const disposeClaudeCodeReadback = window.electronAPI.onClaudeCodeResponseReady?.((payload) => {
+      const settings = getSettings();
+      if (
+        !settings.handsFreeSpokenCommands ||
+        !settings.spokenFeedbackEnabled ||
+        !settings.responseReadbackEnabled ||
+        handsFreePausedRef.current
+      ) {
+        return;
+      }
+      const text = String(payload?.text || "").trim();
+      if (!text) return;
+      speakPushedTargetResponse(text, "claude-code");
+    });
+
     // Cleanup
     return () => {
       responseReadbackGenerationRef.current += 1;
@@ -1160,6 +1258,7 @@ export const useAudioRecording = (toast, options = {}) => {
       disposeCancelPreparation?.();
       disposeStop?.();
       disposeCommandPreview?.();
+      disposeClaudeCodeReadback?.();
       clearHandsFreeAutoStop();
       clearAlwaysListeningRestart();
       if (audioManagerRef.current) {
@@ -1178,6 +1277,7 @@ export const useAudioRecording = (toast, options = {}) => {
     speakFeedback,
     scheduleAlwaysListeningRestart,
     readBackLatestTargetResponse,
+    speakPushedTargetResponse,
     dismissDictationError,
     onDictationError,
     t,

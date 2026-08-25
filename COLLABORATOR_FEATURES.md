@@ -1,6 +1,6 @@
 # Custom Hands-Free Features
 
-This fork adds a hands-free dictation workflow on top of OpenWhispr, mainly for sending speech into VS Code/Codex and Discord without touching the keyboard.
+This fork adds a hands-free dictation workflow on top of OpenWhispr, mainly for sending speech into VS Code/Codex, VS Code/Claude Code, and Discord without touching the keyboard.
 
 ## User Workflow
 
@@ -24,6 +24,8 @@ Supported target phrases include:
 
 - `command send to VS Code`
 - `command switch to VS Code`
+- `command switch to Claude Code`
+- `command switch to Claud Code` or `command switch to c clock code` as fallbacks when dictation mishears Claude Code
 - `command switch to Discord`
 - `command switch to Cursor`
 - `command switch to Windsurf`
@@ -31,7 +33,7 @@ Supported target phrases include:
 
 The command prefix is intentional. It reduces false positives when normal dictated text mentions words like send, switch, Discord, or VS Code.
 
-## VS Code / Codex Behavior
+## VS Code Agent Behavior
 
 When the target is VS Code/Codex, the Windows implementation tries to focus the Codex chat composer specifically, not a random editor tab or terminal pane. This is controlled by the target mode:
 
@@ -39,7 +41,15 @@ When the target is VS Code/Codex, the Windows implementation tries to focus the 
 OPENWHISPR_AUTO_SUBMIT_TARGET_MODE=vscode-codex-chat
 ```
 
-The goal is to avoid pasting dictated text into source files or the regular VS Code terminal.
+Claude Code is a separate VS Code target mode:
+
+```env
+OPENWHISPR_AUTO_SUBMIT_TARGET_MODE=vscode-claude-code
+```
+
+Use `command switch to Claude Code` to select the Claude Code editor tab and focus its `Message input`. Use `command switch to VS Code` or `command switch to Codex` to switch back to the Codex composer.
+
+The goal is to avoid pasting dictated text into source files, Copilot Chat, or the regular VS Code terminal.
 
 ## Auto Send
 
@@ -83,17 +93,48 @@ Optional spoken feedback can say short confirmations such as `Sent.`, `Paused.`,
 
 Optional response readback attempts to read the latest target response aloud after sending. Current intent:
 
-- Codex/VS Code: read only the final answer, not progress/tool/thinking messages
+- Codex/VS Code: read only the final answer, not progress/tool/thinking messages. Implemented by polling the VS Code accessibility tree for a "Response complete" marker (`src/helpers/responseReadback.js`) — inherently a bit fragile since it depends on that marker text and an enabled "Stop" button showing up exactly as expected in the current VS Code/Codex build.
+- Claude Code/VS Code: paste/send is supported. Readback does **not** use UI Automation (Claude's chat UI doesn't expose a reliable "done" marker to scrape). Instead, a Claude Code `Stop` hook pushes the turn's final answer straight to a running OpenWhispr instance over the existing CLI bridge — see "Claude Code Readback (Hook-Based)" below. This is more reliable than scraping and is the reason Claude Code readback used to be disabled.
 - Discord: read the latest visible reply from someone else
 
 Do not change the default to read Codex progress messages. The user explicitly wants final-only readback unless a separate future setting is added.
+
+### Claude Code Readback (Hook-Based)
+
+Because Claude Code's own VS Code chat panel doesn't reliably expose a "response finished" signal to UI Automation, Claude Code readback is event-driven instead of polled:
+
+1. Claude Code fires its `Stop` hook once a turn's final answer (all tool calls done) is ready.
+2. `scripts/claude-code-stop-hook.js` reads that turn's text straight out of the session transcript (`transcript_path` from the hook's stdin JSON), taking the last assistant message that has real text content (skipping tool-call-only entries).
+3. It POSTs `{ text }` to `http://127.0.0.1:<port>/v1/readback/claude-code-response` on OpenWhispr's CLI bridge (`src/helpers/cliBridge.js`), using the port/token from `~/.openwhispr/cli-bridge.json`. If OpenWhispr isn't running, this silently no-ops — it never blocks or fails the Claude Code session.
+4. The main process broadcasts a `claude-code-response-ready` event; `useAudioRecording.js`'s `onClaudeCodeResponseReady` listener speaks the text (gated by the usual `handsFreeSpokenCommands` / `spokenFeedbackEnabled` / `responseReadbackEnabled` settings, and skipped while hands-free is paused), holding always-listening exactly like the polled Codex/Discord path.
+
+To enable it, add the hook to `~/.claude/settings.json` (global, so it applies in every project/repo) or a project's `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node C:/Users/jacob/openwhispr/scripts/claude-code-stop-hook.js"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Note this reads back **every** Claude Code turn that finishes while the hook is installed and OpenWhispr's readback setting is on — not just ones dispatched via an OpenWhispr voice command — since the hook has no way to know which turns were voice-triggered. That matches the hands-free workflow this fork is built for, but is worth knowing if Claude Code is also being used by typing normally.
 
 ## Platform Notes
 
 The current focus/readback implementation is mostly Windows-specific:
 
 - Windows TTS uses PowerShell/System.Speech/SAPI.
-- VS Code/Codex focus and readback use Windows UI Automation.
+- VS Code/Codex focus/readback and VS Code/Claude Code focus use Windows UI Automation.
 - Discord readback also uses Windows UI Automation.
 
 On macOS, these features should fail gracefully or be ported separately using macOS Accessibility/AppleScript/JXA. A safe first Mac patch is to add spoken feedback using `/usr/bin/say` while leaving Codex/Discord readback disabled until it can be implemented reliably.
@@ -107,6 +148,8 @@ Start with these files when changing this workflow:
 - `src/helpers/clipboard.js`
 - `src/helpers/speechFeedback.js`
 - `src/helpers/responseReadback.js`
+- `src/helpers/cliBridge.js`
+- `scripts/claude-code-stop-hook.js`
 - `src/components/SettingsPage.tsx`
 - `src/stores/settingsStore.ts`
 - `src/types/electron.ts`

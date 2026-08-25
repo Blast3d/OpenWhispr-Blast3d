@@ -936,6 +936,9 @@ declare global {
         },
         options?: { timeoutMs?: number; intervalMs?: number; stableMs?: number }
       ) => Promise<{ success: boolean; kind?: "codex" | "discord"; text?: string; error?: string }>;
+      // Pushed from the CLI bridge when a Claude Code Stop hook reports a
+      // turn's final answer (see scripts/claude-code-stop-hook.js).
+      onClaudeCodeResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
       pasteText: (
         text: string,
         options?: {

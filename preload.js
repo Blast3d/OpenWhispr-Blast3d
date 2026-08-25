@@ -78,6 +78,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("capture-response-readback-baseline"),
   readLatestTargetResponse: (baseline, options) =>
     ipcRenderer.invoke("read-latest-target-response", baseline, options),
+  // Pushed from the CLI bridge's /v1/readback/claude-code-response route,
+  // which a Claude Code Stop hook calls with the turn's final answer.
+  onClaudeCodeResponseReady: registerListener(
+    "claude-code-response-ready",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   setPressEnterAfterTargetPaste: (enabled) =>
     ipcRenderer.invoke("set-press-enter-after-target-paste", enabled),
   captureSelectedText: () => ipcRenderer.invoke("capture-selected-text"),

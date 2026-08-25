@@ -37,12 +37,27 @@ const DEFAULT_AUTO_SUBMIT_EXES = [
   "codium.exe",
 ];
 
-const VS_CODE_CODEX_CHAT_AUTO_SUBMIT_EXES = new Set([
+const VS_CODE_AUTO_SUBMIT_EXES = new Set([
   "code.exe",
   "code - insiders.exe",
   "codium.exe",
 ]);
+const VS_CODE_CHAT_AUTO_SUBMIT_MODES = new Set(["vscode-codex-chat", "vscode-claude-code"]);
 
+function normalizeVsCodeAutoSubmitMode(targetMode) {
+  const mode = String(targetMode || "").trim().toLowerCase();
+  return mode === "vscode-terminal" ? "vscode-codex-chat" : mode;
+}
+
+function isVsCodeChatAutoSubmitMode(targetMode) {
+  return VS_CODE_CHAT_AUTO_SUBMIT_MODES.has(normalizeVsCodeAutoSubmitMode(targetMode));
+}
+
+function getVsCodeChatModeLabel(targetMode) {
+  return normalizeVsCodeAutoSubmitMode(targetMode) === "vscode-claude-code"
+    ? "Claude Code"
+    : "Codex";
+}
 // Window classes that identify terminal emulators, which expect
 // Ctrl+Shift+V/C instead of Ctrl+V/C. Mirrors terminal_classes in
 // resources/linux-fast-paste.c — keep the two lists in sync.
@@ -1133,12 +1148,22 @@ class ClipboardManager {
       options.targetWindow,
       options
     );
-    if (shouldAutoSubmit?.enabled && shouldAutoSubmit.targetMode === "vscode-codex-chat") {
-      const composerFocus = await this._focusWindowsVsCodeCodexComposer(
-        shouldAutoSubmit.targetWindow
+    const targetMode = normalizeVsCodeAutoSubmitMode(shouldAutoSubmit?.targetMode);
+    if (shouldAutoSubmit?.enabled && isVsCodeChatAutoSubmitMode(targetMode)) {
+      const composerFocus = await this._focusWindowsVsCodeChatComposer(
+        shouldAutoSubmit.targetWindow,
+        targetMode
+      );
+      // The success path never logged which element was actually matched,
+      // so a wrong-but-"successful" match (e.g. landing on the terminal
+      // instead of the chat input) left no trail to diagnose from.
+      this.safeLog(
+        composerFocus.success ? "VS Code chat composer focused" : "VS Code chat composer focus failed",
+        composerFocus
       );
       if (!composerFocus.success) {
-        throw new Error(composerFocus.error || "Codex composer could not be focused.");
+        const label = getVsCodeChatModeLabel(targetMode);
+        throw new Error(composerFocus.error || `${label} composer could not be focused.`);
       }
 
       const result = await this.pasteWithNircmdOrPowerShell(originalClipboard, options);
@@ -1147,7 +1172,6 @@ class ClipboardManager {
       }
       return result;
     }
-
     if (fastPastePath) {
       return this._withWindowsAutoSubmit(
         this.pasteWithFastPaste(fastPastePath, originalClipboard, options),
@@ -1166,7 +1190,7 @@ class ClipboardManager {
     if (
       autoSubmitInfo?.enabled &&
       autoSubmitInfo.pressEnterAfterTargetPaste !== false &&
-      autoSubmitInfo.targetMode !== "vscode-codex-chat"
+      !isVsCodeChatAutoSubmitMode(autoSubmitInfo.targetMode)
     ) {
       await this._sendWindowsEnter(autoSubmitInfo);
     }
@@ -1314,10 +1338,10 @@ if ($match) { $match.Hwnd.ToInt64().ToString('X') }
     const normalizedExeName = (exeName || "").toLowerCase();
     const shellExes = new Set(["powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe"]);
     const matchedAncestor = ancestorExes.find((exe) => allowedExes.has(exe.toLowerCase()));
-    const normalizedTargetMode = targetMode === "vscode-terminal" ? "vscode-codex-chat" : targetMode;
+    const normalizedTargetMode = normalizeVsCodeAutoSubmitMode(targetMode);
     const inferredVsCodeCodexChatMode =
       !normalizedTargetMode &&
-      targetExes.some((exe) => VS_CODE_CODEX_CHAT_AUTO_SUBMIT_EXES.has(exe.toLowerCase()));
+      targetExes.some((exe) => VS_CODE_AUTO_SUBMIT_EXES.has(exe.toLowerCase()));
     info.exeName = exeName || "";
     info.ancestorExes = ancestorExes;
     info.allowedExes = Array.from(allowedExes);
@@ -1460,7 +1484,7 @@ $names -join ','
     });
   }
 
-  _focusWindowsVsCodeCodexComposer(targetWindow) {
+  _focusWindowsVsCodeChatComposer(targetWindow, targetMode = "vscode-codex-chat") {
     return new Promise((resolve) => {
       const hwndHex = String(targetWindow || "").replace(/^0x/i, "");
       if (!hwndHex) {
@@ -1468,26 +1492,88 @@ $names -join ','
         return;
       }
 
+      const normalizedTargetMode = normalizeVsCodeAutoSubmitMode(targetMode);
+      const modeLabel = getVsCodeChatModeLabel(normalizedTargetMode);
       const escapedHwnd = hwndHex.replace(/'/g, "''");
+      const escapedTargetMode = normalizedTargetMode.replace(/'/g, "''");
       const script = `
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public static class User32CodexComposerFocus {
+public static class User32VsCodeChatComposerFocus {
   [DllImport("user32.dll")]
   public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")]
   public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")]
+  public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")]
+  public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
 }
 "@
+$mouseLeftDown = 0x0002
+$mouseLeftUp = 0x0004
+$targetMode = '${escapedTargetMode}'
+$targetTabName = if ($targetMode -eq 'vscode-claude-code') { 'Claude Code' } else { 'Codex' }
+$targetLabel = if ($targetMode -eq 'vscode-claude-code') { 'Claude Code' } else { 'Codex' }
 $hwnd = [IntPtr]([Convert]::ToInt64('${escapedHwnd}', 16))
-[void][User32CodexComposerFocus]::ShowWindowAsync($hwnd, 9)
-[void][User32CodexComposerFocus]::SetForegroundWindow($hwnd)
+[void][User32VsCodeChatComposerFocus]::ShowWindowAsync($hwnd, 9)
+[void][User32VsCodeChatComposerFocus]::SetForegroundWindow($hwnd)
 Start-Sleep -Milliseconds 120
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 if ($null -eq $root) { Write-Output "ERROR root_not_found"; exit 0 }
+function Get-ElementContext($element) {
+  $parts = New-Object System.Collections.Generic.List[string]
+  $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  $current = $element
+  for ($depth = 0; $depth -lt 10 -and $null -ne $current; $depth++) {
+    $bits = @($current.Current.Name, $current.Current.ClassName, $current.Current.AutomationId) | Where-Object { $_ }
+    if ($bits.Count -gt 0) { $parts.Add(($bits -join ' / ')) }
+    $current = $walker.GetParent($current)
+  }
+  return ($parts -join ' <- ')
+}
+function Select-TargetTab($rootElement, $tabName) {
+  $tabCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+  $tabs = $rootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, $tabCondition)
+  $tabCandidates = @()
+  for ($i = 0; $i -lt $tabs.Count; $i++) {
+    $tab = $tabs.Item($i)
+    if ($tab.Current.Name -ne $tabName) { continue }
+    $class = $tab.Current.ClassName
+    $rect = $tab.Current.BoundingRectangle
+    if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
+    $score = 0
+    if ($class -notmatch '\bicon\b') { $score += 10 } else { $score -= 5 }
+    if ($rect.Y -lt 200 -and $rect.X -gt 250) { $score += 8 }
+    if ($class -match 'active|selected|checked|focused') { $score += 2 }
+    $tabCandidates += [pscustomobject]@{
+      Element = $tab
+      Score = $score
+      Index = $i
+      X = [int]($rect.X + $rect.Width / 2)
+      Y = [int]($rect.Y + $rect.Height / 2)
+      Name = $tab.Current.Name
+      Class = $class
+    }
+  }
+  $tabMatch = $tabCandidates | Sort-Object @{ Expression = 'Score'; Descending = $true }, @{ Expression = 'Index'; Descending = $true } | Select-Object -First 1
+  if ($null -eq $tabMatch) { return "tab_not_found" }
+  [void][User32VsCodeChatComposerFocus]::SetCursorPos($tabMatch.X, $tabMatch.Y)
+  [User32VsCodeChatComposerFocus]::mouse_event($mouseLeftDown, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 50
+  [User32VsCodeChatComposerFocus]::mouse_event($mouseLeftUp, 0, 0, 0, [UIntPtr]::Zero)
+  return ("tab_clicked name={0} class={1} score={2}" -f $tabMatch.Name, $tabMatch.Class, $tabMatch.Score)
+}
+$tabDetail = Select-TargetTab $root $targetTabName
+Start-Sleep -Milliseconds 700
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+if ($null -eq $root) { Write-Output "ERROR root_not_found_after_tab"; exit 0 }
+$positiveNamePattern = if ($targetMode -eq 'vscode-claude-code') { 'Claude|Claude Code|Message input|Ask Claude|Message Claude|Message|prompt|composer' } else { 'Ask for follow-up changes|Ask Codex|Message Codex|Codex|Message|follow-up|prompt|composer' }
+$positiveContextPattern = if ($targetMode -eq 'vscode-claude-code') { 'Claude|Claude Code|claude' } else { 'Codex|vscode-webview.*codex|Ask for follow-up changes' }
+$negativeContextPattern = if ($targetMode -eq 'vscode-claude-code') { 'Codex|Copilot|GitHub Copilot' } else { 'Claude|Claude Code|Copilot|GitHub Copilot' }
 $editCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
 $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCondition)
 $candidateEdits = @()
@@ -1496,25 +1582,35 @@ for ($i = 0; $i -lt $edits.Count; $i++) {
   if (-not $el.Current.IsEnabled -or -not $el.Current.IsKeyboardFocusable) { continue }
   $name = $el.Current.Name
   $class = $el.Current.ClassName
+  $automationId = $el.Current.AutomationId
+  $context = Get-ElementContext $el
   $score = 0
-  if ($class -match 'ProseMirror') { $score += 8 }
-  if ($name -match 'Ask for follow-up changes|Ask Codex|Message Codex|Message|follow-up|prompt') { $score += 4 }
-  if ($name -match 'Search|Filter|Find') { $score -= 6 }
+  if ($class -match 'ProseMirror|messageInput') { $score += 8 }
+  if ($name -match $positiveNamePattern) { $score += 8 }
+  if ($context -match $positiveContextPattern) { $score += 14 }
+  if ($context -match $negativeContextPattern) { $score -= 20 }
+  if ($name -match 'Search|Filter|Find') { $score -= 8 }
+  if ($class -match 'xterm|native-edit-context|monaco-editor') { $score -= 12 }
+  if ($automationId -match 'search|find|filter') { $score -= 8 }
   if ($score -gt 0) {
-    $candidateEdits += [pscustomobject]@{ Element = $el; Score = $score; Index = $i; Name = $name; Class = $class }
+    $candidateEdits += [pscustomobject]@{ Element = $el; Score = $score; Index = $i; Name = $name; Class = $class; Context = $context }
   }
 }
 $match = $candidateEdits | Sort-Object @{ Expression = 'Score'; Descending = $true }, @{ Expression = 'Index'; Descending = $true } | Select-Object -First 1
-if ($null -eq $match) { Write-Output "ERROR composer_not_found"; exit 0 }
+if ($null -eq $match) { Write-Output ("ERROR composer_not_found " + $targetLabel + " " + $tabDetail); exit 0 }
 try {
   $match.Element.SetFocus()
   Start-Sleep -Milliseconds 80
-  Write-Output ("OK " + $match.Name)
+  Write-Output ("OK " + $targetLabel + " " + $match.Name + " " + $tabDetail)
 } catch {
   Write-Output ("ERROR " + $_.Exception.Message)
 }
 `;
-      this.safeLog("Focusing VS Code Codex composer", { targetWindow });
+      this.safeLog("Focusing VS Code chat composer", {
+        targetWindow,
+        targetMode: normalizedTargetMode,
+        target: modeLabel,
+      });
       const child = spawn(
         "powershell.exe",
         [
@@ -1544,7 +1640,8 @@ try {
         }
         resolve({
           success: false,
-          error: output || stderr.trim() || "Codex composer was not found in the VS Code window.",
+          error:
+            output || stderr.trim() || `${modeLabel} composer was not found in the VS Code window.`,
         });
       };
 
@@ -1563,28 +1660,36 @@ try {
         try {
           killProcess(child, "SIGKILL");
         } catch {}
-        stderr += "Codex composer focus timed out.";
+        stderr += `${modeLabel} composer focus timed out.`;
         finish();
-      }, 2500);
+      }, 3500);
     });
   }
-
   _sendWindowsEnter(autoSubmitInfo = {}) {
     return new Promise((resolve) => {
       setTimeout(() => {
         this.safeLog("Auto-submit sending Enter", autoSubmitInfo);
+        // keybd_event is untargeted — it goes to whatever has true OS
+        // keyboard focus at this instant, not necessarily the composer we
+        // focused a moment ago (UI Automation's SetFocus() on a webview
+        // edit control doesn't reliably win real keyboard focus). Re-assert
+        // the target window as foreground immediately before sending Enter
+        // so a focus drift in that gap (e.g. back to a VS Code terminal
+        // panel) can't steal it (#stray-enter-in-terminal).
+        const hwndHex = String(autoSubmitInfo.targetWindow || "")
+          .replace(/^0x/i, "")
+          .replace(/'/g, "''");
+        const refocus = hwndHex
+          ? `[KB]::SetForegroundWindow([IntPtr]([Convert]::ToInt64('${hwndHex}', 16))); Start-Sleep -Milliseconds 40; `
+          : "";
+        const script =
+          `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class KB { ` +
+          `[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo); ` +
+          `[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); }'; ` +
+          `${refocus}[KB]::keybd_event(0x0D, 0, 0, 0); Start-Sleep -Milliseconds 30; [KB]::keybd_event(0x0D, 0, 2, 0)`;
         const child = spawn(
           "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            "Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class KB { [DllImport(\"user32.dll\")] public static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo); }'; [KB]::keybd_event(0x0D, 0, 0, 0); Start-Sleep -Milliseconds 30; [KB]::keybd_event(0x0D, 0, 2, 0)",
-          ],
+          ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script],
           { windowsHide: true }
         );
 
