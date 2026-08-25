@@ -139,6 +139,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const [isAssistantVoice, setIsAssistantVoice] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
+  const [isHandsFreePaused, setIsHandsFreePaused] = useState(false);
   const [micCaptureStatus, setMicCaptureStatus] = useState("inactive");
   const [transcript, setTranscript] = useState("");
   const [partialTranscript, setPartialTranscript] = useState("");
@@ -154,6 +155,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const autoStopLastVoiceAtRef = useRef(0);
   const alwaysListeningRestartTimerRef = useRef(null);
   const alwaysListeningOutputInFlightRef = useRef(false);
+  const handsFreePausedRef = useRef(false);
   const responseReadbackGenerationRef = useRef(0);
   const responseReadbackWaitingRef = useRef(false);
   const preparationGenerationRef = useRef(0);
@@ -221,21 +223,52 @@ export const useAudioRecording = (toast, options = {}) => {
     }
   }, []);
 
+  const setHandsFreePaused = useCallback(
+    (paused) => {
+      handsFreePausedRef.current = paused;
+      setIsHandsFreePaused(paused);
+      if (paused) {
+        responseReadbackGenerationRef.current += 1;
+        responseReadbackWaitingRef.current = false;
+        clearHandsFreeAutoStop();
+        clearAlwaysListeningRestart();
+      }
+    },
+    [clearAlwaysListeningRestart, clearHandsFreeAutoStop]
+  );
+
   const handleSpokenTranscriptCommand = useCallback(async (text, settings) => {
     if (!settings.handsFreeSpokenCommands) return { text };
 
     const command = resolveSpokenTranscriptCommand(text, settings);
-    if (!command) return { text };
 
-    if (command.type === "pause" || command.type === "unpause") {
-      if (command.body) return { text };
+    if (command?.type === "pause" || command?.type === "unpause") {
+      const wasPaused = handsFreePausedRef.current;
+      if (command.body && !wasPaused) return { text };
+      if (command.body && command.type !== "unpause") {
+        return { discard: true, paused: true };
+      }
+      const paused = command.type === "pause";
+      setHandsFreePaused(paused);
       logger.info(
-        "Hands-free pause command ignored until always-listening mode is available",
-        { type: command.type },
+        paused ? "Hands-free dictation paused" : "Hands-free dictation resumed",
+        { wasPaused },
         "clipboard"
       );
-      return { discard: true };
+      await speakFeedback(paused ? "Paused." : "Listening resumed.", settings);
+      return { discard: true, paused };
     }
+
+    if (handsFreePausedRef.current) {
+      logger.info(
+        "Hands-free dictation paused; transcript discarded",
+        { textLength: String(text || "").length },
+        "clipboard"
+      );
+      return { discard: true, paused: true };
+    }
+
+    if (!command) return { text };
 
     if (command.type === "autoSubmit") {
       const result = await window.electronAPI?.pasteText?.("command " + command.commandText, {
@@ -254,7 +287,7 @@ export const useAudioRecording = (toast, options = {}) => {
     }
 
     return { text };
-  }, [speakFeedback]);
+  }, [setHandsFreePaused, speakFeedback]);
 
   const performStartRecording = useCallback(
     async ({ voiceAgentRequested = false, translationRequested = false } = {}) => {
@@ -730,6 +763,14 @@ export const useAudioRecording = (toast, options = {}) => {
       onNoAudio: () => {
         setIsPreparing(false);
         setIsStopping(false);
+        if (handsFreePausedRef.current) {
+          window.electronAPI?.hideDictationPreview?.();
+          if (getSettings().pauseMediaOnDictation) {
+            window.electronAPI?.resumeMediaPlayback?.();
+          }
+          scheduleAlwaysListeningRestart("paused-no-audio");
+          return;
+        }
         onDemoEventRef.current?.({
           kind: demoKindRef.current,
           status: "error",
@@ -745,6 +786,10 @@ export const useAudioRecording = (toast, options = {}) => {
         });
       },
       onPartialTranscript: (text) => {
+        if (handsFreePausedRef.current) {
+          setPartialTranscript("");
+          return;
+        }
         onDemoEventRef.current?.({ kind: demoKindRef.current, status: "partial", text });
         setPartialTranscript(text);
         const settings = getSettings();
@@ -1035,12 +1080,19 @@ export const useAudioRecording = (toast, options = {}) => {
         : incoming;
 
       const command = resolveSpokenTranscriptCommand(previewCommandTextRef.current, settings);
-      if (command?.type !== "autoSubmit") return;
+      const shouldStopForPauseCommand =
+        command?.type === "pause"
+          ? !command.body
+          : command?.type === "unpause" && (!command.body || handsFreePausedRef.current);
+      if (command?.type !== "autoSubmit" && !shouldStopForPauseCommand) return;
+      if (handsFreePausedRef.current && command?.type !== "unpause") return;
 
       autoStopRequestedRef.current = true;
       logger.info(
-        "Hands-free spoken target command detected; stopping recording",
-        { prefixed: command.prefixed, hasBody: !!command.body },
+        command.type === "autoSubmit"
+          ? "Hands-free spoken target command detected; stopping recording"
+          : "Hands-free pause command detected; stopping recording",
+        { type: command.type, prefixed: command.prefixed, hasBody: !!command.body },
         "clipboard"
       );
       void performStopRecording();
@@ -1096,6 +1148,7 @@ export const useAudioRecording = (toast, options = {}) => {
     return () => {
       responseReadbackGenerationRef.current += 1;
       responseReadbackWaitingRef.current = false;
+      handsFreePausedRef.current = false;
       reportLifecycle("idle");
       unsubscribePolicy();
       unsubscribeAlwaysListening();
@@ -1181,6 +1234,7 @@ export const useAudioRecording = (toast, options = {}) => {
     isAssistantVoice,
     isPreparing,
     isStopping,
+    isHandsFreePaused,
     micCaptureStatus,
     transcript,
     partialTranscript,
