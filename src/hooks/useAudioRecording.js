@@ -1242,6 +1242,21 @@ export const useAudioRecording = (toast, options = {}) => {
       speakPushedTargetResponse(text, "claude-code");
     });
 
+    const disposeCodexReadback = window.electronAPI.onCodexResponseReady?.((payload) => {
+      const settings = getSettings();
+      if (
+        !settings.handsFreeSpokenCommands ||
+        !settings.spokenFeedbackEnabled ||
+        !settings.responseReadbackEnabled ||
+        handsFreePausedRef.current
+      ) {
+        return;
+      }
+      const text = String(payload?.text || "").trim();
+      if (!text) return;
+      speakPushedTargetResponse(text, "codex");
+    });
+
     // Cleanup
     return () => {
       responseReadbackGenerationRef.current += 1;
@@ -1259,6 +1274,7 @@ export const useAudioRecording = (toast, options = {}) => {
       disposeStop?.();
       disposeCommandPreview?.();
       disposeClaudeCodeReadback?.();
+      disposeCodexReadback?.();
       clearHandsFreeAutoStop();
       clearAlwaysListeningRestart();
       if (audioManagerRef.current) {

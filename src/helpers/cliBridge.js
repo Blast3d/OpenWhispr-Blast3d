@@ -7,6 +7,7 @@ const debugLogger = require("./debugLogger");
 const { isPortAvailable } = require("../utils/serverUtils");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
+const codexReadbackWatcher = require("./codexReadbackWatcher");
 
 const PORT_RANGE_START = 8200;
 const PORT_RANGE_END = 8219;
@@ -119,9 +120,14 @@ class CliBridge {
 
     this._writeBridgeFile();
     debugLogger.info("CLI bridge started", { port: this.port }, "cli-bridge");
+    // Piggybacks on the bridge's start/stop lifecycle for convenience — this
+    // watcher has nothing to do with the HTTP server itself, it just needs a
+    // single reliable "app is up" / "app is quitting" hook to attach to.
+    codexReadbackWatcher.start();
   }
 
   async stop() {
+    codexReadbackWatcher.stop();
     if (!this.server) return;
     await new Promise((resolve) => {
       this.server.close(() => resolve());

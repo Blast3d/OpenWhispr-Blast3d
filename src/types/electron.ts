@@ -939,6 +939,9 @@ declare global {
       // Pushed from the CLI bridge when a Claude Code Stop hook reports a
       // turn's final answer (see scripts/claude-code-stop-hook.js).
       onClaudeCodeResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
+      // Pushed when Codex CLI's own session transcript records a finished
+      // turn (see src/helpers/codexReadbackWatcher.js).
+      onCodexResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
       pasteText: (
         text: string,
         options?: {

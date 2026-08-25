@@ -84,6 +84,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "claude-code-response-ready",
     (callback) => (_event, payload) => callback(payload)
   ),
+  // Pushed by codexReadbackWatcher.js when Codex CLI's own session
+  // transcript records a finished turn's final answer.
+  onCodexResponseReady: registerListener(
+    "codex-response-ready",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   setPressEnterAfterTargetPaste: (enabled) =>
     ipcRenderer.invoke("set-press-enter-after-target-paste", enabled),
   captureSelectedText: () => ipcRenderer.invoke("capture-selected-text"),

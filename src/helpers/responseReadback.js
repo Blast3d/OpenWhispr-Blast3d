@@ -31,11 +31,18 @@ function getConfiguredTargetKind() {
   const mode = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "").trim().toLowerCase();
 
   const normalizedMode = mode === "vscode-terminal" ? "vscode-codex-chat" : mode;
-  if (normalizedMode === "vscode-claude-code") {
+  // Both VS Code chat targets now have a reliable push-based readback path
+  // instead (Claude Code's Stop hook, Codex's own session-transcript watcher
+  // — see codexReadbackWatcher.js) — the UIA polling below never reliably
+  // detected either target's "done" state, and CODEX_TIMEOUT_MS held
+  // always-listening for up to 5 minutes on every miss, which looked to the
+  // user like dictation randomly hanging until they hit the hotkey again.
+  if (
+    normalizedMode === "vscode-claude-code" ||
+    normalizedMode === "vscode-codex-chat" ||
+    (!normalizedMode && exes.some((exe) => CODE_EXES.has(exe)))
+  ) {
     return null;
-  }
-  if (normalizedMode === "vscode-codex-chat" || (!normalizedMode && exes.some((exe) => CODE_EXES.has(exe)))) {
-    return "codex";
   }
   if (exes.some((exe) => DISCORD_EXES.has(exe))) {
     return "discord";
