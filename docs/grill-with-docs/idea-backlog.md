@@ -1,0 +1,76 @@
+# Idea Backlog
+
+Date: 2026-08-25
+
+Use this as the running checklist for topics we have grilled. Keep entries short enough to scan quickly, with just enough detail for handoff. Leave items unchecked until they are implemented and verified at the computer, even if parts already work.
+
+- [ ] 1. Hard mic suspend for calls
+  Add a true suspend mode that releases the microphone. Not urgent because headset mute and soft pause work well enough for now.
+
+- [ ] 2. Soft pause reliability
+  Check whether soft pause hangs after sitting too long, or after switching between Claude Code, Codex, Cursor, and Discord.
+
+- [x] 3. Safe private-message switching for Discord, then Teams
+  Discord slice done for now: approved contacts + open-by-ID DM. User fills `contacts.local.json` as the address book. Teams still later. Stay ToS-safe and avoid user tokens/self-bot behavior.
+
+- [ ] 4. Draft-review-confirm for private messages
+  Deferred. User does not need Discord send confirmation now. Teams should still require confirmation every time when that path is built. Discord can revisit later if send returns.
+
+- [x] 5. Private approved contacts JSON
+  Store real pre-approved contacts in the root `contacts.local.json` file, ignored by Git. First version should use single-word spoken aliases only, such as manny, dak, or havoc. Each entry maps that alias to exact platform identity data, such as Discord handle/user ID and later Teams user ID. Commit only an example schema if needed; never commit real contact data. If a contact has no exact approved platform ID, OpenWhispr should refuse to send rather than guessing from display name.
+  Implemented: `src/helpers/approvedContacts.js`. Fill real snowflake IDs in `contacts.local.json`; placeholders are refused.
+
+- [ ] 6. Codex/Claude readback policy
+  Current choice: read every final answer while readback is enabled. Later option: read only answers triggered by OpenWhispr voice turns.
+
+- [ ] 7. Local cleanup for agent responses and drafts
+  Run local text cleanup only on agent responses and drafted outgoing messages, not every raw transcript or command. Parakeet remains the speech-to-text engine; grammar/noise cleanup should be handled by the local LLM stack, such as the current Qwen/llama cleanup path. Output should be plain useful text: no risk-level chatter, punctuation chatter, markdown clutter, standalone "dot," or dash/hyphen artifacts read as "gamma." Keep useful confirmations like "Docked" because they tell the user the answer was recorded.
+
+- [ ] 8. Better free/local TTS
+  Add a swappable TTS backend so Windows SAPI can be replaced with a more human-like free/local voice.
+
+- [ ] 9. Parakeet speed plus accuracy
+  Tune for fast, accurate command loops: especially time from headset mute to sent text and reliable command tails.
+
+- [ ] 10. Voice workflow diagnostics
+  Add a simple status/debug view showing current target, mic state, pause state, readback state, and last command decision.
+
+- [ ] 11. Dangerous-action safety gates
+  Require confirmation for risky actions like sending human messages, pressing Enter in terminals, replacing code, or closing apps.
+
+- [ ] 12. Intent-based voice commands
+  Move beyond app names. Examples: `ask Codex`, `ask Claude`, `message Manny`, `reply here`, `dictate note`.
+
+- [ ] 13. Privacy-safe logs
+  Log state transitions and command decisions without logging full dictated messages or assistant responses by default.
+
+- [ ] 14. Phone/remote viewing companion
+  Later idea: show the target chat screen or send state on a phone so hands-free messaging can be visually checked away from the PC. TeamViewer is an acceptable workaround for now; built-in support is low priority. Interim Teams workflow: copy Teams text from phone/TeamViewer into VS Code/Codex, then direct the agent by voice per message: summarize, draft, polish, shorten, or respond in a specific tone. No rigid default is needed for pasted text. Teams reply tone should usually be polished/formal because messages may go to bosses or coworkers.
+
+- [ ] 15. Channel-specific reply tone switch
+  Add a Clipboard settings switch or mode control for reply tone. It should automatically use casual/short-practical tone for Discord and formal/polished tone for Teams, with voice-command handling able to switch modes as needed.
+
+- [ ] 16. Toggle full draft readback before send
+  When away from the keyboard, read the full draft and recipient before sending so the user can catch wrong text or wrong recipient. Add a Clipboard setting to turn this off when hands-on at the PC and the draft is visible.
+
+- [ ] 17. Natural confirmation phrases
+  For Discord draft confirmation, allow natural phrases like "send it" after the draft has been read back. Do not require only a strict phrase like `command confirm send`, but keep confirmation scoped to an active pending draft so random speech cannot send accidentally.
+
+- [ ] 18. Pending draft timeout and reminder tone
+  After reading back a draft, keep it pending for about three minutes. If the user does not confirm in time, expire/cancel the draft and play a tone or short cue so they know the send window closed.
+
+- [ ] 19. Recover last expired draft
+  Later action item: after a pending draft expires, keep enough local state to let the user recover or resend the last drafted message, instead of losing it completely.
+
+- [x] 20. First Discord slice: safe DM open only
+  First implementation should only open the correct Discord DM safely from an approved contact entry. Drafting, readback, confirmation, and send can come after identity matching is reliable.
+  Implemented: `command switch to Discord`, then `command switch to <alias>` opens via `discord://` using the approved user/channel ID. Nothing is pasted or sent. Needs a live headset test after real IDs are filled in.
+
+- [ ] 21. Standard command prefix and wording
+  Keep every voice command prefixed with `command`. For safe DM opening, use familiar wording like `command switch to Manny` rather than inventing a separate phrase. Do not deviate from the standard unless there is a strong safety reason.
+
+- [ ] 22. Platform first, person second
+  For safety, require the user to switch target platform first, such as `command switch to Discord` or `command switch to Teams`, then switch to a contact with `command switch to Manny`. Avoid combined commands like `switch to Manny on Teams` for now because they are more convoluted and easier to mishear.
+
+- [ ] 23. Command-triggered draft cleanup
+  Add command-prefixed cleanup actions for drafts and mid-send edits, such as `command polish reply`, `command clean this up`, or `command make it formal`. Cleanup should be explicit so it does not rewrite raw commands or dictation unexpectedly.

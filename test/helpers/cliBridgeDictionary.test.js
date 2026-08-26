@@ -244,3 +244,15 @@ test("POST /v1/dictionary/update responds with HTTP 400 validation_error for inv
   assert.equal(parsed.error.code, "validation_error");
   assert.equal(parsed.error.message, "'add' must be an array of strings");
 });
+
+test("POST /v1/readback/cursor-response broadcasts the spoken text", (t) => {
+  const ctx = createBridge(t);
+  if (!ctx) return;
+
+  const result = call(ctx.bridge, "POST", "/v1/readback/cursor-response", {
+    text: "You're in Cursor.",
+  });
+  assert.deepEqual(result, { data: { accepted: true } });
+  assert.equal(ctx.broadcasts.at(-1)?.channel, "cursor-response-ready");
+  assert.equal(ctx.broadcasts.at(-1)?.payload?.text, "You're in Cursor.");
+});

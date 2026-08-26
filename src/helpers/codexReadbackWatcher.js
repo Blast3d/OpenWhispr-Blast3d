@@ -3,17 +3,19 @@ const os = require("os");
 const path = require("path");
 const debugLogger = require("./debugLogger");
 const { broadcastToWindows } = require("./windowBroadcast");
+const { truncateForSpeech } = require("./responseReadback");
+const { shouldSpeakCodexMessage } = require("./codexReadbackFilter");
 
 // Codex CLI (the engine behind VS Code's "Codex" chat panel) writes every
 // session to a JSONL rollout file under ~/.codex/sessions/**, and appends a
 // `task_complete` event with the exact final answer (`last_agent_message`)
-// the instant a turn finishes — no "is it done yet" guessing required. This
+// the instant a turn finishes - no "is it done yet" guessing required. This
 // watches that directory and broadcasts the text the same way the Claude
 // Code Stop hook does, instead of scraping the VS Code accessibility tree
 // (which never reliably found Codex's own "done" signal).
 //
 // Codex sessions from any project show up here, not just ones OpenWhispr
-// dispatched — same tradeoff as the Claude Code hook readback.
+// dispatched - same tradeoff as the Claude Code hook readback.
 
 function getSessionsDir() {
   return path.join(os.homedir(), ".codex", "sessions");
@@ -85,19 +87,17 @@ class CodexReadbackWatcher {
     }
 
     const previousOffset = this.fileOffsets.get(filePath);
-    if (previousOffset === undefined) {
-      // First time seeing this file — skip whatever it already contains so
-      // a restart doesn't replay old sessions, and only react going forward.
-      this.fileOffsets.set(filePath, content.length);
-      return;
-    }
-    if (content.length <= previousOffset) {
+    const initialTailBytes = 128 * 1024;
+    const readFrom = previousOffset === undefined
+      ? Math.max(0, content.length - initialTailBytes)
+      : previousOffset;
+    if (content.length <= readFrom) {
       // Truncated/rotated rather than appended to; resync from the current end.
       this.fileOffsets.set(filePath, content.length);
       return;
     }
 
-    const newContent = content.slice(previousOffset);
+    const newContent = content.slice(readFrom);
     this.fileOffsets.set(filePath, content.length);
 
     for (const line of newContent.split("\n")) {
@@ -112,10 +112,25 @@ class CodexReadbackWatcher {
       if (entry?.type !== "event_msg" || entry.payload?.type !== "task_complete") continue;
       const text = String(entry.payload.last_agent_message || "").trim();
       if (!text) continue;
-      debugLogger.info("Codex response ready for readback", { textLength: text.length }, "clipboard");
-      broadcastToWindows("codex-response-ready", { text });
+      // Not every session under ~/.codex/sessions is a conversation: Codex's
+      // command-approval evaluator emits final "answers" that are raw JSON
+      // policy decisions, one per approved command. Reading those aloud is
+      // where the repeated "risk level low" punctuation chatter came from.
+      if (!shouldSpeakCodexMessage(text)) {
+        debugLogger.debug(
+          "Codex response skipped as machine output",
+          { textLength: text.length, preview: text.slice(0, 60) },
+          "clipboard"
+        );
+        continue;
+      }
+      const spokenText = truncateForSpeech(text);
+      if (!spokenText) continue;
+      debugLogger.info("Codex response ready for readback", { textLength: spokenText.length }, "clipboard");
+      broadcastToWindows("codex-response-ready", { text: spokenText });
     }
   }
 }
 
 module.exports = new CodexReadbackWatcher();
+

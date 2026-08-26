@@ -1,4 +1,4 @@
-import type { ModelDefinition } from "../models/ModelRegistry";
+﻿import type { ModelDefinition } from "../models/ModelRegistry";
 import type { TinfoilCatalogModel } from "../models/tinfoilModels";
 import type { UsageResponse } from "../lib/usageStore";
 import type { OrgPolicy } from "./policy";
@@ -35,7 +35,7 @@ export interface NoteRecordingProvider {
 }
 
 // Session options for the shared dictation-realtime-* channels. `provider` is
-// what fetchRealtimeToken's allowlist keys on — the renderer must always send
+// what fetchRealtimeToken's allowlist keys on â€” the renderer must always send
 // it (built by dictationStreamingRouting.buildStreamingSessionOptions); the
 // main process defaults a missing value to "openai-realtime" for pre-1.8.4
 // renderers (#1624).
@@ -159,7 +159,7 @@ export interface NoteItem {
   cloud_id: string | null;
   is_shared: number;
   share_token: string | null;
-  // The note's owner (CloudNote.user_id) — who created it, not who last
+  // The note's owner (CloudNote.user_id) â€” who created it, not who last
   // edited it. Only populated from the cloud; NULL on local-only rows and on
   // team notes mirrored before ownership shipped (the UI fails closed on
   // those until the owner backfill fills them).
@@ -337,7 +337,7 @@ export interface SpaceItem {
   name: string;
   emoji: string | null;
   sort_order: number;
-  // Server-computed max effective role across assigned teams (ws owner/admin ⇒ admin).
+  // Server-computed max effective role across assigned teams (ws owner/admin â‡’ admin).
   my_role: "admin" | "member" | null;
   // Server-computed deduped union of assigned team rosters.
   member_count: number | null;
@@ -920,6 +920,11 @@ declare global {
         text: string,
         options?: { interrupt?: boolean; rate?: number; volume?: number; timeoutMs?: number }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
+      getChannelStatus?: () => Promise<{
+        success: boolean;
+        kind?: string;
+        spoken?: string;
+      }>;
       captureResponseReadbackBaseline?: () => Promise<{
         success: boolean;
         kind?: "codex" | "discord";
@@ -942,6 +947,9 @@ declare global {
       // Pushed when Codex CLI's own session transcript records a finished
       // turn (see src/helpers/codexReadbackWatcher.js).
       onCodexResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
+      // Pushed by a Cursor `stop` hook when an agent turn finishes
+      // (see scripts/cursor-stop-hook.js).
+      onCursorResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
       pasteText: (
         text: string,
         options?: {
@@ -1126,7 +1134,7 @@ declare global {
 
       // Dictionary operations
       getDictionary: () => Promise<string[]>;
-      /** Replaces the whole dictionary — omitted words are deleted. Prefer applyDictionaryChanges. */
+      /** Replaces the whole dictionary â€” omitted words are deleted. Prefer applyDictionaryChanges. */
       setDictionary: (words: string[]) => Promise<{ success: boolean }>;
       applyDictionaryChanges?: (changes: {
         add?: string[];
@@ -1612,6 +1620,7 @@ declare global {
       windowMinimize: () => Promise<void>;
       windowMaximize: () => Promise<void>;
       windowClose: () => Promise<void>;
+      shutdownAppServices: () => Promise<{ success: boolean; error?: string }>;
       windowIsMaximized: () => Promise<boolean>;
       snapToMeetingMode: () => Promise<void>;
       restoreFromMeetingMode: () => Promise<void>;
@@ -1650,6 +1659,7 @@ declare global {
 
       // App management
       cleanupApp: () => Promise<{ success: boolean; message: string; errors?: string[] }>;
+      onAppServicesShutdown?: (callback: () => void) => () => void;
 
       // Update operations
       checkForUpdates: () => Promise<UpdateCheckResult>;
@@ -2922,3 +2932,4 @@ declare global {
     };
   }
 }
+

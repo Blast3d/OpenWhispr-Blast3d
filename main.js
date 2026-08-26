@@ -1,5 +1,5 @@
-// Chromium picks the display backend before JS runs, so appendSwitch is too
-// late — the flag has to come from a relaunch.
+﻿// Chromium picks the display backend before JS runs, so appendSwitch is too
+// late â€” the flag has to come from a relaunch.
 const { XWAYLAND_FLAG, shouldForceXWayland } = require("./src/helpers/xwayland");
 
 if (shouldForceXWayland(process.argv)) {
@@ -92,7 +92,7 @@ function configureChannelUserDataPath() {
 
 configureChannelUserDataPath();
 
-// Load userData .env (contains DICTATION_KEY, API keys, etc.) early — before
+// Load userData .env (contains DICTATION_KEY, API keys, etc.) early â€” before
 // hotkey registration, which needs DICTATION_KEY before the renderer loads.
 require("dotenv").config({
   path: path.join(app.getPath("userData"), ".env"),
@@ -183,7 +183,7 @@ function restoreHtmlHandlerIfChanged(original) {
   }
 }
 
-// True source of truth for whether openwhispr:// resolves on Linux — the same
+// True source of truth for whether openwhispr:// resolves on Linux â€” the same
 // MIME database xdg-open consults. Returns true for deb/rpm/flatpak/AUR installs
 // (scheme registered via the packaged .desktop MimeType) and false for AppImage/
 // tar.gz runs where it genuinely isn't registered, so we never enable a dead-end
@@ -305,6 +305,7 @@ const { i18nMain, changeLanguage } = require("./src/helpers/i18nMain");
 const { ensureYdotool } = require("./src/helpers/ensureYdotool");
 const sidecarRegistry = require("./src/helpers/sidecarRegistry");
 const { reapStaleSidecars } = require("./src/helpers/sidecarReaper");
+const { stopSpeech } = require("./src/helpers/speechFeedback");
 
 // Manager instances - initialized after app.whenReady()
 let debugLogger = null;
@@ -344,6 +345,7 @@ let pendingNoteRetryTimer = null;
 let pendingNoteRetryCount = 0;
 const WHISPER_WAKE_REWARM_DELAY_MS = 3000;
 let wakeRewarmTimer = null;
+let appServicesShutdownPromise = null;
 
 function parseAuthBridgePort() {
   const raw = (process.env.OPENWHISPR_AUTH_BRIDGE_PORT || "").trim();
@@ -444,7 +446,7 @@ function initializeCoreManagers() {
       new LlamaVulkanManager(),
     ]);
     if (clearedPacks.length > 0) {
-      // No window exists yet — persist the notice; a control panel window
+      // No window exists yet â€” persist the notice; a control panel window
       // shows it as a toast and clears it. See #1606.
       require("./src/helpers/gpuPackMigrationNotice").record(clearedPacks);
     }
@@ -722,7 +724,7 @@ function handleInvitationDeepLink(deepLinkUrl) {
       windowManager.controlPanelWindow.show();
       windowManager.controlPanelWindow.focus();
       dockManager.setControlPanelVisible(true);
-      // Best-effort fast path — the get-pending-invitation-token pull is the reliable path.
+      // Best-effort fast path â€” the get-pending-invitation-token pull is the reliable path.
       windowManager.controlPanelWindow.webContents.send("workspace-invitation-token", token);
     } else {
       windowManager.createControlPanelWindow();
@@ -777,7 +779,7 @@ async function exchangeSignedTokenForRawBearer(signedToken) {
 
 // One-time bridge for users upgrading from a build that injected the session
 // cookie into Electron's jar: exchange the existing cookie for a raw bearer
-// token, store it, and remove the cookie. Non-fatal — failures fall through
+// token, store it, and remove the cookie. Non-fatal â€” failures fall through
 // to the normal sign-in flow.
 async function migrateCookieToBearerToken() {
   const tokenStore = require("./src/helpers/tokenStore");
@@ -798,7 +800,7 @@ async function migrateCookieToBearerToken() {
     if (debugLogger) debugLogger.debug("Migrated cookie to bearer token");
   } catch (err) {
     if (debugLogger) {
-      debugLogger.warn("Cookie→bearer token migration failed (non-fatal)", {
+      debugLogger.warn("Cookieâ†’bearer token migration failed (non-fatal)", {
         error: err?.message,
       });
     }
@@ -1296,7 +1298,7 @@ async function startApp() {
       const dictationUsesGlobe = hotkeyManager.getSlotHotkeys("dictation").some(isGlobeLikeHotkey);
       if (dictationUsesGlobe) {
         if (mainWindowLive && windowManager.isDictationProcessing()) {
-          debugLogger?.debug("[Globe] Ignored — dictation processing");
+          debugLogger?.debug("[Globe] Ignored â€” dictation processing");
         } else if (mainWindowLive) {
           // Capture target app PID BEFORE showing the overlay
           if (textEditMonitor) textEditMonitor.captureTargetPid();
@@ -1304,7 +1306,7 @@ async function startApp() {
           if (activationMode === "push") {
             const now = Date.now();
             if (now - globeLastStopTime < POST_STOP_COOLDOWN_MS) {
-              debugLogger?.debug("[Globe] Ignored — cooldown active");
+              debugLogger?.debug("[Globe] Ignored â€” cooldown active");
               return;
             }
             windowManager.showDictationPanel();
@@ -1323,7 +1325,7 @@ async function startApp() {
             windowManager.sendToggleDictation();
           }
         } else {
-          debugLogger?.debug("[Globe] Ignored — mainWindow not live");
+          debugLogger?.debug("[Globe] Ignored â€” mainWindow not live");
         }
       }
 
@@ -1341,7 +1343,7 @@ async function startApp() {
         windowManager.sendToggleTranslation();
       }
       if (!voiceAgentUsesGlobe && !translationUsesGlobe && !dictationUsesGlobe) {
-        debugLogger?.debug("[Globe] Ignored — hotkey is not GLOBE", { currentHotkey });
+        debugLogger?.debug("[Globe] Ignored â€” hotkey is not GLOBE", { currentHotkey });
       }
     });
 
@@ -1359,7 +1361,7 @@ async function startApp() {
           if (globeKeyDownTime === 0 && !globeKeyIsRecording) {
             // The press was ignored (dictation was processing); releasing it
             // must not cancel preparation or hide the thinking pill.
-            debugLogger?.debug("[Globe] Release without a registered press — ignored");
+            debugLogger?.debug("[Globe] Release without a registered press â€” ignored");
           } else {
             globeKeyDownTime = 0;
             globeLastStopTime = Date.now();
@@ -1379,8 +1381,8 @@ async function startApp() {
       windowManager.handleMacPushModifierUp("fn");
     });
 
-    // Another key was pressed while Fn was held — user is using Fn as a
-    // navigation modifier (Fn+Arrow → Home, Fn+Backspace → Forward Delete, etc.).
+    // Another key was pressed while Fn was held â€” user is using Fn as a
+    // navigation modifier (Fn+Arrow â†’ Home, Fn+Backspace â†’ Forward Delete, etc.).
     // Cancel any bare-Fn push-to-talk in progress instead of transcribing noise.
     // Only the bare-Fn path uses globeKeyDownTime/globeKeyIsRecording, so compound
     // Fn-hotkey push-to-talk and tap mode are untouched.
@@ -1458,7 +1460,7 @@ async function startApp() {
           if (rightModDownTime === 0 && !rightModIsRecording) {
             // The press was ignored (dictation was processing); releasing it
             // must not cancel preparation or hide the thinking pill.
-            debugLogger?.debug("[RightMod] Release without a registered press — ignored");
+            debugLogger?.debug("[RightMod] Release without a registered press â€” ignored");
           } else {
             rightModActiveKey = null;
             rightModDownTime = 0;
@@ -1553,7 +1555,7 @@ async function startApp() {
         if (mouseButtonDownTime === 0 && !mouseButtonIsRecording) {
           // The press was ignored (dictation was processing); releasing it
           // must not cancel preparation or hide the thinking pill.
-          debugLogger?.debug("[MouseButton] Release without a registered press — ignored");
+          debugLogger?.debug("[MouseButton] Release without a registered press â€” ignored");
         } else {
           mouseButtonActiveButton = null;
           mouseButtonDownTime = 0;
@@ -1587,7 +1589,7 @@ async function startApp() {
     // If not, notify the control panel so it can prompt the user.
     const checkAndNotifyAccessibility = () => {
       if (!systemPreferences.isTrustedAccessibilityClient(false)) {
-        debugLogger.info("[Accessibility] macOS accessibility not trusted — notifying renderers");
+        debugLogger.info("[Accessibility] macOS accessibility not trusted â€” notifying renderers");
         if (isLiveWindow(windowManager.controlPanelWindow)) {
           windowManager.controlPanelWindow.webContents.send("accessibility-missing");
         }
@@ -1717,11 +1719,46 @@ async function startApp() {
   }
 }
 
+function broadcastAppServicesShutdown() {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+      win.webContents.send("app-services-shutdown");
+    }
+  }
+}
+
+async function shutdownAppServices({ reason = "requested", exitAfter = false } = {}) {
+  if (!appServicesShutdownPromise) {
+    appServicesShutdownPromise = (async () => {
+      debugLogger?.info("App services shutdown requested", { reason, exitAfter });
+      broadcastAppServicesShutdown();
+      stopSpeech();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      performSyncTeardown();
+      await sidecarRegistry.shutdownAll();
+      await reapStaleSidecars({ sigtermGraceMs: 1000, sigkillGraceMs: 1000 });
+      stopSpeech();
+      debugLogger?.info("App services shutdown complete", { reason, exitAfter });
+      return { success: true };
+    })().finally(() => {
+      if (!exitAfter) appServicesShutdownPromise = null;
+    });
+  }
+
+  const result = await appServicesShutdownPromise;
+  if (exitAfter) app.exit(0);
+  return result;
+}
+
 // Listen for usage limit reached from dictation overlay, forward to control panel
 ipcMain.on("limit-reached", (_event, data) => {
   if (isLiveWindow(windowManager?.controlPanelWindow)) {
     windowManager.controlPanelWindow.webContents.send("limit-reached", data);
   }
+});
+
+ipcMain.handle("shutdown-app-services", async () => {
+  return shutdownAppServices({ reason: "renderer-request", exitAfter: true });
 });
 
 // App event handlers
@@ -1869,12 +1906,15 @@ if (gotSingleInstanceLock) {
       return;
     }
     event.preventDefault();
-    performSyncTeardown();
-    sidecarRegistry.shutdownAll().finally(() => app.exit(0));
+    shutdownAppServices({ reason: "quit", exitAfter: true }).catch((error) => {
+      debugLogger?.error("App services shutdown failed", { error: error?.message });
+      app.exit(1);
+    });
   });
 }
 
 function performSyncTeardown() {
+  stopSpeech();
   if (wakeRewarmTimer) {
     clearTimeout(wakeRewarmTimer);
     wakeRewarmTimer = null;
@@ -1909,3 +1949,6 @@ function performSyncTeardown() {
   if (textEditMonitor) textEditMonitor.stopMonitoring();
   if (updateManager) updateManager.cleanup();
 }
+
+
+

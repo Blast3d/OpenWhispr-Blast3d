@@ -25,10 +25,17 @@ const {
 const { classifyAndLog } = require("./networkErrors");
 const { resolveSystemDefaultMicrophone } = require("./systemDefaultMicrophone");
 const { speakText } = require("./speechFeedback");
+const { getDiscordLaunchPath } = require("./discordDesktop");
+const {
+  describeContactResolutionError,
+  parseDiscordMessageCommand,
+  resolveApprovedContact,
+} = require("./approvedContacts");
 const {
   captureResponseReadbackBaseline,
   readLatestTargetResponse,
 } = require("./responseReadback");
+const { describeCurrentChannelFromEnv } = require("./channelStatus");
 // The renderer's ModelRegistry is not main-loadable; the raw registry data is
 // packaged, and the route resolver only needs {id, baseUrl} per provider.
 const transcriptionProviderBaseUrls = () =>
@@ -58,6 +65,28 @@ const VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET = {
   label: "Claude Code",
   exes: VSCODE_AUTO_SUBMIT_EXES,
   mode: "vscode-claude-code",
+};
+
+// Cursor ships per-user by default. The env override exists because a
+// system-wide or relocated install lands elsewhere, and a wrong path should be
+// fixable without a code change.
+function getCursorLaunchPath() {
+  const override = String(process.env.OPENWHISPR_CURSOR_PATH || "").trim();
+  if (override) return override;
+  const localAppData =
+    process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localAppData, "Programs", "cursor", "Cursor.exe");
+}
+
+const CURSOR_AGENT_AUTO_SUBMIT_TARGET = {
+  label: "Cursor",
+  exes: ["cursor.exe"],
+  mode: "cursor-agent-chat",
+  get launch() {
+    // Resolved lazily so an OPENWHISPR_CURSOR_PATH added to .env after start
+    // is picked up without restarting.
+    return getCursorLaunchPath();
+  },
 };
 
 const AUTO_SUBMIT_TARGETS = {
@@ -103,9 +132,25 @@ const AUTO_SUBMIT_TARGETS = {
   "v s code claude": VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET,
   "v s code claude code": VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET,
   "visual studio code claude": VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET,
-  "visual studio code claude code": VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET,  cursor: { label: "Cursor", exes: ["cursor.exe"] },
+  "visual studio code claude code": VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET,
+  cursor: CURSOR_AGENT_AUTO_SUBMIT_TARGET,
+  "cursor agent": CURSOR_AGENT_AUTO_SUBMIT_TARGET,
+  "cursor chat": CURSOR_AGENT_AUTO_SUBMIT_TARGET,
+  "cursor composer": CURSOR_AGENT_AUTO_SUBMIT_TARGET,
+  "cursor ai": CURSOR_AGENT_AUTO_SUBMIT_TARGET,
+  // Dictation mishearings of "Cursor".
+  curser: CURSOR_AGENT_AUTO_SUBMIT_TARGET,
+  cursors: CURSOR_AGENT_AUTO_SUBMIT_TARGET,
+  "cursor er": CURSOR_AGENT_AUTO_SUBMIT_TARGET,
   windsurf: { label: "Windsurf", exes: ["windsurf.exe"] },
-  discord: { label: "Discord", exes: ["discord.exe"] },
+  discord: {
+    label: "Discord",
+    exes: ["discord.exe"],
+    get launch() {
+      return getDiscordLaunchPath();
+    },
+  },
+  teams: { label: "Teams", exes: ["ms-teams.exe", "teams.exe"] },
   notepad: { label: "Notepad", exes: ["notepad.exe"] },
   chrome: { label: "Chrome", exes: ["chrome.exe"] },
   edge: { label: "Edge", exes: ["msedge.exe"] },
@@ -140,6 +185,16 @@ function resolveAutoSubmitCommand(text) {
     return { action: "off" };
   }
 
+  const messageCommand = parseDiscordMessageCommand(normalized);
+  if (messageCommand) {
+    return {
+      action: "message",
+      target: AUTO_SUBMIT_TARGETS.discord,
+      alias: messageCommand.alias,
+      body: messageCommand.body,
+    };
+  }
+
   const match = normalized.match(
     /^(?:switch(?: target)? to|set(?: auto send| autosend)?(?: target)? to|auto send to|autosend to|send to|sent to|send|sent) (.+)$/
   );
@@ -147,7 +202,7 @@ function resolveAutoSubmitCommand(text) {
 
   const requested = match[1].trim().replace(/^(the )/, "");
   const target = AUTO_SUBMIT_TARGETS[requested];
-  if (!target) return null;
+  if (!target) return { action: "contact", alias: requested };
   return { action: "target", target, requested };
 }
 
@@ -191,23 +246,60 @@ function applyAutoSubmitCommand(command) {
     process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE = "false";
     delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES;
     delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE;
+    delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH;
     writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_VSCODE", "false");
     writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES", null);
     writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", null);
+    writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH", null);
     return { handled: true, message: "Auto-send target cleared" };
   }
 
   process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE = "true";
   process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES = command.target.exes.join(",");
-  if (command.target.mode) {
-    process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = command.target.mode;
+  // Always write mode, including empty. Deleting the var left a stale
+  // `cursor-agent-chat` value in process.env/.env after switching to Discord,
+  // so status said Cursor while paste hunted discord.exe.
+  process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = command.target.mode || "";
+  // Only targets that declare a launch path may be started when not running.
+  if (command.target.launch) {
+    process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH = command.target.launch;
   } else {
-    delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE;
+    delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH;
   }
   writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_VSCODE", "true");
   writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES", command.target.exes.join(","));
-  writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", command.target.mode || null);
+  writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", command.target.mode || "");
+  writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH", command.target.launch || null);
   return { handled: true, message: `Auto-send target set to ${command.target.label}` };
+}
+
+function getConfiguredAutoSubmitPlatform() {
+  const exes = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "")
+    .split(",")
+    .map((exe) => exe.trim().toLowerCase())
+    .filter(Boolean);
+  if (exes.includes("discord.exe")) return "discord";
+  if (exes.includes("ms-teams.exe") || exes.includes("teams.exe")) return "teams";
+  return null;
+}
+
+function blockedContactResult(message) {
+  return {
+    success: true,
+    autoSubmitCommand: false,
+    blocked: true,
+    message,
+  };
+}
+function rememberOpenedDiscordContact(contact) {
+  const alias = String(contact?.alias || "").trim();
+  const displayName = String(contact?.displayName || alias).trim();
+  if (!alias) return;
+  const envPath = getOpenWhisprUserEnvPath();
+  process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS = alias;
+  process.env.OPENWHISPR_DISCORD_CONTACT_NAME = displayName;
+  writeEnvValue(envPath, "OPENWHISPR_DISCORD_CONTACT_ALIAS", alias);
+  writeEnvValue(envPath, "OPENWHISPR_DISCORD_CONTACT_NAME", displayName);
 }
 
 function applyPressEnterAfterTargetPasteSetting(value) {
@@ -2810,6 +2902,19 @@ class IPCHandlers {
       return speakText(text, options);
     });
 
+    ipcMain.handle("get-channel-status", () => {
+      const status = describeCurrentChannelFromEnv();
+      if (
+        status.kind === "discord" &&
+        /cursor-agent-chat/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "")
+      ) {
+        process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = "";
+        writeEnvValue(getOpenWhisprUserEnvPath(), "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", "");
+      }
+      debugLogger.info("Channel status requested", status, "clipboard");
+      return { success: true, ...status };
+    });
+
     ipcMain.handle("capture-response-readback-baseline", async () => {
       return captureResponseReadbackBaseline({ clipboardManager: this.clipboardManager });
     });
@@ -2849,6 +2954,56 @@ class IPCHandlers {
       }
 
       const autoSubmitCommand = resolveAutoSubmitCommand(text);
+      if (autoSubmitCommand?.action === "contact" || autoSubmitCommand?.action === "message") {
+        const alias = autoSubmitCommand.alias;
+        const isMessage = autoSubmitCommand.action === "message";
+
+        const contact = resolveApprovedContact(alias, "discord");
+        if (!contact.success) {
+          debugLogger.warn(
+            isMessage
+              ? "Blocked message-contact command"
+              : "Blocked contact switch command",
+            { alias, error: contact.error },
+            "clipboard"
+          );
+          return blockedContactResult(
+            describeContactResolutionError(contact.error, alias, "discord")
+          );
+        }
+
+        // Dock auto-send to Discord for any contact open, not just
+        // `command message`. Otherwise a leftover Cursor mode keeps
+        // announcing Cursor while paste still hunts discord.exe.
+        const targetResult = applyAutoSubmitCommand({
+          action: "target",
+          target: AUTO_SUBMIT_TARGETS.discord,
+          requested: "discord",
+        });
+
+        let openResult = { success: false, error: "unsupported_platform" };
+        if (process.platform === "win32" && this.clipboardManager?.openWindowsDiscordContact) {
+          openResult = await this.clipboardManager.openWindowsDiscordContact(contact);
+        }
+
+        // Open-only: never paste or press Enter into a human conversation.
+        // blocked:true discards any dictated body so it cannot land in the
+        // previously focused chat.
+        const message = openResult.success
+          ? `Discord: ${contact.alias} open. Nothing was sent.`
+          : `Couldn't open ${contact.alias} in Discord.`;
+        if (openResult.success) {
+          rememberOpenedDiscordContact(contact);
+        }
+        debugLogger.info(
+          isMessage
+            ? "Auto-submit message-contact command handled"
+            : "Auto-submit contact switch command handled",
+          { alias: contact.alias, method: openResult.method, targetResult, openResult },
+          "clipboard"
+        );
+        return blockedContactResult(message);
+      }
       if (autoSubmitCommand) {
         const result = applyAutoSubmitCommand(autoSubmitCommand);
         debugLogger.info("Auto-submit voice command handled", result, "clipboard");

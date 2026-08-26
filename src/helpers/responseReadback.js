@@ -1,6 +1,7 @@
 const { spawn } = require("child_process");
 const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
+const { toSpokenText, humanizeHandle } = require("./speechTextSanitizer");
 
 const CODE_EXES = new Set(["code.exe", "code - insiders.exe", "codium.exe"]);
 const DISCORD_EXES = new Set(["discord.exe"]);
@@ -15,7 +16,10 @@ function normalizeText(text) {
 }
 
 function truncateForSpeech(text) {
-  const normalized = normalizeText(text);
+  // Strip markdown/punctuation noise before measuring, so the character budget
+  // is spent on words the user actually hears rather than on markup that is
+  // about to be thrown away anyway.
+  const normalized = normalizeText(toSpokenText(text));
   if (normalized.length <= MAX_RESPONSE_CHARS) return normalized;
   return normalized.slice(0, MAX_RESPONSE_CHARS).replace(/\s+\S*$/, "") + "...";
 }
@@ -245,7 +249,18 @@ $message = @($messages | Sort-Object Y)[-1]
 async function captureTargetResponse(kind, targetWindow) {
   const script = kind === "discord" ? DISCORD_CAPTURE_SCRIPT : CODEX_CAPTURE_SCRIPT;
   const result = await runPowerShellJson(script, { targetWindow }, 12000);
-  if (result?.success && result.text) result.text = truncateForSpeech(result.text);
+  if (result?.success && result.text) {
+    // The Discord capture prefixes the body with the raw handle ("<author>
+    // says: ..."). Say the name the way a person would before the generic
+    // sanitizer runs, so the punctuation in it never reaches the synthesizer.
+    if (kind === "discord" && result.author) {
+      const prefix = `${result.author} says: `;
+      if (result.text.startsWith(prefix)) {
+        result.text = `${humanizeHandle(result.author)} says: ${result.text.slice(prefix.length)}`;
+      }
+    }
+    result.text = truncateForSpeech(result.text);
+  }
   return result;
 }
 

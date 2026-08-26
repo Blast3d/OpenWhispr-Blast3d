@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webUtils } = require("electron");
+﻿const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 // BYOK API-key bridges, built once instead of hand-listed per key. Sandboxed
 // preloads can't require local modules, so the {base, get, save} tuples are
@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   testProviderConnection: (config) => ipcRenderer.invoke("test-provider-connection", config),
   pasteText: (text, options) => ipcRenderer.invoke("paste-text", text, options),
   speakText: (text, options) => ipcRenderer.invoke("speak-text", text, options),
+  getChannelStatus: () => ipcRenderer.invoke("get-channel-status"),
   captureResponseReadbackBaseline: () =>
     ipcRenderer.invoke("capture-response-readback-baseline"),
   readLatestTargetResponse: (baseline, options) =>
@@ -89,6 +90,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
   onCodexResponseReady: registerListener(
     "codex-response-ready",
     (callback) => (_event, payload) => callback(payload)
+  ),
+  // Pushed by a Cursor `stop` hook (see scripts/cursor-stop-hook.js) when
+  // an agent turn finishes â€” same event-driven path as Claude Code.
+  onCursorResponseReady: registerListener(
+    "cursor-response-ready",
+    (callback) => (_event, payload) => callback(payload)
+  ),
+  onAppServicesShutdown: registerListener(
+    "app-services-shutdown",
+    (callback) => () => callback()
   ),
   setPressEnterAfterTargetPaste: (enabled) =>
     ipcRenderer.invoke("set-press-enter-after-target-paste", enabled),
@@ -456,6 +467,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   windowMinimize: () => ipcRenderer.invoke("window-minimize"),
   windowMaximize: () => ipcRenderer.invoke("window-maximize"),
   windowClose: () => ipcRenderer.invoke("window-close"),
+  shutdownAppServices: () => ipcRenderer.invoke("shutdown-app-services"),
   windowIsMaximized: () => ipcRenderer.invoke("window-is-maximized"),
   snapToMeetingMode: () => ipcRenderer.invoke("snap-to-meeting-mode"),
   restoreFromMeetingMode: () => ipcRenderer.invoke("restore-from-meeting-mode"),
@@ -602,7 +614,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   processAnthropicReasoning: (text, modelId, agentName, config) =>
     ipcRenderer.invoke("process-anthropic-reasoning", text, modelId, agentName, config),
 
-  // Enterprise reasoning (Bedrock, Azure, Vertex) — runs in main process so
+  // Enterprise reasoning (Bedrock, Azure, Vertex) â€” runs in main process so
   // Node-only SDKs (AWS/Azure/Google credential providers) can resolve.
   processEnterpriseReasoning: (text, modelId, agentName, config) =>
     ipcRenderer.invoke("process-enterprise-reasoning", text, modelId, agentName, config),
@@ -1253,3 +1265,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   updateNotificationReady: () => ipcRenderer.invoke("update-notification-ready"),
   updateNotificationRespond: (action) => ipcRenderer.invoke("update-notification-respond", action),
 });
+
+
+
+

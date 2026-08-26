@@ -8,6 +8,7 @@ const { isPortAvailable } = require("../utils/serverUtils");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
 const codexReadbackWatcher = require("./codexReadbackWatcher");
+const cursorReadbackWatcher = require("./cursorReadbackWatcher");
 
 const PORT_RANGE_START = 8200;
 const PORT_RANGE_END = 8219;
@@ -124,9 +125,11 @@ class CliBridge {
     // watcher has nothing to do with the HTTP server itself, it just needs a
     // single reliable "app is up" / "app is quitting" hook to attach to.
     codexReadbackWatcher.start();
+    cursorReadbackWatcher.start();
   }
 
   async stop() {
+    cursorReadbackWatcher.stop();
     codexReadbackWatcher.stop();
     if (!this.server) return;
     await new Promise((resolve) => {
@@ -311,6 +314,25 @@ class CliBridge {
             throw err;
           }
           broadcastToWindows("claude-code-response-ready", {
+            text: truncateForSpeech(text),
+          });
+          return { data: { accepted: true } };
+        },
+        202
+      ),
+      // Pushed by a Cursor `stop` hook (see scripts/cursor-stop-hook.js)
+      // once a turn's final answer is known. Same renderer path as Claude Code.
+      exact(
+        "POST",
+        "/v1/readback/cursor-response",
+        ({ body }) => {
+          const text = typeof body?.text === "string" ? body.text.trim() : "";
+          if (!text) {
+            const err = new Error("'text' is required");
+            err.code = "VALIDATION";
+            throw err;
+          }
+          broadcastToWindows("cursor-response-ready", {
             text: truncateForSpeech(text),
           });
           return { data: { accepted: true } };

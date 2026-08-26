@@ -1,4 +1,4 @@
-const { clipboard, systemPreferences } = require("electron");
+const { clipboard, shell, systemPreferences } = require("electron");
 const { spawn, spawnSync } = require("child_process");
 const { killProcess } = require("../utils/process");
 const path = require("path");
@@ -6,6 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const debugLogger = require("./debugLogger");
 const { getLinuxSessionInfo } = require("./linuxSession");
+const { buildDiscordOpenUrl } = require("./discordDesktop");
 
 const CACHE_TTL_MS = 30000;
 
@@ -29,6 +30,12 @@ const RESTORE_DELAYS = {
   linux_kde_wayland: 1200,
 };
 
+// How long to wait for a just-launched editor to paint its main window, and
+// how long to let its webview mount before hunting for the composer.
+const AUTO_SUBMIT_LAUNCH_TIMEOUT_MS = 30000;
+const AUTO_SUBMIT_LAUNCH_POLL_MS = 500;
+const AUTO_SUBMIT_LAUNCH_SETTLE_MS = 2500;
+
 const DEFAULT_AUTO_SUBMIT_EXES = [
   "code.exe",
   "cursor.exe",
@@ -42,7 +49,23 @@ const VS_CODE_AUTO_SUBMIT_EXES = new Set([
   "code - insiders.exe",
   "codium.exe",
 ]);
-const VS_CODE_CHAT_AUTO_SUBMIT_MODES = new Set(["vscode-codex-chat", "vscode-claude-code"]);
+// Cursor is a VS Code fork, so its agent pane is reachable with the same
+// composer-focus machinery — only the tab name and the accessible-name
+// patterns differ. It gets its own mode rather than reusing a VS Code one so
+// those patterns never cross-match (a Cursor window has no "Codex" tab, and
+// matching loosely is how text ends up pasted into a source file).
+const CURSOR_AGENT_AUTO_SUBMIT_MODE = "cursor-agent-chat";
+const CURSOR_AUTO_SUBMIT_EXES = new Set(["cursor.exe"]);
+const VS_CODE_CHAT_AUTO_SUBMIT_MODES = new Set([
+  "vscode-codex-chat",
+  "vscode-claude-code",
+  CURSOR_AGENT_AUTO_SUBMIT_MODE,
+]);
+
+const VS_CODE_CHAT_MODE_LABELS = {
+  "vscode-claude-code": "Claude Code",
+  [CURSOR_AGENT_AUTO_SUBMIT_MODE]: "Cursor",
+};
 
 function normalizeVsCodeAutoSubmitMode(targetMode) {
   const mode = String(targetMode || "").trim().toLowerCase();
@@ -53,10 +76,23 @@ function isVsCodeChatAutoSubmitMode(targetMode) {
   return VS_CODE_CHAT_AUTO_SUBMIT_MODES.has(normalizeVsCodeAutoSubmitMode(targetMode));
 }
 
+function isCursorAgentAutoSubmitMode(targetMode) {
+  return normalizeVsCodeAutoSubmitMode(targetMode) === CURSOR_AGENT_AUTO_SUBMIT_MODE;
+}
+
+function chatModeMatchesWindowExe(targetMode, exeName) {
+  const mode = normalizeVsCodeAutoSubmitMode(targetMode);
+  const exe = String(exeName || "").toLowerCase();
+  if (!mode || !exe) return false;
+  if (mode === CURSOR_AGENT_AUTO_SUBMIT_MODE) return CURSOR_AUTO_SUBMIT_EXES.has(exe);
+  if (mode === "vscode-codex-chat" || mode === "vscode-claude-code") {
+    return VS_CODE_AUTO_SUBMIT_EXES.has(exe);
+  }
+  return false;
+}
+
 function getVsCodeChatModeLabel(targetMode) {
-  return normalizeVsCodeAutoSubmitMode(targetMode) === "vscode-claude-code"
-    ? "Claude Code"
-    : "Codex";
+  return VS_CODE_CHAT_MODE_LABELS[normalizeVsCodeAutoSubmitMode(targetMode)] || "Codex";
 }
 // Window classes that identify terminal emulators, which expect
 // Ctrl+Shift+V/C instead of Ctrl+V/C. Mirrors terminal_classes in
@@ -1149,7 +1185,12 @@ class ClipboardManager {
       options
     );
     const targetMode = normalizeVsCodeAutoSubmitMode(shouldAutoSubmit?.targetMode);
-    if (shouldAutoSubmit?.enabled && isVsCodeChatAutoSubmitMode(targetMode)) {
+    const windowExe = (shouldAutoSubmit?.exeName || "").toLowerCase();
+    if (
+      shouldAutoSubmit?.enabled &&
+      isVsCodeChatAutoSubmitMode(targetMode) &&
+      chatModeMatchesWindowExe(targetMode, windowExe)
+    ) {
       const composerFocus = await this._focusWindowsVsCodeChatComposer(
         shouldAutoSubmit.targetWindow,
         targetMode
@@ -1210,7 +1251,13 @@ class ClipboardManager {
     const targetExes = this._getConfiguredWindowsAutoSubmitTargetExes();
     if (targetExes.length === 0) return null;
 
-    const resolvedTargetWindow = await this._findWindowsMainWindowByExe(targetExes);
+    let resolvedTargetWindow = await this._findWindowsMainWindowByExe(targetExes);
+    if (!resolvedTargetWindow) {
+      // A target the user just switched to may not be running yet. When the
+      // target declares a launch path, start it and wait for its window
+      // rather than dropping the dictation on the floor.
+      resolvedTargetWindow = await this._launchWindowsAutoSubmitTarget(targetExes);
+    }
     if (!resolvedTargetWindow) {
       this.safeLog("Configured auto-submit target window not found", {
         capturedTargetWindow,
@@ -1227,6 +1274,57 @@ class ClipboardManager {
       });
     }
     return resolvedTargetWindow;
+  }
+
+  /**
+   * Starts the configured target application and waits for its main window.
+   * Only runs when the target declared a launch path
+   * (OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH), so switching to an app that
+   * happens to be closed never silently launches something unexpected.
+   */
+  async _launchWindowsAutoSubmitTarget(targetExes) {
+    if (process.platform !== "win32") return null;
+    const launchPath = String(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH || "").trim();
+    if (!launchPath) return null;
+    if (!fs.existsSync(launchPath)) {
+      this.safeLog("Auto-submit target launch path missing", { launchPath });
+      return null;
+    }
+
+    this.safeLog("Launching auto-submit target", { launchPath, targetExes });
+    try {
+      // detached + unref so the editor outlives OpenWhispr; ignoring stdio
+      // keeps a slow-starting Electron app from blocking on a full pipe.
+      const child = spawn(launchPath, [], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: false,
+      });
+      child.unref();
+    } catch (error) {
+      this.safeLog("Auto-submit target launch failed", { launchPath, error: error.message });
+      return null;
+    }
+
+    // An Electron editor takes a few seconds to paint its first window.
+    const deadline = Date.now() + AUTO_SUBMIT_LAUNCH_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, AUTO_SUBMIT_LAUNCH_POLL_MS));
+      const hwnd = await this._findWindowsMainWindowByExe(targetExes);
+      if (hwnd) {
+        this.safeLog("Auto-submit target window appeared after launch", {
+          launchPath,
+          waitedMs: AUTO_SUBMIT_LAUNCH_TIMEOUT_MS - (deadline - Date.now()),
+        });
+        // The window exists but its webview may still be mounting; the
+        // composer search runs against an empty tree otherwise.
+        await new Promise((resolve) => setTimeout(resolve, AUTO_SUBMIT_LAUNCH_SETTLE_MS));
+        return hwnd;
+      }
+    }
+
+    this.safeLog("Auto-submit target did not open a window in time", { launchPath });
+    return null;
   }
 
   _findWindowsMainWindowByExe(targetExes) {
@@ -1342,10 +1440,25 @@ if ($match) { $match.Hwnd.ToInt64().ToString('X') }
     const inferredVsCodeCodexChatMode =
       !normalizedTargetMode &&
       targetExes.some((exe) => VS_CODE_AUTO_SUBMIT_EXES.has(exe.toLowerCase()));
+    // Cursor must not fall through to the Codex inference above: its window
+    // has no Codex tab, so a Codex-mode focus attempt would miss the composer
+    // and paste wherever focus happened to be.
+    const inferredCursorAgentMode =
+      !normalizedTargetMode &&
+      !inferredVsCodeCodexChatMode &&
+      targetExes.some((exe) => CURSOR_AUTO_SUBMIT_EXES.has(exe.toLowerCase()));
     info.exeName = exeName || "";
     info.ancestorExes = ancestorExes;
     info.allowedExes = Array.from(allowedExes);
-    info.targetMode = normalizedTargetMode || (inferredVsCodeCodexChatMode ? "vscode-codex-chat" : "");
+    const resolvedMode =
+      normalizedTargetMode ||
+      (inferredVsCodeCodexChatMode ? "vscode-codex-chat" : "") ||
+      (inferredCursorAgentMode ? CURSOR_AGENT_AUTO_SUBMIT_MODE : "");
+    // A leftover Cursor mode after a Discord switch must not drive composer
+    // focus or spoken status — the window hunt already used allowedExes.
+    info.targetMode = chatModeMatchesWindowExe(resolvedMode, normalizedExeName)
+      ? resolvedMode
+      : "";
     info.enabled = allowedExes.has(normalizedExeName) || (shellExes.has(normalizedExeName) && !!matchedAncestor);
     info.reason = info.enabled
       ? matchedAncestor
@@ -1516,8 +1629,14 @@ public static class User32VsCodeChatComposerFocus {
 $mouseLeftDown = 0x0002
 $mouseLeftUp = 0x0004
 $targetMode = '${escapedTargetMode}'
-$targetTabName = if ($targetMode -eq 'vscode-claude-code') { 'Claude Code' } else { 'Codex' }
-$targetLabel = if ($targetMode -eq 'vscode-claude-code') { 'Claude Code' } else { 'Codex' }
+switch ($targetMode) {
+  'vscode-claude-code' { $targetTabName = 'Claude Code'; $targetLabel = 'Claude Code' }
+  # Cursor's agent lives in a side pane, not an editor tab, so there is no tab
+  # to click. Select-TargetTab returns tab_not_found and the composer search
+  # below runs against the whole window, which is the intended path here.
+  'cursor-agent-chat' { $targetTabName = ''; $targetLabel = 'Cursor' }
+  default { $targetTabName = 'Codex'; $targetLabel = 'Codex' }
+}
 $hwnd = [IntPtr]([Convert]::ToInt64('${escapedHwnd}', 16))
 [void][User32VsCodeChatComposerFocus]::ShowWindowAsync($hwnd, 9)
 [void][User32VsCodeChatComposerFocus]::SetForegroundWindow($hwnd)
@@ -1571,9 +1690,27 @@ $tabDetail = Select-TargetTab $root $targetTabName
 Start-Sleep -Milliseconds 700
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 if ($null -eq $root) { Write-Output "ERROR root_not_found_after_tab"; exit 0 }
-$positiveNamePattern = if ($targetMode -eq 'vscode-claude-code') { 'Claude|Claude Code|Message input|Ask Claude|Message Claude|Message|prompt|composer' } else { 'Ask for follow-up changes|Ask Codex|Message Codex|Codex|Message|follow-up|prompt|composer' }
-$positiveContextPattern = if ($targetMode -eq 'vscode-claude-code') { 'Claude|Claude Code|claude' } else { 'Codex|vscode-webview.*codex|Ask for follow-up changes' }
-$negativeContextPattern = if ($targetMode -eq 'vscode-claude-code') { 'Codex|Copilot|GitHub Copilot' } else { 'Claude|Claude Code|Copilot|GitHub Copilot' }
+switch ($targetMode) {
+  'vscode-claude-code' {
+    $positiveNamePattern = 'Claude|Claude Code|Message input|Ask Claude|Message Claude|Message|prompt|composer'
+    $positiveContextPattern = 'Claude|Claude Code|claude'
+    $negativeContextPattern = 'Codex|Copilot|GitHub Copilot|Cursor'
+  }
+  'cursor-agent-chat' {
+    # Cursor's agent input is a webview text box, not an editor tab. Its
+    # placeholder wording has changed across versions ("Ask anything",
+    # "Plan, search, build anything"), so match on several generations plus
+    # the stable aislash-editor class Cursor puts on the chat input.
+    $positiveNamePattern = 'Ask anything|Plan, search, build anything|Ask, plan, build anything|Edit files|Add context|Message|prompt|composer|chat'
+    $positiveContextPattern = 'Cursor|aislash|composer|Chat|Agent'
+    $negativeContextPattern = 'Codex|Claude|Claude Code|Copilot|GitHub Copilot|Terminal|Search'
+  }
+  default {
+    $positiveNamePattern = 'Ask for follow-up changes|Ask Codex|Message Codex|Codex|Message|follow-up|prompt|composer'
+    $positiveContextPattern = 'Codex|vscode-webview.*codex|Ask for follow-up changes'
+    $negativeContextPattern = 'Claude|Claude Code|Copilot|GitHub Copilot|Cursor'
+  }
+}
 $editCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
 $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCondition)
 $candidateEdits = @()
@@ -1585,7 +1722,7 @@ for ($i = 0; $i -lt $edits.Count; $i++) {
   $automationId = $el.Current.AutomationId
   $context = Get-ElementContext $el
   $score = 0
-  if ($class -match 'ProseMirror|messageInput') { $score += 8 }
+  if ($class -match 'ProseMirror|messageInput|aislash-editor-input') { $score += 8 }
   if ($name -match $positiveNamePattern) { $score += 8 }
   if ($context -match $positiveContextPattern) { $score += 14 }
   if ($context -match $negativeContextPattern) { $score -= 20 }
@@ -1597,7 +1734,18 @@ for ($i = 0; $i -lt $edits.Count; $i++) {
   }
 }
 $match = $candidateEdits | Sort-Object @{ Expression = 'Score'; Descending = $true }, @{ Expression = 'Index'; Descending = $true } | Select-Object -First 1
-if ($null -eq $match) { Write-Output ("ERROR composer_not_found " + $targetLabel + " " + $tabDetail); exit 0 }
+if ($null -eq $match) {
+  # List what was actually on screen. Without this a wrong name/class pattern
+  # is indistinguishable from "the pane was closed", and tuning it turns into
+  # guesswork (see the Discord DM matcher, still unverified for that reason).
+  $seen = New-Object System.Collections.Generic.List[string]
+  for ($i = 0; $i -lt $edits.Count -and $seen.Count -lt 8; $i++) {
+    $el = $edits.Item($i)
+    $seen.Add(("[name={0}; class={1}; id={2}; focusable={3}]" -f $el.Current.Name, $el.Current.ClassName, $el.Current.AutomationId, $el.Current.IsKeyboardFocusable))
+  }
+  Write-Output ("ERROR composer_not_found " + $targetLabel + " " + $tabDetail + " candidates=" + ($seen -join " "))
+  exit 0
+}
 try {
   $match.Element.SetFocus()
   Start-Sleep -Milliseconds 80
@@ -1710,6 +1858,176 @@ try {
           finish();
         }, 1000);
       }, 260);
+    });
+  }
+
+  // Opens an approved Discord conversation by ID through the official desktop
+  // protocol handler — the same as clicking a discord:// link. This does not
+  // use a user token, the unofficial API, or Discord's Ctrl+K search (which
+  // once sent a real message to a stranger). channelId opens the DM directly;
+  // userId opens that person's profile, then tries to click Message.
+  async openWindowsDiscordContact(contact) {
+    if (process.platform !== "win32") {
+      return { success: false, error: "unsupported_platform" };
+    }
+    const identity = typeof contact === "string" ? { displayName: contact } : contact || {};
+    const open = buildDiscordOpenUrl(identity);
+    if (!open.url) {
+      return { success: false, error: "contact_platform_id_missing" };
+    }
+
+    this.safeLog("Opening Discord contact via protocol", {
+      alias: identity.alias,
+      method: open.method,
+    });
+
+    // Launch/focus Discord when a launch path is configured. Don't abort the
+    // protocol open if the window hunt fails — Discord's protocol handler can
+    // start the app on its own.
+    const targetWindow = await this.resolveWindowsConfiguredAutoSubmitTargetWindow();
+    const opened = await this._openWindowsProtocolUrl(open.url);
+    if (!opened.success) {
+      return { success: false, error: opened.error || "discord_protocol_open_failed", method: open.method };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+
+    if (open.method === "user-profile") {
+      const hwnd = targetWindow || (await this.resolveWindowsConfiguredAutoSubmitTargetWindow());
+      if (hwnd) {
+        const clicked = await this._clickWindowsDiscordNamedButton(hwnd, "Message");
+        return {
+          success: true,
+          method: clicked.success ? "protocol-profile-message" : "protocol-profile",
+        };
+      }
+    }
+    return { success: true, method: open.method };
+  }
+
+  _openWindowsProtocolUrl(url) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+      Promise.resolve()
+        .then(() => shell.openExternal(url))
+        .then(() => finish({ success: true }))
+        .catch(() => {
+          const child = spawn("cmd.exe", ["/c", "start", "", url], {
+            windowsHide: true,
+            detached: true,
+            stdio: "ignore",
+          });
+          child.unref();
+          child.on("error", (error) => finish({ success: false, error: error.message }));
+          child.on("close", (code) =>
+            finish(
+              code === 0
+                ? { success: true }
+                : { success: false, error: `start exited ${code}` }
+            )
+          );
+        });
+    });
+  }
+
+  _clickWindowsDiscordNamedButton(targetWindow, buttonName) {
+    return new Promise((resolve) => {
+      const hwndHex = String(targetWindow || "").replace(/^0x/i, "").replace(/'/g, "''");
+      const escapedName = String(buttonName || "").replace(/'/g, "''");
+      if (!hwndHex || !escapedName) {
+        resolve({ success: false, error: "invalid_target_window" });
+        return;
+      }
+      const script = `
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class User32DiscordBtn {
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+}
+"@
+$hwnd = [IntPtr]([Convert]::ToInt64('${hwndHex}', 16))
+[void][User32DiscordBtn]::ShowWindowAsync($hwnd, 9)
+[void][User32DiscordBtn]::SetForegroundWindow($hwnd)
+Start-Sleep -Milliseconds 200
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+if ($null -eq $root) { @{ success = $false; error = 'root_not_found' } | ConvertTo-Json -Compress; exit 0 }
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$search = '${escapedName}'
+$match = $null
+for ($i = 0; $i -lt $all.Count; $i++) {
+  $el = $all.Item($i)
+  $type = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.', ''
+  if ($type -ne 'Button') { continue }
+  $name = ([string]$el.Current.Name -replace '\\s+', ' ').Trim()
+  if ($name -ieq $search -or $name -ieq ("Send " + $search)) {
+    $match = $el
+    break
+  }
+}
+if ($null -eq $match) { @{ success = $false; error = 'button_not_found' } | ConvertTo-Json -Compress; exit 0 }
+$rect = $match.Current.BoundingRectangle
+$clickX = [int]($rect.X + $rect.Width / 2)
+$clickY = [int]($rect.Y + $rect.Height / 2)
+[void][User32DiscordBtn]::SetCursorPos($clickX, $clickY)
+[User32DiscordBtn]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 50
+[User32DiscordBtn]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+@{ success = $true } | ConvertTo-Json -Compress
+`;
+      const child = spawn(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script],
+        { windowsHide: true }
+      );
+      let stdout = "";
+      let stderr = "";
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        let parsed = null;
+        try {
+          parsed = JSON.parse(stdout.trim());
+        } catch {
+          // Fall through.
+        }
+        this.safeLog("Discord named button click", {
+          buttonName,
+          parsed,
+          stderr: stderr.trim() || undefined,
+        });
+        resolve({ success: Boolean(parsed?.success), error: parsed?.error || stderr.trim() || undefined });
+      };
+      child.stdout?.on("data", (data) => {
+        stdout += data.toString();
+      });
+      child.stderr?.on("data", (data) => {
+        stderr += data.toString();
+      });
+      child.on("error", (error) => {
+        stderr += error.message;
+        finish();
+      });
+      child.on("close", finish);
+      const timer = setTimeout(() => {
+        try {
+          killProcess(child, "SIGKILL");
+        } catch {}
+        stderr += "Discord button click timed out.";
+        finish();
+      }, 3500);
     });
   }
 

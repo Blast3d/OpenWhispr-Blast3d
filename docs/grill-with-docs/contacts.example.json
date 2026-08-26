@@ -1,0 +1,23 @@
+{
+  "contacts": [
+    {
+      "alias": "manny",
+      "discord": {
+        "userId": "123456789012345678",
+        "channelId": "123456789012345678",
+        "displayName": "Manny"
+      },
+      "teams": {
+        "userId": "manny@example.com",
+        "displayName": "Manny Example"
+      }
+    },
+    {
+      "alias": "havoc",
+      "discord": {
+        "userId": "234567890123456789",
+        "displayName": "Havoc"
+      }
+    }
+  ]
+}
