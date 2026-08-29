@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   testProviderConnection: (config) => ipcRenderer.invoke("test-provider-connection", config),
   pasteText: (text, options) => ipcRenderer.invoke("paste-text", text, options),
   speakText: (text, options) => ipcRenderer.invoke("speak-text", text, options),
+  stopSpeech: () => ipcRenderer.invoke("stop-speech"),
   getChannelStatus: () => ipcRenderer.invoke("get-channel-status"),
   captureResponseReadbackBaseline: () =>
     ipcRenderer.invoke("capture-response-readback-baseline"),

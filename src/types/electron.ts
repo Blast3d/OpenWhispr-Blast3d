@@ -920,6 +920,7 @@ declare global {
         text: string,
         options?: { interrupt?: boolean; rate?: number; volume?: number; timeoutMs?: number }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
+      stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
       getChannelStatus?: () => Promise<{
         success: boolean;
         kind?: string;

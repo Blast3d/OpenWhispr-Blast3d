@@ -51,6 +51,18 @@ const SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN =
   "who\\s+am\\s+i\\s+(?:talking\\s+to|chatting\\s+with)|" +
   "current\\s+(?:target|channel)|" +
   "(?:channel\\s+)?status)";
+const SPOKEN_STOP_READBACK_COMMAND_PATTERN =
+  "(?:(?:stop|disable|turn\\s+off)\\s+(?:response\\s+)?read\\s*back|" +
+  "(?:stop|disable|turn\\s+off)\\s+reading\\s+(?:back|responses?)|" +
+  "(?:stop|disable|turn\\s+off)\\s+talking)";
+const SPOKEN_START_READBACK_COMMAND_PATTERN =
+  "(?:(?:start|enable|turn\\s+on|resume)\\s+(?:response\\s+)?read\\s*back|" +
+  "(?:start|enable|turn\\s+on|resume)\\s+reading\\s+(?:back|responses?)|" +
+  "(?:start|enable|turn\\s+on|resume)\\s+talking)";
+const SPOKEN_READBACK_COMMAND_PATTERN =
+  "(?:" + SPOKEN_STOP_READBACK_COMMAND_PATTERN + "|" + SPOKEN_START_READBACK_COMMAND_PATTERN + ")";
+const SPOKEN_FINISH_COMMAND_PATTERN =
+  "(?:(?:send|sent|sense|sentence|commands?)\\s+(?:and\\s+)?(?:now|it)|(?:i'?m\\s+)?done|finish)";
 const SPOKEN_ANY_COMMAND_PATTERN =
   "(?:" +
   SPOKEN_PAUSE_COMMAND_PATTERN +
@@ -59,6 +71,10 @@ const SPOKEN_ANY_COMMAND_PATTERN =
   "|" +
   SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN +
   "|" +
+  SPOKEN_READBACK_COMMAND_PATTERN +
+  "|" +
+  SPOKEN_FINISH_COMMAND_PATTERN +
+  "|" +
   SPOKEN_OFF_COMMAND_PATTERN +
   "|" +
   SPOKEN_TARGET_COMMAND_PATTERN +
@@ -66,6 +82,12 @@ const SPOKEN_ANY_COMMAND_PATTERN =
 const SPOKEN_PREFIXED_COMMAND_AT_END = new RegExp(
   "^([\\s\\S]*?)(?:^|[\\s,.;:!?])command(?:\\s*[:;,.-]\\s*|\\s+)(" +
     SPOKEN_ANY_COMMAND_PATTERN +
+    ")\\s*[.!?]*$",
+  "i"
+);
+const SPOKEN_CUE_READBACK_COMMAND_AT_END = new RegExp(
+  "^([\\s\\S]*?)(?:^|[\\s,.;:!?])(?:q|cue|queue)(?:\\s*[:;,.-]\\s*|\\s+)(" +
+    SPOKEN_READBACK_COMMAND_PATTERN +
     ")\\s*[.!?]*$",
   "i"
 );
@@ -113,6 +135,15 @@ function classifySpokenCommand(commandText) {
   if (new RegExp("^" + SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "channelStatus" };
   }
+  if (new RegExp("^" + SPOKEN_STOP_READBACK_COMMAND_PATTERN + "$", "i").test(normalized)) {
+    return { type: "stopReadback" };
+  }
+  if (new RegExp("^" + SPOKEN_START_READBACK_COMMAND_PATTERN + "$", "i").test(normalized)) {
+    return { type: "startReadback" };
+  }
+  if (new RegExp("^" + SPOKEN_FINISH_COMMAND_PATTERN + "$", "i").test(normalized)) {
+    return { type: "finish" };
+  }
   if (
     new RegExp(
       "^(?:" + SPOKEN_OFF_COMMAND_PATTERN + "|" + SPOKEN_TARGET_COMMAND_PATTERN + ")$",
@@ -140,6 +171,11 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
 
   let match = source.match(SPOKEN_PREFIXED_COMMAND_AT_END);
   let prefixed = true;
+  let cuePrefixed = false;
+  if (!match) {
+    match = source.match(SPOKEN_CUE_READBACK_COMMAND_AT_END);
+    cuePrefixed = !!match;
+  }
   if (!match && settings.spokenCommandPrefixRequired !== true) {
     match = source.match(SPOKEN_BARE_TARGET_COMMAND_AT_END);
     prefixed = false;
@@ -153,7 +189,7 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
     ...classification,
     body: trimSpokenCommandBody(match[1]),
     commandText: classification.commandText || match[2],
-    prefixed,
+    prefixed: cuePrefixed ? "cue" : prefixed,
   };
 }
 

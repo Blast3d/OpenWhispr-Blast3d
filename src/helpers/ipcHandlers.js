@@ -24,7 +24,7 @@ const {
 } = require("./policyResponseError");
 const { classifyAndLog } = require("./networkErrors");
 const { resolveSystemDefaultMicrophone } = require("./systemDefaultMicrophone");
-const { speakText } = require("./speechFeedback");
+const { speakText, stopSpeech } = require("./speechFeedback");
 const { getDiscordLaunchPath } = require("./discordDesktop");
 const {
   describeContactResolutionError,
@@ -2900,6 +2900,10 @@ class IPCHandlers {
 
     ipcMain.handle("speak-text", async (_event, text, options = {}) => {
       return speakText(text, options);
+    });
+
+    ipcMain.handle("stop-speech", () => {
+      return stopSpeech();
     });
 
     ipcMain.handle("get-channel-status", () => {

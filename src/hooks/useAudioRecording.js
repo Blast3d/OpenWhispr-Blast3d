@@ -41,7 +41,7 @@ const SELECTION_EDIT_DETAIL_KEY_BY_CODE = {
 
 const HANDS_FREE_AUTO_STOP_POLL_MS = 150;
 const HANDS_FREE_AUTO_STOP_MIN_RECORDING_MS = 1800;
-const HANDS_FREE_AUTO_STOP_SILENCE_MS = 1400;
+const HANDS_FREE_AUTO_STOP_SILENCE_MS = 2400;
 const HANDS_FREE_AUTO_STOP_SPEECH_RMS = 0.006;
 const HANDS_FREE_AUTO_STOP_ACTIVE_RMS = 0.004;
 const ALWAYS_LISTENING_RESTART_DELAY_MS = 900;
@@ -161,6 +161,32 @@ export const useAudioRecording = (toast, options = {}) => {
     [clearAlwaysListeningRestart, clearHandsFreeAutoStop]
   );
 
+  const setResponseReadbackActive = useCallback(
+    async (enabled, settings = getSettings()) => {
+      const store = useSettingsStore.getState();
+      store.setResponseReadbackEnabled?.(enabled);
+
+      if (!enabled) {
+        responseReadbackGenerationRef.current += 1;
+        responseReadbackWaitingRef.current = false;
+        await window.electronAPI?.stopSpeech?.().catch((error) =>
+          logger.warn("Failed to stop response readback", { error: error?.message }, "clipboard")
+        );
+      }
+
+      logger.info(
+        enabled ? "Response readback enabled by voice command" : "Response readback disabled by voice command",
+        {},
+        "clipboard"
+      );
+
+      if (enabled) {
+        await speakFeedback("Readback on.", { ...settings, responseReadbackEnabled: true });
+      }
+    },
+    [speakFeedback]
+  );
+
   const handleSpokenTranscriptCommand = useCallback(async (text, settings) => {
     if (!settings.handsFreeSpokenCommands) return { text };
 
@@ -171,6 +197,11 @@ export const useAudioRecording = (toast, options = {}) => {
       ...pendingCommand,
       body: trimSpokenCommandBody(text),
     } : null);
+
+    if (command?.type === "stopReadback" || command?.type === "startReadback") {
+      await setResponseReadbackActive(command.type === "startReadback", settings);
+      return { discard: true };
+    }
 
     if (command?.type === "pause" || command?.type === "unpause") {
       const wasPaused = handsFreePausedRef.current;
@@ -191,6 +222,15 @@ export const useAudioRecording = (toast, options = {}) => {
       logger.info("Hands-free channel status spoken", status || {}, "clipboard");
       await speakFeedback(message, settings);
       return { discard: true };
+    }
+
+    if (command?.type === "finish") {
+      logger.info("Hands-free explicit send command handled", { hasBody: !!command.body }, "clipboard");
+      if (!command.body) {
+        await speakFeedback("Nothing to send.", settings);
+        return { discard: true };
+      }
+      return { text: command.body, autoSubmitCommand: true };
     }
 
     if (handsFreePausedRef.current) {
@@ -226,7 +266,7 @@ export const useAudioRecording = (toast, options = {}) => {
     }
 
     return { text };
-  }, [setHandsFreePaused, speakFeedback]);
+  }, [setHandsFreePaused, setResponseReadbackActive, speakFeedback]);
 
   const performStartRecording = useCallback(
     async ({ voiceAgentRequested = false, translationRequested = false } = {}) => {
@@ -801,7 +841,7 @@ export const useAudioRecording = (toast, options = {}) => {
       onNoAudio: () => {
         setIsPreparing(false);
         setIsStopping(false);
-        if (handsFreePausedRef.current) {
+if (handsFreePausedRef.current) {
           window.electronAPI?.hideDictationPreview?.();
           if (getSettings().pauseMediaOnDictation) {
             window.electronAPI?.resumeMediaPlayback?.();
@@ -824,7 +864,7 @@ export const useAudioRecording = (toast, options = {}) => {
         });
       },
       onPartialTranscript: (text) => {
-        if (handsFreePausedRef.current) {
+if (handsFreePausedRef.current) {
           setPartialTranscript("");
           return;
         }
@@ -1126,7 +1166,9 @@ export const useAudioRecording = (toast, options = {}) => {
         command?.type === "pause"
           ? !command.body
           : command?.type === "unpause" && (!command.body || handsFreePausedRef.current);
-      if (command?.type !== "autoSubmit" && !shouldStopForPauseCommand) return;
+      const shouldStopForReadbackCommand =
+        command?.type === "stopReadback" || command?.type === "startReadback";
+      if (command?.type !== "autoSubmit" && command?.type !== "finish" && !shouldStopForPauseCommand && !shouldStopForReadbackCommand) return;
       if (handsFreePausedRef.current && command?.type !== "unpause") return;
 
       pendingSpokenCommandRef.current = command;
@@ -1134,7 +1176,9 @@ export const useAudioRecording = (toast, options = {}) => {
       logger.info(
         command.type === "autoSubmit"
           ? "Hands-free spoken target command detected; stopping recording"
-          : "Hands-free pause command detected; stopping recording",
+          : shouldStopForReadbackCommand
+            ? "Hands-free readback command detected; stopping recording"
+            : "Hands-free pause command detected; stopping recording",
         { type: command.type, prefixed: command.prefixed, hasBody: !!command.body },
         "clipboard"
       );

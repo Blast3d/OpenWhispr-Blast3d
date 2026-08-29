@@ -94,3 +94,49 @@ test("does not treat unprefixed where am I as a command when a prefix is require
   });
   assert.equal(result, null);
 });
+
+
+test("recognizes command stop readback", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("command stop readback", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result?.type, "stopReadback");
+  assert.equal(result.body, "");
+});
+
+test("recognizes explicit send even when send now is mistranscribed", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand(
+    "This is an explicit send test. Command commands and now.",
+    { spokenCommandPrefixRequired: true }
+  );
+  assert.equal(result?.type, "finish");
+  assert.equal(result?.body, "This is an explicit send test");
+});
+
+test("recognizes Q stop readback as a cue-word command", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("Q stop readback", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result?.type, "stopReadback");
+  assert.equal(result.prefixed, "cue");
+});
+
+test("recognizes cue start readback as a cue-word command", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("cue start readback", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result?.type, "startReadback");
+  assert.equal(result.prefixed, "cue");
+});
+
+test("recognizes command start readback", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("command start readback", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result?.type, "startReadback");
+});

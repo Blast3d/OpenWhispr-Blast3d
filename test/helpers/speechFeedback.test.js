@@ -23,6 +23,8 @@ const {
   isPiperAvailable,
   resolvePiperConfig,
   stopSpeech,
+  speakText,
+  selectedSpeechBackend,
 } = require("../../src/helpers/speechFeedback");
 
 test("speech script speaks asynchronously and cancels if OpenWhispr is gone", () => {
@@ -72,4 +74,34 @@ test("piper config has local resource defaults", () => {
 
 test("stopSpeech is a no-op when nothing is speaking", () => {
   assert.deepEqual(stopSpeech(), { success: true, stopped: false });
+});
+
+test("speech backend defaults to piper-only so SAPI is opt-in", () => {
+  const previous = process.env.OPENWHISPR_TTS_BACKEND;
+  delete process.env.OPENWHISPR_TTS_BACKEND;
+  try {
+    assert.equal(selectedSpeechBackend(), "piper-only");
+  } finally {
+    if (previous === undefined) {
+      delete process.env.OPENWHISPR_TTS_BACKEND;
+    } else {
+      process.env.OPENWHISPR_TTS_BACKEND = previous;
+    }
+  }
+});
+
+test("speech backend still permits explicit SAPI when requested", () => {
+  assert.equal(selectedSpeechBackend({ backend: "sapi" }), "sapi");
+});
+
+test("Piper failure does not fall back to SAPI", async () => {
+  const result = await speakText("No SAPI fallback", {
+    backend: "piper",
+    piperPath: "C:\\missing\\piper.exe",
+    piperVoice: "C:\\missing\\voice.onnx",
+  });
+
+  assert.equal(result.success, false);
+  assert.equal(result.backend, "piper");
+  assert.equal(result.error, "piper_unavailable");
 });

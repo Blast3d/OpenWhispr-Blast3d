@@ -1,5 +1,47 @@
 # Claude Handoff: OpenWhispr Hands-Free Send + Readback
 
+## Current Update for Claw - 2026-08-27/28
+
+This section supersedes older process IDs, runner commands, and "untested"
+notes below. Preserve the existing history.
+
+### Verified Live
+
+- The dev app is running through `npm.cmd run dev` from `C:\Users\jacob\openwhispr`.
+- Piper is active through `OPENWHISPR_TTS_BACKEND=piper-only` with the Cori voice.
+- A direct `speechFeedback.js` Piper call returned `{ "success": true, "backend": "piper" }`.
+- The user confirmed Piper readback is audible when it is routed away from the virtual cable.
+- OpenWhispr is pinned to `CABLE Output (VB-Audio Virtual Cable)`; its live log transcribed `Can you hear me now?`.
+- Intended inbound route: `iPhone/AirPods -> Discord call -> CABLE Input -> CABLE Output -> OpenWhispr`.
+- RustDesk unattended access is working: the `RustDesk` Windows service is `Running` and `Automatic`, and the user successfully reconnected from iPhone without a local click.
+
+### Audio Decisions and Remaining Work
+
+- Do not route Piper to the same VB-Cable pair used for Discord input; it creates a feedback loop and self-transcription.
+- Current readback route is normal PC playback forwarded to iPad/iPhone through foreground RustDesk. iOS can suspend RustDesk in the background, but the unattended service permits reconnecting.
+- Piper inside a Discord call requires a second independent virtual route. The extra VB-Audio device, `ROOT\MEDIA\0002`, is failing with `CM_PROB_FAILED_START`; install a valid VB-Cable A+B package or use Voicemeeter before attempting it.
+- Repeated beeps are optional OpenWhispr dictation cues. Disable `Settings -> General -> Sound Effects -> Dictation sounds` before tuning the hard-coded local speech gate.
+
+### Current Repository State
+
+`git status --short` currently reports these uncommitted files:
+
+- `preload.js`, `src/helpers/ipcHandlers.js`, `src/helpers/speechFeedback.js`, `src/helpers/spokenCommands.js`
+- `src/hooks/useAudioRecording.js`, `src/types/electron.ts`
+- `test/helpers/speechFeedback.test.js`, `test/helpers/spokenCommands.test.js`
+
+Preserve all of them. They are the active Piper/readback and hands-free-command work.
+
+Latest local commits:
+
+- `d2a0ab20` Add voice readback, Discord messaging, and hands-free commands
+- `2151c179` Piper, Discord switching, and approved-contact messaging work
+
+### Claw's Next Starting Point
+
+1. Preserve the dirty worktree and read this update before making changes.
+2. Keep Piper on a non-cable output until an independent return route is installed and verified.
+3. Disable dictation cues before attempting speech-gate threshold changes.
 Date: 2026-08-24
 Repo: `C:\Users\jacob\openwhispr`
 Current runner: OpenWhispr dev app is running from `node scripts\run-electron.js --dev`.

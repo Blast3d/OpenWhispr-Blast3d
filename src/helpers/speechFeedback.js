@@ -1,4 +1,4 @@
-﻿const fs = require("fs");
+const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
@@ -59,7 +59,7 @@ function isPiperAvailable(options = {}) {
 
 function selectedSpeechBackend(options = {}) {
   return String(
-    options.backend || process.env.OPENWHISPR_TTS_BACKEND || "piper"
+    options.backend || process.env.OPENWHISPR_TTS_BACKEND || "piper-only"
   ).toLowerCase();
 }
 
@@ -257,20 +257,17 @@ async function speakText(text, options = {}) {
   const timeoutMs = clampNumber(options.timeoutMs, 1000, 30000, estimatedSpeechMs);
   const backend = selectedSpeechBackend(options);
 
-  if (backend !== "sapi") {
-    const piperResult = await speakWithPiper(message, options, timeoutMs);
-    if (piperResult.success || options.fallback === false || backend === "piper-only") {
-      return piperResult;
-    }
-    debugLogger.warn("Piper speech failed; falling back to SAPI", piperResult, "clipboard");
+  if (backend === "sapi") {
+    return speakWithSapi(message, options, timeoutMs);
   }
 
-  return speakWithSapi(message, options, timeoutMs);
+  return speakWithPiper(message, options, timeoutMs);
 }
 
 module.exports = {
   speakText,
   stopSpeech,
+  selectedSpeechBackend,
   buildSpeechScript,
   buildPiperSpeechScript,
   isPiperAvailable,
