@@ -29,6 +29,10 @@ function describeCurrentChannel({
     .toLowerCase();
   const exeList = Array.isArray(exes) ? exes.map((exe) => String(exe).toLowerCase()) : parseExeList(exes);
 
+  if (normalizedMode === "hermes-cli") {
+    return { kind: "hermes", spoken: "You're sending to Hermes." };
+  }
+
   // Paste finds the target window by EXE, not by mode. Status has to follow
   // that same field, or "you're in Cursor" can be spoken while Enter goes
   // into a Discord DM leftover from the previous switch.

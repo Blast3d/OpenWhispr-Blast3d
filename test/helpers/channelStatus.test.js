@@ -77,3 +77,9 @@ test("stale Cursor mode does not override a Discord exe paste target", () => {
   assert.equal(result.kind, "discord");
   assert.equal(result.spoken, "You're in Discord, chatting with PreacherStreamin.");
 });
+test("names Hermes as the direct local target", () => {
+  assert.deepEqual(
+    describeCurrentChannel({ autoSubmitEnabled: "true", mode: "hermes-cli", exes: [] }),
+    { kind: "hermes", spoken: "You're sending to Hermes." }
+  );
+});

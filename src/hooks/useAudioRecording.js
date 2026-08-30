@@ -1247,6 +1247,13 @@ if (handsFreePausedRef.current) {
       speakPushedTargetResponse(text, "claude-code");
     });
 
+    const disposeHermesReadback = window.electronAPI.onHermesResponseReady?.((payload) => {
+      if (appServicesShuttingDownRef.current) return;
+      const settings = getSettings();
+      if (!settings.handsFreeSpokenCommands || !settings.spokenFeedbackEnabled || !settings.responseReadbackEnabled || handsFreePausedRef.current) return;
+      const text = String(payload?.text || "").trim();
+      if (text) speakPushedTargetResponse(text, "hermes");
+    });
     const disposeCodexReadback = window.electronAPI.onCodexResponseReady?.((payload) => {
       if (appServicesShuttingDownRef.current) return;
       const settings = getSettings();
@@ -1304,6 +1311,7 @@ if (handsFreePausedRef.current) {
       disposeStop?.();
       disposeCommandPreview?.();
       disposeClaudeCodeReadback?.();
+      disposeHermesReadback?.();
       disposeCodexReadback?.();
       disposeCursorReadback?.();
       disposeAppServicesShutdown?.();

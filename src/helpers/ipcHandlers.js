@@ -34,8 +34,10 @@ const {
 const {
   captureResponseReadbackBaseline,
   readLatestTargetResponse,
+  truncateForSpeech,
 } = require("./responseReadback");
 const { describeCurrentChannelFromEnv } = require("./channelStatus");
+const { spawn } = require("child_process");
 // The renderer's ModelRegistry is not main-loadable; the raw registry data is
 // packaged, and the route resolver only needs {id, baseUrl} per provider.
 const transcriptionProviderBaseUrls = () =>
@@ -89,7 +91,10 @@ const CURSOR_AGENT_AUTO_SUBMIT_TARGET = {
   },
 };
 
+const HERMES_CLI_AUTO_SUBMIT_TARGET = { label: "Hermes", exes: [], mode: "hermes-cli" };
+
 const AUTO_SUBMIT_TARGETS = {
+  hermes: HERMES_CLI_AUTO_SUBMIT_TARGET,
   codex: VSCODE_CODEX_AUTO_SUBMIT_TARGET,
   "codex terminal": VSCODE_CODEX_AUTO_SUBMIT_TARGET,
   "vs code": VSCODE_CODEX_AUTO_SUBMIT_TARGET,
@@ -273,6 +278,44 @@ function applyAutoSubmitCommand(command) {
   return { handled: true, message: `Auto-send target set to ${command.target.label}` };
 }
 
+function dispatchHermesPrompt(prompt) {
+  const text = String(prompt || "").trim();
+  if (!text) return;
+  const command = String(process.env.OPENWHISPR_HERMES_PATH || "hermes").trim() || "hermes";
+  let stdout = "";
+  let stderr = "";
+  let child;
+  const timeout = setTimeout(() => child?.kill("SIGKILL"), 10 * 60 * 1000);
+  try {
+    child = spawn(command, ["--oneshot", text], {
+      cwd: process.cwd(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    clearTimeout(timeout);
+    debugLogger.warn("Hermes CLI prompt failed", { error: error.message }, "clipboard");
+    return;
+  }
+  child.stdout?.on("data", (data) => { stdout += data.toString(); });
+  child.stderr?.on("data", (data) => { stderr += data.toString(); });
+  child.on("error", (error) => {
+    clearTimeout(timeout);
+    debugLogger.warn("Hermes CLI prompt failed", { error: error.message }, "clipboard");
+  });
+  child.on("close", (code) => {
+    clearTimeout(timeout);
+    const response = truncateForSpeech(stdout);
+    if (code === 0 && response) {
+      broadcastToWindows("hermes-response-ready", { text: response });
+      return;
+    }
+    // Piper speaks final Hermes answers only, never CLI errors or progress.
+    debugLogger.warn("Hermes CLI prompt failed", { code, error: stderr.trim() }, "clipboard");
+  });
+}
+
+function isHermesCliTarget() {
+  return /^hermes-cli$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "");
+}
 function getConfiguredAutoSubmitPlatform() {
   const exes = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "")
     .split(",")
@@ -2936,6 +2979,12 @@ class IPCHandlers {
         return { success: true };
       }
 
+      // Hermes runs directly through its local one-shot CLI. No target window
+      // is focused, pasted into, or scraped; stdout is final-response-only.
+      if (isHermesCliTarget() && !options?.spokenCommandOnly) {
+        dispatchHermesPrompt(text);
+        return { success: true, directTarget: "hermes" };
+      }
       const mainWindow = this.windowManager?.mainWindow;
       const targetPid = this.textEditMonitor?.lastTargetPid || null;
 

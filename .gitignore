@@ -323,3 +323,7 @@ contacts.local.json
 # Local Piper runtime and voice downloads
 resources/tts/piper/
 
+# Local Hermes session output (never commit response content)
+HERMES_RESPONSES.md
+HERMES_LOG.md
+

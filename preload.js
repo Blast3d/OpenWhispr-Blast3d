@@ -86,6 +86,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "claude-code-response-ready",
     (callback) => (_event, payload) => callback(payload)
   ),
+  onHermesResponseReady: registerListener(
+    "hermes-response-ready",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   // Pushed by codexReadbackWatcher.js when Codex CLI's own session
   // transcript records a finished turn's final answer.
   onCodexResponseReady: registerListener(

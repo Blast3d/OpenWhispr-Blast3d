@@ -140,3 +140,12 @@ test("recognizes command start readback", async () => {
   });
   assert.equal(result?.type, "startReadback");
 });
+test("recognizes Hermes as a direct spoken target", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("write a quick summary command send to Hermes", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result?.type, "autoSubmit");
+  assert.equal(result?.commandText, "send to hermes");
+  assert.equal(result?.body, "write a quick summary");
+});
