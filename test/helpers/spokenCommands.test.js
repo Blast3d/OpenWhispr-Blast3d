@@ -115,6 +115,18 @@ test("recognizes explicit send even when send now is mistranscribed", async () =
   assert.equal(result?.body, "This is an explicit send test");
 });
 
+test("recognizes deliberate home and away audio profile commands", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  assert.equal(
+    resolveSpokenTranscriptCommand("command switch to away audio", { spokenCommandPrefixRequired: true })?.profile,
+    "away"
+  );
+  assert.equal(
+    resolveSpokenTranscriptCommand("command switch to home audio", { spokenCommandPrefixRequired: true })?.profile,
+    "home"
+  );
+});
+
 test("recognizes Q stop readback as a cue-word command", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand("Q stop readback", {

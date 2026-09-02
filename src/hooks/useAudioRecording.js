@@ -29,6 +29,7 @@ import {
   resolveSpokenTranscriptCommand,
   trimSpokenCommandBody,
 } from "../helpers/spokenCommands";
+import { getProfilePiperOutputDevice, resolveProfileMicrophone } from "../helpers/audioProfiles";
 
 // Maps a failed selection-replacement code to its `selectionEditing.*` toast
 // detail key; unlisted codes fall back to the generic "unavailable" message.
@@ -131,7 +132,7 @@ export const useAudioRecording = (toast, options = {}) => {
     autoStopLastVoiceAtRef.current = 0;
   }, []);
 
-  const speakFeedback = useCallback(async (message, settings = getSettings()) => {
+  const speakFeedback = useCallback(async (message, settings = getSettings(), speechOptions = {}) => {
     if (
       appServicesShuttingDownRef.current ||
       !settings.handsFreeSpokenCommands ||
@@ -141,11 +142,67 @@ export const useAudioRecording = (toast, options = {}) => {
       return;
     }
     try {
-      await window.electronAPI?.speakText?.(message, { interrupt: true });
+      await window.electronAPI?.speakText?.(message, {
+        interrupt: true,
+        piperOutputDevice: getProfilePiperOutputDevice(settings.audioProfile),
+        ...speechOptions,
+      });
     } catch (error) {
       logger.warn("Spoken feedback failed", { error: error?.message }, "clipboard");
     }
   }, []);
+
+  useEffect(() => {
+    let previousProfile = getSettings().audioProfile;
+    const unsubscribe = useSettingsStore.subscribe((next) => {
+      const profile = next.audioProfile;
+      if (profile === previousProfile) return;
+      previousProfile = profile;
+      if (profile === "custom") return;
+
+      void (async () => {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const microphone = resolveProfileMicrophone(devices, profile);
+        if (!microphone) {
+          useSettingsStore.getState().setAudioProfile("custom");
+          await speakFeedback("That audio profile's microphone is unavailable.");
+          return;
+        }
+        const store = useSettingsStore.getState();
+        store.setSelectedMicDevice(microphone.deviceId, microphone.label);
+        store.setMicrophoneSelectionMode("specific");
+        await speakFeedback(profile === "away" ? "Away audio active." : "Home audio active.");
+      })().catch((error) => logger.warn("Audio profile switch failed", { error: error?.message }, "audio"));
+    });
+    return unsubscribe;
+  }, [speakFeedback]);
+
+  // Announce the configured auto-send destination once the renderer is ready.
+  // This uses the same main-process status source as "command where am I", so
+  // the startup announcement cannot drift from the actual paste target.
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const settings = getSettings();
+        if (!settings.handsFreeSpokenCommands || !settings.spokenFeedbackEnabled) return;
+        try {
+          const status = await window.electronAPI?.getChannelStatus?.();
+          if (cancelled || appServicesShuttingDownRef.current) return;
+          const message = status?.spoken || "No auto-send target.";
+          logger.info("Startup channel status spoken", status || {}, "clipboard");
+          await speakFeedback(message, settings, { interrupt: false, queue: true });
+        } catch (error) {
+          logger.warn("Startup channel status failed", { error: error?.message }, "clipboard");
+        }
+      })();
+    }, 750);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [speakFeedback]);
 
   const setHandsFreePaused = useCallback(
     (paused) => {
@@ -221,6 +278,12 @@ export const useAudioRecording = (toast, options = {}) => {
       const message = status?.spoken || "I couldn't tell which channel you're in.";
       logger.info("Hands-free channel status spoken", status || {}, "clipboard");
       await speakFeedback(message, settings);
+      return { discard: true };
+    }
+
+    if (command?.type === "audioProfile") {
+      useSettingsStore.getState().setAudioProfile(command.profile);
+      logger.info("Hands-free audio profile requested", { profile: command.profile }, "audio");
       return { discard: true };
     }
 
@@ -527,7 +590,7 @@ export const useAudioRecording = (toast, options = {}) => {
       clearAlwaysListeningRestart();
       alwaysListeningOutputInFlightRef.current = true;
       try {
-        await speakFeedback(text, getSettings());
+        await speakFeedback(text, getSettings(), { queue: true, interrupt: false });
       } finally {
         alwaysListeningOutputInFlightRef.current = false;
       }
@@ -1168,7 +1231,7 @@ if (handsFreePausedRef.current) {
           : command?.type === "unpause" && (!command.body || handsFreePausedRef.current);
       const shouldStopForReadbackCommand =
         command?.type === "stopReadback" || command?.type === "startReadback";
-      if (command?.type !== "autoSubmit" && command?.type !== "finish" && !shouldStopForPauseCommand && !shouldStopForReadbackCommand) return;
+      if (command?.type !== "autoSubmit" && command?.type !== "finish" && command?.type !== "audioProfile" && !shouldStopForPauseCommand && !shouldStopForReadbackCommand) return;
       if (handsFreePausedRef.current && command?.type !== "unpause") return;
 
       pendingSpokenCommandRef.current = command;

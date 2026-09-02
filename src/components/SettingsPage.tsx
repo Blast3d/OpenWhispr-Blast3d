@@ -819,9 +819,11 @@ export default function SettingsPage({
     microphoneSelectionMode,
     selectedMicDeviceId,
     selectedMicDeviceLabel,
+    audioProfile,
     micWarmHoldSeconds,
     setMicrophoneSelectionMode,
     setSelectedMicDevice,
+    setAudioProfile,
     setMicWarmHoldSeconds,
     setUseLocalWhisper,
     setUiLanguage,
@@ -2987,6 +2989,19 @@ export default function SettingsPage({
             </div>
 
             {/* Microphone */}
+            <div>
+              <SectionHeader title="Audio profile" description="Switch microphone and Piper readback together." />
+              <SettingsPanel>
+                <SettingsPanelRow>
+                  <SettingsRow label="Current audio profile" description="Home uses your Arctis Nova. Away uses the Discord virtual-audio route.">
+                    <div className="flex gap-2">
+                      <Button variant={audioProfile === "home" ? "default" : "outline"} size="sm" onClick={() => setAudioProfile("home")}>Home</Button>
+                      <Button variant={audioProfile === "away" ? "default" : "outline"} size="sm" onClick={() => setAudioProfile("away")}>Away</Button>
+                    </div>
+                  </SettingsRow>
+                </SettingsPanelRow>
+              </SettingsPanel>
+            </div>
             <div>
               <SectionHeader
                 title={t("settingsPage.general.microphone.title")}

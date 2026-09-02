@@ -87,10 +87,15 @@ class CodexReadbackWatcher {
     }
 
     const previousOffset = this.fileOffsets.get(filePath);
-    const initialTailBytes = 128 * 1024;
-    const readFrom = previousOffset === undefined
-      ? Math.max(0, content.length - initialTailBytes)
-      : previousOffset;
+    // The watcher must never announce a response that finished before
+    // OpenWhispr started.  Establish a baseline on its first event rather
+    // than inspecting the existing transcript tail.  Later events will read
+    // only content appended during this OpenWhispr session.
+    if (previousOffset === undefined) {
+      this.fileOffsets.set(filePath, content.length);
+      return;
+    }
+    const readFrom = previousOffset;
     if (content.length <= readFrom) {
       // Truncated/rotated rather than appended to; resync from the current end.
       this.fileOffsets.set(filePath, content.length);

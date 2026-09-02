@@ -55,6 +55,23 @@ test("piper speech script runs piper, plays the wav, and cleans up", () => {
   assert.match(script, /Get-Process -Id \$parentPid/);
 });
 
+test("piper speech script can target a named Windows output device", () => {
+  const script = buildPiperSpeechScript({
+    piperPath: "C:\\Tools\\piper.exe",
+    voicePath: "C:\\Voices\\voice.onnx",
+    wavPath: "C:\\Temp\\speech.wav",
+    volume: 85,
+    parentPid: 4242,
+    outputDevice: "Voicemeeter Input",
+  });
+
+  assert.match(script, /\$outputDevice = 'Voicemeeter Input'/);
+  assert.match(script, /class OpenWhisprWaveOut/);
+  assert.match(script, /waveOutOpen/);
+  assert.match(script, /name\.StartsWith\(requested, StringComparison\.OrdinalIgnoreCase\)/);
+  assert.match(script, /\[OpenWhisprWaveOut\]::Play\(\$wavPath, \$outputDevice, \$volume, \$parentPid\)/);
+});
+
 test("piper availability checks the configured binary and voice", () => {
   assert.equal(
     isPiperAvailable({ piperPath: __filename, piperVoice: __filename }),
@@ -70,6 +87,14 @@ test("piper config has local resource defaults", () => {
   const config = resolvePiperConfig();
   assert.match(config.exePath, /resources[\\/]tts[\\/]piper[\\/]piper[\\/]piper\.exe$/);
   assert.match(config.voicePath, /resources[\\/]tts[\\/]piper[\\/]voices[\\/]en_US-lessac-high\.onnx$/);
+  assert.equal(config.outputDevice, "");
+});
+
+test("piper config accepts an explicit output-device name", () => {
+  assert.equal(
+    resolvePiperConfig({ piperOutputDevice: "Voicemeeter Input" }).outputDevice,
+    "Voicemeeter Input"
+  );
 });
 
 test("stopSpeech is a no-op when nothing is speaking", () => {

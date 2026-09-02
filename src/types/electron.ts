@@ -918,7 +918,7 @@ declare global {
       setPressEnterAfterTargetPaste?: (enabled: boolean) => Promise<{ success: boolean; enabled: boolean }>;
       speakText?: (
         text: string,
-        options?: { interrupt?: boolean; rate?: number; volume?: number; timeoutMs?: number }
+        options?: { interrupt?: boolean; queue?: boolean; rate?: number; volume?: number; timeoutMs?: number; piperOutputDevice?: string }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
       getChannelStatus?: () => Promise<{

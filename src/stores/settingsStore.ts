@@ -192,6 +192,7 @@ function readStringArray(key: string, fallback: string[]): string[] {
 }
 
 type MicrophoneSelectionMode = "system" | "built-in" | "specific";
+export type AudioProfile = "custom" | "home" | "away";
 
 function migrateMicrophoneSelectionMode() {
   if (!isBrowser) return;
@@ -658,6 +659,7 @@ export interface SettingsState
   keepTranscriptionInClipboard: boolean;
   noteFilesEnabled: boolean;
   noteFilesPath: string;
+  audioProfile: AudioProfile;
 
   transcriptionMode: InferenceMode;
   remoteTranscriptionType: SelfHostedType;
@@ -919,6 +921,7 @@ export interface SettingsState
   setPreferBuiltInMic: (value: boolean) => void;
   setMicrophoneSelectionMode: (mode: MicrophoneSelectionMode) => void;
   setSelectedMicDevice: (deviceId: string, label: string) => void;
+  setAudioProfile: (profile: AudioProfile) => void;
   setMicWarmHoldSeconds: (seconds: number) => void;
 
   setTheme: (value: "light" | "dark" | "auto") => void;
@@ -1328,6 +1331,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   selectedMicDeviceId: readString("selectedMicDeviceId", ""),
   selectedMicDeviceLabel: readString("selectedMicDeviceLabel", ""),
   micWarmHoldSeconds: snapMicWarmHold(readNumber("micWarmHoldSeconds", 0)),
+  audioProfile: (() => {
+    const profile = readString("audioProfile", "custom");
+    return profile === "home" || profile === "away" ? profile : "custom";
+  })(),
 
   theme: (() => {
     const v = readString("theme", "auto");
@@ -2084,6 +2091,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       localStorage.setItem("selectedMicDeviceId", deviceId);
     }
     set({ selectedMicDeviceId: deviceId, selectedMicDeviceLabel: label });
+  },
+  setAudioProfile: (profile: AudioProfile) => {
+    const normalized: AudioProfile = profile === "home" || profile === "away" ? profile : "custom";
+    if (isBrowser) localStorage.setItem("audioProfile", normalized);
+    set({ audioProfile: normalized });
   },
 
   setTheme: (value: "light" | "dark" | "auto") => {

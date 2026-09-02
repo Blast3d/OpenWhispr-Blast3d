@@ -42,6 +42,9 @@ const SPOKEN_PAUSE_COMMAND_PATTERN =
   "(?:pause|pause\\s+dictation|stop\\s+taking\\s+dictation|mute\\s+dictation)";
 const SPOKEN_UNPAUSE_COMMAND_PATTERN =
   "(?:unpause|resume|resume\\s+dictation|continue\\s+dictation|start\\s+taking\\s+dictation)";
+const SPOKEN_AUDIO_PROFILE_COMMAND_PATTERN =
+  "(?:(?:switch|set)\\s+(?:to\\s+)?(?:the\\s+)?(?:home|away)(?:\\s+(?:audio|setup|profile|mode))?|" +
+  "(?:home|away)\\s+(?:audio|setup|profile|mode))";
 // "where am I" / "what channel" — spoken status of the auto-send target.
 // Requires the command prefix so ordinary dictation of those words is kept.
 const SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN =
@@ -68,6 +71,8 @@ const SPOKEN_ANY_COMMAND_PATTERN =
   SPOKEN_PAUSE_COMMAND_PATTERN +
   "|" +
   SPOKEN_UNPAUSE_COMMAND_PATTERN +
+  "|" +
+  SPOKEN_AUDIO_PROFILE_COMMAND_PATTERN +
   "|" +
   SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN +
   "|" +
@@ -131,6 +136,9 @@ function classifySpokenCommand(commandText) {
   }
   if (new RegExp("^" + SPOKEN_UNPAUSE_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "unpause" };
+  }
+  if (new RegExp("^" + SPOKEN_AUDIO_PROFILE_COMMAND_PATTERN + "$", "i").test(normalized)) {
+    return { type: "audioProfile", profile: /\baway\b/i.test(normalized) ? "away" : "home" };
   }
   if (new RegExp("^" + SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "channelStatus" };

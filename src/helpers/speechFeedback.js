@@ -14,6 +14,145 @@ const DEFAULT_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-lessac
 
 const POWERSHELL_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const activeSpeechProcesses = new Set();
+let queuedSpeech = Promise.resolve();
+let speechQueueGeneration = 0;
+
+// SoundPlayer can only use Windows' default output.  This small, self-contained
+// WinMM player is used when a named Piper endpoint is configured, so readback
+// can be sent to a virtual Discord microphone without moving all system audio.
+const NAMED_WAVE_OUT_PLAYER_SOURCE = String.raw`
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class OpenWhisprWaveOut {
+  const uint MMSYSERR_NOERROR = 0;
+  const uint WAVERR_STILLPLAYING = 33;
+  const uint WAVE_MAPPER = 0xFFFFFFFF;
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WAVEOUTCAPS {
+    public ushort wMid, wPid;
+    public uint vDriverVersion;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szPname;
+    public uint dwFormats;
+    public ushort wChannels, wReserved1;
+    public uint dwSupport;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  struct WAVEFORMATEX {
+    public ushort wFormatTag, nChannels;
+    public uint nSamplesPerSec, nAvgBytesPerSec;
+    public ushort nBlockAlign, wBitsPerSample, cbSize;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  struct WAVEHDR {
+    public IntPtr lpData;
+    public uint dwBufferLength, dwBytesRecorded;
+    public IntPtr dwUser;
+    public uint dwFlags, dwLoops;
+    public IntPtr lpNext, reserved;
+  }
+
+  [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern uint waveOutGetNumDevs();
+  [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern uint waveOutGetDevCaps(uint id, out WAVEOUTCAPS caps, uint size);
+  [DllImport("winmm.dll")] static extern uint waveOutOpen(out IntPtr output, uint id, ref WAVEFORMATEX format, IntPtr callback, IntPtr instance, uint flags);
+  [DllImport("winmm.dll")] static extern uint waveOutPrepareHeader(IntPtr output, ref WAVEHDR header, uint size);
+  [DllImport("winmm.dll")] static extern uint waveOutWrite(IntPtr output, ref WAVEHDR header, uint size);
+  [DllImport("winmm.dll")] static extern uint waveOutUnprepareHeader(IntPtr output, ref WAVEHDR header, uint size);
+  [DllImport("winmm.dll")] static extern uint waveOutReset(IntPtr output);
+  [DllImport("winmm.dll")] static extern uint waveOutClose(IntPtr output);
+  [DllImport("winmm.dll")] static extern uint waveOutSetVolume(IntPtr output, uint volume);
+
+  static bool IsParentAlive(int pid) {
+    if (pid <= 0) return true;
+    try { return !Process.GetProcessById(pid).HasExited; } catch { return false; }
+  }
+
+  static uint ResolveDevice(string requested) {
+    if (String.IsNullOrWhiteSpace(requested)) return WAVE_MAPPER;
+    uint count = waveOutGetNumDevs();
+    uint? prefixMatch = null;
+    for (uint i = 0; i < count; i++) {
+      WAVEOUTCAPS caps;
+      if (waveOutGetDevCaps(i, out caps, (uint)Marshal.SizeOf(typeof(WAVEOUTCAPS))) != MMSYSERR_NOERROR) continue;
+      string name = (caps.szPname ?? "").Trim();
+      if (String.Equals(name, requested, StringComparison.OrdinalIgnoreCase)) return i;
+      // WinMM reports some driver endpoints with a longer display name than
+      // the Windows sound picker. Allow that display-name prefix only when it
+      // identifies one endpoint, never a guess between similarly named ones.
+      if (name.StartsWith(requested, StringComparison.OrdinalIgnoreCase)) {
+        if (prefixMatch.HasValue) {
+          throw new InvalidOperationException("Piper output device is ambiguous: " + requested);
+        }
+        prefixMatch = i;
+      }
+    }
+    if (prefixMatch.HasValue) return prefixMatch.Value;
+    throw new InvalidOperationException("Piper output device was not found: " + requested);
+  }
+
+  static void ReadWave(string path, out WAVEFORMATEX format, out byte[] data) {
+    using (var reader = new BinaryReader(File.OpenRead(path))) {
+      if (new String(reader.ReadChars(4)) != "RIFF") throw new InvalidDataException("Invalid WAV header.");
+      reader.ReadUInt32();
+      if (new String(reader.ReadChars(4)) != "WAVE") throw new InvalidDataException("Invalid WAV format.");
+      format = new WAVEFORMATEX(); data = null;
+      while (reader.BaseStream.Position + 8 <= reader.BaseStream.Length) {
+        string chunk = new String(reader.ReadChars(4)); uint size = reader.ReadUInt32(); long start = reader.BaseStream.Position;
+        if (chunk == "fmt ") {
+          format.wFormatTag = reader.ReadUInt16(); format.nChannels = reader.ReadUInt16();
+          format.nSamplesPerSec = reader.ReadUInt32(); format.nAvgBytesPerSec = reader.ReadUInt32();
+          format.nBlockAlign = reader.ReadUInt16(); format.wBitsPerSample = reader.ReadUInt16();
+          format.cbSize = size > 16 ? reader.ReadUInt16() : (ushort)0;
+        } else if (chunk == "data") {
+          data = reader.ReadBytes((int)size);
+        }
+        reader.BaseStream.Position = start + size + (size % 2);
+      }
+      if (format.wFormatTag != 1 || data == null) throw new InvalidDataException("Piper WAV must be PCM audio.");
+    }
+  }
+
+  public static void Play(string path, string deviceName, int percent, int parentPid) {
+    WAVEFORMATEX format; byte[] data; ReadWave(path, out format, out data);
+    IntPtr output = IntPtr.Zero; GCHandle pinned = new GCHandle(); bool prepared = false;
+    WAVEHDR header = new WAVEHDR();
+    try {
+      uint result = waveOutOpen(out output, ResolveDevice(deviceName), ref format, IntPtr.Zero, IntPtr.Zero, 0);
+      if (result != MMSYSERR_NOERROR) throw new InvalidOperationException("Could not open Piper output device (WinMM " + result + ").");
+      uint level = (uint)(Math.Max(0, Math.Min(100, percent)) * 65535 / 100);
+      waveOutSetVolume(output, level | (level << 16));
+      pinned = GCHandle.Alloc(data, GCHandleType.Pinned);
+      header.lpData = pinned.AddrOfPinnedObject(); header.dwBufferLength = (uint)data.Length;
+      uint headerSize = (uint)Marshal.SizeOf(typeof(WAVEHDR));
+      result = waveOutPrepareHeader(output, ref header, headerSize);
+      if (result != MMSYSERR_NOERROR) throw new InvalidOperationException("Could not prepare Piper audio (WinMM " + result + ").");
+      prepared = true;
+      result = waveOutWrite(output, ref header, headerSize);
+      if (result != MMSYSERR_NOERROR) throw new InvalidOperationException("Could not play Piper audio (WinMM " + result + ").");
+      while (true) {
+        if (!IsParentAlive(parentPid)) waveOutReset(output);
+        result = waveOutUnprepareHeader(output, ref header, headerSize);
+        if (result == MMSYSERR_NOERROR) break;
+        if (result != WAVERR_STILLPLAYING) throw new InvalidOperationException("Piper audio stopped unexpectedly (WinMM " + result + ").");
+        Thread.Sleep(50);
+      }
+      prepared = false;
+    } finally {
+      if (output != IntPtr.Zero) {
+        if (prepared) { waveOutReset(output); waveOutUnprepareHeader(output, ref header, (uint)Marshal.SizeOf(typeof(WAVEHDR))); }
+        waveOutClose(output);
+      }
+      if (pinned.IsAllocated) pinned.Free();
+    }
+  }
+}
+`;
 
 function trackSpeechProcess(child) {
   if (!child) return;
@@ -38,6 +177,9 @@ function normalizeSpeechText(text) {
 }
 
 function stopSpeech() {
+  // A stop command must also discard answers waiting their turn; otherwise a
+  // cancelled readback could begin speaking as soon as the current child exits.
+  speechQueueGeneration += 1;
   const children = Array.from(activeSpeechProcesses);
   children.forEach((child) => killProcess(child, "SIGKILL"));
   activeSpeechProcesses.clear();
@@ -49,7 +191,9 @@ function resolvePiperConfig(options = {}) {
     options.piperPath || process.env.OPENWHISPR_PIPER_PATH || DEFAULT_PIPER_EXE;
   const voicePath =
     options.piperVoice || process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE;
-  return { exePath, voicePath };
+  const outputDevice =
+    options.piperOutputDevice || process.env.OPENWHISPR_PIPER_OUTPUT_DEVICE || "";
+  return { exePath, voicePath, outputDevice };
 }
 
 function isPiperAvailable(options = {}) {
@@ -120,7 +264,7 @@ function escapePowerShellSingleQuoted(value) {
   return String(value).replace(/'/g, "''");
 }
 
-function buildPiperSpeechScript({ piperPath, voicePath, wavPath, volume, parentPid }) {
+function buildPiperSpeechScript({ piperPath, voicePath, wavPath, volume, parentPid, outputDevice = "" }) {
   return `
 $ErrorActionPreference = 'Stop'
 $text = [Console]::In.ReadToEnd()
@@ -130,6 +274,7 @@ $voicePath = '${escapePowerShellSingleQuoted(voicePath)}'
 $wavPath = '${escapePowerShellSingleQuoted(wavPath)}'
 $volume = ${volume}
 $parentPid = ${parentPid}
+$outputDevice = '${escapePowerShellSingleQuoted(outputDevice)}'
 function Test-OpenWhisprAlive {
   if ($parentPid -le 0) { return $true }
   return [bool](Get-Process -Id $parentPid -ErrorAction SilentlyContinue)
@@ -142,10 +287,17 @@ try {
   $ErrorActionPreference = $previousErrorActionPreference
   if ($piperExitCode -ne 0 -or -not (Test-Path -LiteralPath $wavPath)) { exit 20 }
   if (-not (Test-OpenWhisprAlive)) { exit 0 }
-  Add-Type -AssemblyName System.Windows.Forms
-  $player = New-Object System.Media.SoundPlayer $wavPath
-  $player.PlaySync()
-  $player.Dispose()
+  if ([string]::IsNullOrWhiteSpace($outputDevice)) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $player = New-Object System.Media.SoundPlayer $wavPath
+    $player.PlaySync()
+    $player.Dispose()
+  } else {
+    Add-Type -TypeDefinition @'
+${NAMED_WAVE_OUT_PLAYER_SOURCE}
+'@
+    [OpenWhisprWaveOut]::Play($wavPath, $outputDevice, $volume, $parentPid)
+  }
   Remove-Item -LiteralPath $wavPath -Force -ErrorAction SilentlyContinue
   exit 0
 } finally {
@@ -220,7 +372,7 @@ function speakWithSapi(message, options, timeoutMs) {
 }
 
 function speakWithPiper(message, options, timeoutMs) {
-  const { exePath, voicePath } = resolvePiperConfig(options);
+  const { exePath, voicePath, outputDevice } = resolvePiperConfig(options);
   if (!fs.existsSync(exePath) || !fs.existsSync(voicePath)) {
     return Promise.resolve({ success: false, backend: "piper", error: "piper_unavailable" });
   }
@@ -237,11 +389,12 @@ function speakWithPiper(message, options, timeoutMs) {
     wavPath,
     volume,
     parentPid,
+    outputDevice,
   });
   return runPowerShellSpeech(script, message, timeoutMs, "piper");
 }
 
-async function speakText(text, options = {}) {
+async function speakTextNow(text, options = {}) {
   const message = normalizeSpeechText(text);
   if (!message) return { success: true, skipped: true };
 
@@ -262,6 +415,22 @@ async function speakText(text, options = {}) {
   }
 
   return speakWithPiper(message, options, timeoutMs);
+}
+
+// Final agent answers can arrive together (for example Hermes and Codex).
+// Serialize only callers that opt in: prompts such as "Paused" still need to
+// interrupt immediately, while readbacks must never talk over one another.
+function speakText(text, options = {}) {
+  if (options.queue !== true) return speakTextNow(text, options);
+
+  const generation = speechQueueGeneration;
+  const queuedOptions = { ...options, queue: false, interrupt: false };
+  const run = queuedSpeech.catch(() => {}).then(() => {
+    if (generation !== speechQueueGeneration) return { success: true, skipped: true };
+    return speakTextNow(text, queuedOptions);
+  });
+  queuedSpeech = run.catch(() => {});
+  return run;
 }
 
 module.exports = {
