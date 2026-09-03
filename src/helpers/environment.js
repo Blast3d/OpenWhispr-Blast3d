@@ -51,6 +51,16 @@ const PERSISTED_KEYS = [
   "WHISPER_THREADS",
   "TRANSCRIPTION_GPU_UUID",
   "INTELLIGENCE_GPU_UUID",
+  // Spoken target selection is stored in the user .env by ipcHandlers.
+  // Keep the whole channel state when generic model/GPU preference saves
+  // rewrite that file, otherwise a model switch silently turns auto-send off.
+  "OPENWHISPR_AUTO_SUBMIT_VSCODE",
+  "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES",
+  "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE",
+  "OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH",
+  "OPENWHISPR_DISCORD_CONTACT_ALIAS",
+  "OPENWHISPR_DISCORD_CONTACT_NAME",
+  "OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE",
   "BEDROCK_REGION",
   "BEDROCK_PROFILE",
   "AZURE_OPENAI_ENDPOINT",

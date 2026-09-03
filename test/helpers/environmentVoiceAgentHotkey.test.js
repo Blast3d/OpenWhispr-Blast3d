@@ -5,11 +5,21 @@ const os = require("node:os");
 const path = require("node:path");
 const Module = require("node:module");
 
-const HOTKEY_ENV_KEYS = ["VOICE_AGENT_KEY", "CHAT_AGENT_KEY"];
+const TEST_ENV_KEYS = [
+  "VOICE_AGENT_KEY",
+  "CHAT_AGENT_KEY",
+  "OPENWHISPR_AUTO_SUBMIT_VSCODE",
+  "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES",
+  "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE",
+  "OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH",
+  "OPENWHISPR_DISCORD_CONTACT_ALIAS",
+  "OPENWHISPR_DISCORD_CONTACT_NAME",
+  "OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE",
+];
 
 function snapshotEnvironment() {
   return new Map(
-    HOTKEY_ENV_KEYS.map((name) => [
+    TEST_ENV_KEYS.map((name) => [
       name,
       { present: Object.hasOwn(process.env, name), value: process.env[name] },
     ])
@@ -109,4 +119,46 @@ test("adopts a legacy chat-agent hotkey as the voice-agent hotkey", async (t) =>
   assert.equal(process.env.CHAT_AGENT_KEY, undefined);
   assert.match(persistedEnv, /^VOICE_AGENT_KEY=CommandOrControl\+;$/m);
   assert.doesNotMatch(persistedEnv, /^CHAT_AGENT_KEY=/m);
+});
+
+test("keeps spoken auto-send channel settings during a generic environment save", async (t) => {
+  const userDataDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "openwhispr-auto-submit-env-")
+  );
+  const environmentSnapshot = snapshotEnvironment();
+  const originalResourcesPath = process.resourcesPath;
+  process.resourcesPath = userDataDirectory;
+  Object.assign(process.env, {
+    OPENWHISPR_AUTO_SUBMIT_VSCODE: "true",
+    OPENWHISPR_AUTO_SUBMIT_TARGET_EXES: "code.exe",
+    OPENWHISPR_AUTO_SUBMIT_TARGET_MODE: "vscode-codex-chat",
+    OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH: "C:\\Program Files\\Microsoft VS Code\\Code.exe",
+    OPENWHISPR_DISCORD_CONTACT_ALIAS: "preacher",
+    OPENWHISPR_DISCORD_CONTACT_NAME: "Preacher",
+    OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE: "true",
+  });
+
+  t.after(() => {
+    restoreEnvironment(environmentSnapshot);
+    process.resourcesPath = originalResourcesPath;
+    fs.rmSync(userDataDirectory, { recursive: true, force: true });
+  });
+
+  installDotenvStub(t);
+  const EnvironmentManager = loadEnvironmentManager(t, userDataDirectory);
+  const environmentManager = new EnvironmentManager();
+
+  await environmentManager.saveAllKeysToEnvFile();
+  const persistedEnv = fs.readFileSync(path.join(userDataDirectory, ".env"), "utf8");
+
+  assert.match(persistedEnv, /^OPENWHISPR_AUTO_SUBMIT_VSCODE=true$/m);
+  assert.match(persistedEnv, /^OPENWHISPR_AUTO_SUBMIT_TARGET_EXES=code\.exe$/m);
+  assert.match(persistedEnv, /^OPENWHISPR_AUTO_SUBMIT_TARGET_MODE=vscode-codex-chat$/m);
+  assert.match(
+    persistedEnv,
+    /^OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH=C:\\Program Files\\Microsoft VS Code\\Code\.exe$/m
+  );
+  assert.match(persistedEnv, /^OPENWHISPR_DISCORD_CONTACT_ALIAS=preacher$/m);
+  assert.match(persistedEnv, /^OPENWHISPR_DISCORD_CONTACT_NAME=Preacher$/m);
+  assert.match(persistedEnv, /^OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE=true$/m);
 });
