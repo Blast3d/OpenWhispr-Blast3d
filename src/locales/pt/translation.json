@@ -1811,6 +1811,9 @@
         "updates": "Atualizações do app",
         "updatesDescription": "Notificar quando uma nova versão estiver disponível"
       },
+      "handsFreeReadback": {
+        "title": "Opções de mãos livres e leitura em voz alta"
+      },
       "clipboard": {
         "title": "Área de transferência",
         "autoPaste": "Colagem automática",
@@ -1824,7 +1827,7 @@
         "spokenFeedback": "Feedback falado",
         "spokenFeedbackDescription": "Ler confirmações curtas após comandos e envios sem usar as mãos",
         "responseReadback": "Ler respostas do destino",
-        "responseReadbackDescription": "Após enviar, aguardar Codex ou Discord terminar e ler em voz alta a resposta mais recente",
+        "responseReadbackDescription": "Após enviar, aguardar o aplicativo ou agente selecionado terminar e ler em voz alta a resposta mais recente",
         "spokenCommandPrefixRequired": "Exigir comando antes de comandos finais",
         "spokenCommandPrefixRequiredDescription": "Tratar frases finais de destino como comandos somente quando começarem com comando, como comando enviar para VS Code",
         "keepInClipboard": "Manter transcrição na área de transferência",

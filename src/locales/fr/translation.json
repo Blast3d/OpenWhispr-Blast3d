@@ -2116,6 +2116,9 @@
         "updates": "Mises à jour",
         "updatesDescription": "Prévenir quand une nouvelle version est disponible"
       },
+      "handsFreeReadback": {
+        "title": "Options mains libres et lecture à voix haute"
+      },
       "clipboard": {
         "title": "Presse-papiers",
         "autoPaste": "Collage automatique",
@@ -2129,7 +2132,7 @@
         "spokenFeedback": "Retour vocal",
         "spokenFeedbackDescription": "Lire de courtes confirmations après les commandes et envois mains libres",
         "responseReadback": "Lire les réponses de la cible",
-        "responseReadbackDescription": "Après l’envoi, attendre que Codex ou Discord termine puis lire à voix haute la dernière réponse",
+        "responseReadbackDescription": "Après l’envoi, attendre que l’application ou l’agent sélectionné termine, puis lire à voix haute la dernière réponse",
         "spokenCommandPrefixRequired": "Exiger commande avant les commandes finales",
         "spokenCommandPrefixRequiredDescription": "Ne traiter les phrases de cible finales comme commandes que lorsqu’elles commencent par commande, par exemple commande envoyer à VS Code",
         "keepInClipboard": "Garder la transcription dans le presse-papiers",

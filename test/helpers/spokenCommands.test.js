@@ -52,6 +52,31 @@ test("allows command message alias with no body", async () => {
   assert.equal(result?.type, "autoSubmit");
   assert.equal(result.commandText, "message manny");
   assert.equal(result.body, "");
+  assert.equal(result.contactMessage, true);
+});
+
+test("recognizes the short approved-contact command with an immediate message", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("command dax are you free tonight", {
+    spokenCommandPrefixRequired: true,
+  });
+
+  assert.equal(result?.type, "autoSubmit");
+  assert.equal(result?.commandText, "message dax");
+  assert.equal(result?.body, "are you free tonight");
+  assert.equal(result?.contactMessage, true);
+  assert.equal(shouldStopForSpokenPreviewCommand(result), true);
+});
+
+test("keeps the short approved-contact selection command open for a possible message", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("command dax", {
+    spokenCommandPrefixRequired: true,
+  });
+
+  assert.equal(result?.commandText, "message dax");
+  assert.equal(result?.body, "");
+  assert.equal(shouldStopForSpokenPreviewCommand(result), false);
 });
 
 test("does not treat unprefixed contact switches as commands when a prefix is required", async () => {
@@ -69,6 +94,60 @@ test("recognizes command where am I as a channel-status query", async () => {
   });
   assert.equal(result?.type, "channelStatus");
   assert.equal(result.body, "");
+});
+
+test("stops immediately when a complete channel-status command is previewed", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  const command = resolveSpokenTranscriptCommand("command where am I", {
+    spokenCommandPrefixRequired: true,
+  });
+
+  assert.equal(shouldStopForSpokenPreviewCommand(command), true);
+});
+
+test("does not stop for an incomplete command prefix", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  const command = resolveSpokenTranscriptCommand("command", {
+    spokenCommandPrefixRequired: true,
+  });
+
+  assert.equal(shouldStopForSpokenPreviewCommand(command), false);
+});
+
+test("ignores a trailing thank-you fragment after a command", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("command where am I, thank you", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result?.type, "channelStatus");
+  assert.equal(result.body, "");
+});
+
+test("ignores a trailing courtesy fragment after an explicit send", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand(
+    "Please use the latest design. Command send now, thanks.",
+    { spokenCommandPrefixRequired: true }
+  );
+  assert.equal(result?.type, "finish");
+  assert.equal(result?.body, "Please use the latest design");
+});
+
+test("does not treat ordinary thanks as a command", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("Thanks for confirming, please.", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result, null);
+});
+
+test("preserves thank-you as a message-command body", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("command message manny thank you", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result?.type, "autoSubmit");
+  assert.equal(result?.body, "thank you");
 });
 
 test("recognizes command what channel am I in", async () => {

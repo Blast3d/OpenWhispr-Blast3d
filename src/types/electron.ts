@@ -960,8 +960,9 @@ declare global {
           allowClipboardFallback?: boolean;
           pressEnterAfterTargetPaste?: boolean;
           spokenCommandOnly?: boolean;
+          autoSubmitRequestId?: string;
         }
-      ) => Promise<void>;
+      ) => Promise<{ success: boolean; blocked?: boolean; duplicate?: boolean; message?: string }>;
       captureSelectedText?: () => Promise<
         | {
             status: "selected";

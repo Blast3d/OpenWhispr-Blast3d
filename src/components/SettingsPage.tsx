@@ -2662,32 +2662,10 @@ export default function SettingsPage({
               </SettingsPanel>
             </div>
 
-            {/* Clipboard */}
+            {/* Hands free and Read back */}
             <div>
-              <SectionHeader title={t("settingsPage.general.clipboard.title")} />
+              <SectionHeader title={t("settingsPage.general.handsFreeReadback.title")} />
               <SettingsPanel>
-                <SettingsPanelRow>
-                  <SettingsRow
-                    label={t("settingsPage.general.clipboard.autoPaste")}
-                    description={t("settingsPage.general.clipboard.autoPasteDescription")}
-                  >
-                    <Toggle checked={autoPasteEnabled} onChange={setAutoPasteEnabled} />
-                  </SettingsRow>
-                </SettingsPanelRow>
-                <SettingsPanelRow>
-                  <SettingsRow
-                    label={t("settingsPage.general.clipboard.pressEnterAfterTargetPaste")}
-                    description={t(
-                      "settingsPage.general.clipboard.pressEnterAfterTargetPasteDescription"
-                    )}
-                  >
-                    <Toggle
-                      checked={pressEnterAfterTargetPaste}
-                      onChange={setPressEnterAfterTargetPaste}
-                      disabled={!autoPasteEnabled}
-                    />
-                  </SettingsRow>
-                </SettingsPanelRow>
                 <SettingsPanelRow>
                   <SettingsRow
                     label={t("settingsPage.general.clipboard.handsFreeSpokenCommands")}
@@ -2754,6 +2732,35 @@ export default function SettingsPage({
                       checked={spokenCommandPrefixRequired}
                       onChange={setSpokenCommandPrefixRequired}
                       disabled={!handsFreeSpokenCommands}
+                    />
+                  </SettingsRow>
+                </SettingsPanelRow>
+              </SettingsPanel>
+            </div>
+
+            {/* Clipboard */}
+            <div>
+              <SectionHeader title={t("settingsPage.general.clipboard.title")} />
+              <SettingsPanel>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.autoPaste")}
+                    description={t("settingsPage.general.clipboard.autoPasteDescription")}
+                  >
+                    <Toggle checked={autoPasteEnabled} onChange={setAutoPasteEnabled} />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.pressEnterAfterTargetPaste")}
+                    description={t(
+                      "settingsPage.general.clipboard.pressEnterAfterTargetPasteDescription"
+                    )}
+                  >
+                    <Toggle
+                      checked={pressEnterAfterTargetPaste}
+                      onChange={setPressEnterAfterTargetPaste}
+                      disabled={!autoPasteEnabled}
                     />
                   </SettingsRow>
                 </SettingsPanelRow>

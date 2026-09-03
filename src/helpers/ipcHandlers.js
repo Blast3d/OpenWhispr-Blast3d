@@ -26,6 +26,7 @@ const { classifyAndLog } = require("./networkErrors");
 const { resolveSystemDefaultMicrophone } = require("./systemDefaultMicrophone");
 const { speakText, stopSpeech } = require("./speechFeedback");
 const { getDiscordLaunchPath } = require("./discordDesktop");
+const { OutboundSubmissionGuard } = require("./outboundSubmissionGuard");
 const {
   describeContactResolutionError,
   parseDiscordMessageCommand,
@@ -256,6 +257,7 @@ function applyAutoSubmitCommand(command) {
     writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES", null);
     writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", null);
     writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH", null);
+    clearRememberedDiscordContact();
     return { handled: true, message: "Auto-send target cleared" };
   }
 
@@ -275,6 +277,10 @@ function applyAutoSubmitCommand(command) {
   writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES", command.target.exes.join(","));
   writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", command.target.mode || "");
   writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH", command.target.launch || null);
+  // A generic target switch (including `command switch to Discord`) leaves
+  // any previously pinned person. Approved-contact selection restores it
+  // immediately afterwards through rememberOpenedDiscordContact().
+  clearRememberedDiscordContact();
   return { handled: true, message: `Auto-send target set to ${command.target.label}` };
 }
 
@@ -334,6 +340,15 @@ function blockedContactResult(message) {
     message,
   };
 }
+
+function clearRememberedDiscordContact() {
+  delete process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS;
+  delete process.env.OPENWHISPR_DISCORD_CONTACT_NAME;
+  const envPath = getOpenWhisprUserEnvPath();
+  writeEnvValue(envPath, "OPENWHISPR_DISCORD_CONTACT_ALIAS", null);
+  writeEnvValue(envPath, "OPENWHISPR_DISCORD_CONTACT_NAME", null);
+}
+
 function rememberOpenedDiscordContact(contact) {
   const alias = String(contact?.alias || "").trim();
   const displayName = String(contact?.displayName || alias).trim();
@@ -343,6 +358,54 @@ function rememberOpenedDiscordContact(contact) {
   process.env.OPENWHISPR_DISCORD_CONTACT_NAME = displayName;
   writeEnvValue(envPath, "OPENWHISPR_DISCORD_CONTACT_ALIAS", alias);
   writeEnvValue(envPath, "OPENWHISPR_DISCORD_CONTACT_NAME", displayName);
+}
+
+async function openApprovedDiscordContact(clipboardManager, alias) {
+  const contact = resolveApprovedContact(alias, "discord");
+  if (!contact.success) {
+    return {
+      success: false,
+      error: contact.error,
+      message: describeContactResolutionError(contact.error, alias, "discord"),
+    };
+  }
+
+  if (process.platform !== "win32" || !clipboardManager?.openWindowsDiscordContact) {
+    return {
+      success: false,
+      error: "unsupported_platform",
+      message: `Couldn't open ${contact.alias} in Discord.`,
+    };
+  }
+
+  const openResult = await clipboardManager.openWindowsDiscordContact(contact);
+  if (!openResult.success) {
+    return {
+      success: false,
+      error: openResult.error || "discord_contact_open_failed",
+      contact,
+      openResult,
+      message: `Couldn't open ${contact.alias} in Discord.`,
+    };
+  }
+
+  const targetResult = applyAutoSubmitCommand({
+    action: "target",
+    target: AUTO_SUBMIT_TARGETS.discord,
+    requested: "discord",
+  });
+  rememberOpenedDiscordContact(contact);
+  return { success: true, contact, openResult, targetResult };
+}
+
+async function routeToPinnedDiscordContact(clipboardManager) {
+  if (getConfiguredAutoSubmitPlatform() !== "discord") return { success: true, pinned: false };
+  const alias = String(process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS || "").trim();
+  if (!alias) return { success: true, pinned: false };
+
+  const opened = await openApprovedDiscordContact(clipboardManager, alias);
+  if (!opened.success) return opened;
+  return { ...opened, pinned: true };
 }
 
 function applyPressEnterAfterTargetPasteSetting(value) {
@@ -894,6 +957,7 @@ class IPCHandlers {
     this._agentStreamRequests = new AgentStreamRequestRegistry();
     this._cloudReasonRequests = new AgentStreamRequestRegistry();
     this._cloudTranscriptionRequests = new AgentStreamRequestRegistry();
+    this._outboundSubmissionGuard = new OutboundSubmissionGuard();
     // webContents id -> its release listener, for renderers holding the mic open.
     this._micHoldSenders = new Map();
     this.assemblyAiStreaming = null;
@@ -3010,52 +3074,35 @@ class IPCHandlers {
       if (autoSubmitCommand?.action === "contact" || autoSubmitCommand?.action === "message") {
         const alias = autoSubmitCommand.alias;
         const isMessage = autoSubmitCommand.action === "message";
-
-        const contact = resolveApprovedContact(alias, "discord");
-        if (!contact.success) {
+        const openedContact = await openApprovedDiscordContact(this.clipboardManager, alias);
+        if (!openedContact.success) {
           debugLogger.warn(
             isMessage
               ? "Blocked message-contact command"
               : "Blocked contact switch command",
-            { alias, error: contact.error },
+            { alias, error: openedContact.error },
             "clipboard"
           );
-          return blockedContactResult(
-            describeContactResolutionError(contact.error, alias, "discord")
-          );
-        }
-
-        // Dock auto-send to Discord for any contact open, not just
-        // `command message`. Otherwise a leftover Cursor mode keeps
-        // announcing Cursor while paste still hunts discord.exe.
-        const targetResult = applyAutoSubmitCommand({
-          action: "target",
-          target: AUTO_SUBMIT_TARGETS.discord,
-          requested: "discord",
-        });
-
-        let openResult = { success: false, error: "unsupported_platform" };
-        if (process.platform === "win32" && this.clipboardManager?.openWindowsDiscordContact) {
-          openResult = await this.clipboardManager.openWindowsDiscordContact(contact);
-        }
-
-        // Open-only: never paste or press Enter into a human conversation.
-        // blocked:true discards any dictated body so it cannot land in the
-        // previously focused chat.
-        const message = openResult.success
-          ? `Discord: ${contact.alias} open. Nothing was sent.`
-          : `Couldn't open ${contact.alias} in Discord.`;
-        if (openResult.success) {
-          rememberOpenedDiscordContact(contact);
+          return blockedContactResult(openedContact.message);
         }
         debugLogger.info(
           isMessage
             ? "Auto-submit message-contact command handled"
             : "Auto-submit contact switch command handled",
-          { alias: contact.alias, method: openResult.method, targetResult, openResult },
+          {
+            alias: openedContact.contact.alias,
+            method: openedContact.openResult.method,
+            targetResult: openedContact.targetResult,
+            openResult: openedContact.openResult,
+          },
           "clipboard"
         );
-        return blockedContactResult(message);
+        return {
+          success: true,
+          autoSubmitCommand: true,
+          contactSelected: true,
+          message: `Discord: ${openedContact.contact.alias} selected.`,
+        };
       }
       if (autoSubmitCommand) {
         const result = applyAutoSubmitCommand(autoSubmitCommand);
@@ -3064,6 +3111,40 @@ class IPCHandlers {
       }
       if (options?.spokenCommandOnly) {
         return { success: false, autoSubmitCommand: false, message: "No spoken command recognized" };
+      }
+
+      // A pinned contact is reopened by its approved Discord channel ID for
+      // every ordinary dictated message. That prevents a manual Discord tab
+      // change or focus drift from sending speech to the wrong person.
+      const pinnedAlias = String(process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS || "").trim();
+      if (getConfiguredAutoSubmitPlatform() === "discord" && pinnedAlias) {
+        if (
+          options?.autoSubmitRequestId &&
+          !this._outboundSubmissionGuard.claim(options.autoSubmitRequestId)
+        ) {
+          debugLogger.warn("Stopped duplicate pinned-Discord submission", {
+            alias: pinnedAlias,
+            submissionId: options.autoSubmitRequestId,
+          }, "clipboard");
+          return {
+            success: false,
+            duplicate: true,
+            message: "Stopped a duplicate Discord send before it left OpenWhispr.",
+          };
+        }
+
+        const routedContact = await routeToPinnedDiscordContact(this.clipboardManager);
+        if (!routedContact.success) {
+          debugLogger.warn("Pinned Discord contact could not be opened", {
+            alias: pinnedAlias,
+            error: routedContact.error,
+          }, "clipboard");
+          return {
+            success: false,
+            blocked: true,
+            message: routedContact.message || `Couldn't open ${pinnedAlias} in Discord.`,
+          };
+        }
       }
 
       // Smart spacing (#856): append a trailing space so the next paste's leading

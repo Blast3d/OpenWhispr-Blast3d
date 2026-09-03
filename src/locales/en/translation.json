@@ -2116,6 +2116,9 @@
         "updates": "App updates",
         "updatesDescription": "Notify when a new version is available"
       },
+      "handsFreeReadback": {
+        "title": "Hands free and Read back options"
+      },
       "clipboard": {
         "title": "Clipboard",
         "autoPaste": "Automatic pasting",
@@ -2129,7 +2132,7 @@
         "spokenFeedback": "Spoken feedback",
         "spokenFeedbackDescription": "Read short confirmations after hands-free commands and sends",
         "responseReadback": "Read target responses",
-        "responseReadbackDescription": "After sending, wait for Codex or Discord to finish and read the latest reply aloud",
+        "responseReadbackDescription": "After sending, wait for the selected app or agent to finish, then read its latest reply aloud",
         "spokenCommandPrefixRequired": "Require command before trailing commands",
         "spokenCommandPrefixRequiredDescription": "Only treat trailing target phrases as commands when they start with command, such as command send to VS Code",
         "keepInClipboard": "Keep transcription in clipboard",

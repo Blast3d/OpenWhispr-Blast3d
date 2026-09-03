@@ -2116,6 +2116,9 @@
         "updates": "App-Updates",
         "updatesDescription": "Benachrichtigen, wenn eine neue Version verfügbar ist"
       },
+      "handsFreeReadback": {
+        "title": "Freihand- und Vorleseoptionen"
+      },
       "clipboard": {
         "title": "Zwischenablage",
         "autoPaste": "Automatisches Einfügen",
@@ -2129,7 +2132,7 @@
         "spokenFeedback": "Gesprochenes Feedback",
         "spokenFeedbackDescription": "Kurze Bestätigungen nach freihändigen Befehlen und Sendevorgängen vorlesen",
         "responseReadback": "Zielantworten vorlesen",
-        "responseReadbackDescription": "Nach dem Senden warten, bis Codex oder Discord fertig ist, und die neueste Antwort laut vorlesen",
+        "responseReadbackDescription": "Nach dem Senden warten, bis die ausgewählte App oder der Agent fertig ist, und die neueste Antwort laut vorlesen",
         "spokenCommandPrefixRequired": "„Befehl“ vor nachgestellten Befehlen verlangen",
         "spokenCommandPrefixRequiredDescription": "Nachgestellte Zielphrasen nur als Befehle behandeln, wenn sie mit „Befehl“ beginnen, z. B. „Befehl an VS Code senden\"",
         "keepInClipboard": "Transkription in der Zwischenablage behalten",

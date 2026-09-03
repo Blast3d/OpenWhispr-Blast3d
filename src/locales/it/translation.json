@@ -1832,6 +1832,9 @@
         "updates": "Aggiornamenti app",
         "updatesDescription": "Avvisa quando è disponibile una nuova versione"
       },
+      "handsFreeReadback": {
+        "title": "Opzioni vivavoce e lettura ad alta voce"
+      },
       "clipboard": {
         "title": "Appunti",
         "autoPaste": "Incollaggio automatico",
@@ -1845,7 +1848,7 @@
         "spokenFeedback": "Feedback parlato",
         "spokenFeedbackDescription": "Leggi brevi conferme dopo comandi e invii a mani libere",
         "responseReadback": "Leggi le risposte della destinazione",
-        "responseReadbackDescription": "Dopo l’invio, attendi che Codex o Discord finisca e leggi ad alta voce l’ultima risposta",
+        "responseReadbackDescription": "Dopo l’invio, attendi che l’app o l’agente selezionato finisca e leggi ad alta voce l’ultima risposta",
         "spokenCommandPrefixRequired": "Richiedi comando prima dei comandi finali",
         "spokenCommandPrefixRequiredDescription": "Tratta le frasi di destinazione finali come comandi solo quando iniziano con comando, ad esempio comando invia a VS Code",
         "keepInClipboard": "Mantieni la trascrizione negli appunti",

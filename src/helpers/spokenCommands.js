@@ -66,6 +66,12 @@ const SPOKEN_READBACK_COMMAND_PATTERN =
   "(?:" + SPOKEN_STOP_READBACK_COMMAND_PATTERN + "|" + SPOKEN_START_READBACK_COMMAND_PATTERN + ")";
 const SPOKEN_FINISH_COMMAND_PATTERN =
   "(?:(?:send|sent|sense|sentence|commands?)\\s+(?:and\\s+)?(?:now|it)|(?:i'?m\\s+)?done|finish)";
+// Short local-transcription fragments can append a polite sign-off after a
+// complete command (for example, "command where am I, thank you"). This is
+// considered only as a fallback after normal parsing fails, so actual dictated
+// text is never changed unless it reveals a valid trailing command.
+const SPOKEN_TRAILING_COURTESY_PATTERN =
+  /(?:[\s,.;:!?]+)(?:thank\s+you|thanks?|please)\s*[.!?]*$/i;
 const SPOKEN_ANY_COMMAND_PATTERN =
   "(?:" +
   SPOKEN_PAUSE_COMMAND_PATTERN +
@@ -113,6 +119,16 @@ const SPOKEN_MESSAGE_CONTACT_AT_START = new RegExp(
     ")(?:[\\s,.;:!?]+([\\s\\S]+))?$",
   "i"
 );
+// An approved name immediately after the command prefix is the short form
+// for opening that person's Discord conversation. Approval happens in the
+// main process, against contacts.local.json; keeping this parser generic means
+// contact edits take effect without rebuilding the renderer.
+const SPOKEN_DIRECT_CONTACT_AT_START = new RegExp(
+  "^\\s*command(?:\\s*[:;,.-]\\s*|\\s+)(" +
+    SPOKEN_CONTACT_ALIAS_PATTERN +
+    ")(?:[\\s,.;:!?]+([\\s\\S]+))?$",
+  "i"
+);
 
 function normalizeSpokenCommandText(text) {
   return String(text || "")
@@ -127,6 +143,21 @@ function trimSpokenCommandBody(text) {
   return String(text || "")
     .replace(/[\s,.;:!?]+$/g, "")
     .trim();
+}
+
+function findSpokenCommandAtEnd(source, settings) {
+  let match = source.match(SPOKEN_PREFIXED_COMMAND_AT_END);
+  if (match) return { match, prefixed: true };
+
+  match = source.match(SPOKEN_CUE_READBACK_COMMAND_AT_END);
+  if (match) return { match, prefixed: "cue" };
+
+  if (settings.spokenCommandPrefixRequired !== true) {
+    match = source.match(SPOKEN_BARE_TARGET_COMMAND_AT_END);
+    if (match) return { match, prefixed: false };
+  }
+
+  return null;
 }
 
 function classifySpokenCommand(commandText) {
@@ -174,31 +205,67 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
       commandText: `message ${messageMatch[1].trim().toLowerCase()}`,
       body: trimSpokenCommandBody(messageMatch[2]),
       prefixed: true,
+      contactMessage: true,
     };
   }
 
-  let match = source.match(SPOKEN_PREFIXED_COMMAND_AT_END);
-  let prefixed = true;
-  let cuePrefixed = false;
-  if (!match) {
-    match = source.match(SPOKEN_CUE_READBACK_COMMAND_AT_END);
-    cuePrefixed = !!match;
+  let resolved = findSpokenCommandAtEnd(source, settings);
+  if (!resolved) {
+    const withoutTrailingCourtesy = source.replace(SPOKEN_TRAILING_COURTESY_PATTERN, "").trim();
+    if (withoutTrailingCourtesy && withoutTrailingCourtesy !== source) {
+      resolved = findSpokenCommandAtEnd(withoutTrailingCourtesy, settings);
+    }
   }
-  if (!match && settings.spokenCommandPrefixRequired !== true) {
-    match = source.match(SPOKEN_BARE_TARGET_COMMAND_AT_END);
-    prefixed = false;
+  if (!resolved) {
+    const directContactMatch = source.match(SPOKEN_DIRECT_CONTACT_AT_START);
+    if (!directContactMatch) return null;
+    return {
+      type: "autoSubmit",
+      commandText: `message ${directContactMatch[1].trim().toLowerCase()}`,
+      body: trimSpokenCommandBody(directContactMatch[2]),
+      prefixed: true,
+      contactMessage: true,
+    };
   }
-  if (!match) return null;
 
-  const classification = classifySpokenCommand(match[2]);
+  const classification = classifySpokenCommand(resolved.match[2]);
   if (!classification) return null;
 
   return {
     ...classification,
-    body: trimSpokenCommandBody(match[1]),
-    commandText: classification.commandText || match[2],
-    prefixed: cuePrefixed ? "cue" : prefixed,
+    body: trimSpokenCommandBody(resolved.match[1]),
+    commandText: classification.commandText || resolved.match[2],
+    prefixed: resolved.prefixed,
   };
 }
 
-export { classifySpokenCommand, resolveSpokenTranscriptCommand, trimSpokenCommandBody };
+// Commands on this list are self-contained once the recognizer has matched
+// the full phrase, so dictation can stop immediately instead of waiting for
+// the hands-free silence timeout. A bare "command" prefix never reaches this
+// function as a command, which leaves room for the rest of the spoken phrase.
+function shouldStopForSpokenPreviewCommand(command, { handsFreePaused = false } = {}) {
+  if (!command) return false;
+
+  if (command.type === "pause") return !command.body;
+  if (command.type === "unpause") return !command.body || handsFreePaused;
+  // `command dax` is the selection-only form. Keep recording until silence
+  // establishes that no message follows; a body makes it a complete message
+  // command and can stop immediately.
+  if (command.type === "autoSubmit" && command.contactMessage && !command.body) return false;
+
+  return [
+    "autoSubmit",
+    "finish",
+    "audioProfile",
+    "channelStatus",
+    "stopReadback",
+    "startReadback",
+  ].includes(command.type);
+}
+
+export {
+  classifySpokenCommand,
+  resolveSpokenTranscriptCommand,
+  shouldStopForSpokenPreviewCommand,
+  trimSpokenCommandBody,
+};

@@ -27,6 +27,7 @@ import {
 import { waitForVisualFrames } from "../utils/visualFrame";
 import {
   resolveSpokenTranscriptCommand,
+  shouldStopForSpokenPreviewCommand,
   trimSpokenCommandBody,
 } from "../helpers/spokenCommands";
 import { getProfilePiperOutputDevice, resolveProfileMicrophone } from "../helpers/audioProfiles";
@@ -66,6 +67,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const previewCommandTextRef = useRef("");
   const pendingSpokenCommandRef = useRef(null);
   const autoStopRequestedRef = useRef(false);
+  const dictationSubmissionIdRef = useRef(null);
   const autoStopIntervalRef = useRef(null);
   const autoStopRecordingStartedAtRef = useRef(0);
   const autoStopSpeechStartedRef = useRef(false);
@@ -324,6 +326,10 @@ export const useAudioRecording = (toast, options = {}) => {
       // the dictated body must be discarded here too, not pasted into
       // whatever window happens to have focus.
       if (result?.blocked) return { discard: true };
+      // A generic `command switch to dax` selects a contact only. The short
+      // `command dax <message>` and legacy `command message dax <message>`
+      // forms are the explicit, approved-contact send paths.
+      if (result?.contactSelected && !command.contactMessage) return { discard: true };
       if (!command.body) return { discard: true };
       return { text: command.body, autoSubmitCommand: true };
     }
@@ -340,6 +346,10 @@ export const useAudioRecording = (toast, options = {}) => {
       previewCommandTextRef.current = "";
       pendingSpokenCommandRef.current = null;
       autoStopRequestedRef.current = false;
+      dictationSubmissionIdRef.current =
+        typeof crypto?.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `dictation-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       clearHandsFreeAutoStop();
       clearAlwaysListeningRestart();
       let recordingStarted = false;
@@ -1088,6 +1098,7 @@ if (handsFreePausedRef.current) {
                 restoreClipboard: !keepTranscriptionInClipboard,
                 allowClipboardFallback: isAccessibilitySkipped(),
                 pressEnterAfterTargetPaste,
+                autoSubmitRequestId: dictationSubmissionIdRef.current || undefined,
               });
             }
             logger.info(
@@ -1225,13 +1236,11 @@ if (handsFreePausedRef.current) {
         : incoming;
 
       const command = resolveSpokenTranscriptCommand(previewCommandTextRef.current, settings);
-      const shouldStopForPauseCommand =
-        command?.type === "pause"
-          ? !command.body
-          : command?.type === "unpause" && (!command.body || handsFreePausedRef.current);
-      const shouldStopForReadbackCommand =
-        command?.type === "stopReadback" || command?.type === "startReadback";
-      if (command?.type !== "autoSubmit" && command?.type !== "finish" && command?.type !== "audioProfile" && !shouldStopForPauseCommand && !shouldStopForReadbackCommand) return;
+      if (!shouldStopForSpokenPreviewCommand(command, {
+        handsFreePaused: handsFreePausedRef.current,
+      })) {
+        return;
+      }
       if (handsFreePausedRef.current && command?.type !== "unpause") return;
 
       pendingSpokenCommandRef.current = command;
@@ -1239,7 +1248,9 @@ if (handsFreePausedRef.current) {
       logger.info(
         command.type === "autoSubmit"
           ? "Hands-free spoken target command detected; stopping recording"
-          : shouldStopForReadbackCommand
+          : command.type === "channelStatus"
+            ? "Hands-free channel status command detected; stopping recording"
+            : command.type === "stopReadback" || command.type === "startReadback"
             ? "Hands-free readback command detected; stopping recording"
             : "Hands-free pause command detected; stopping recording",
         { type: command.type, prefixed: command.prefixed, hasBody: !!command.body },

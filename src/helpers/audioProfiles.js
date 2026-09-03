@@ -4,7 +4,7 @@ export const AUDIO_PROFILES = {
     label: "Home",
     spoken: "Home audio active.",
     microphoneLabelPrefix: "Microphone (Arctis Nova Elite)",
-    piperOutputDevice: "Arctis Nova Elite Device",
+    piperOutputDevice: "Voicemeeter Input",
   },
   away: {
     id: "away",

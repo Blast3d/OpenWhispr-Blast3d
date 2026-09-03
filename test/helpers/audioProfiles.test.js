@@ -2,9 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const load = () => import("../../src/helpers/audioProfiles.js");
 
-test("home and away profiles resolve their dedicated Piper outputs", async () => {
+test("home and away profiles route Piper through Voicemeeter", async () => {
   const { getProfilePiperOutputDevice } = await load();
-  assert.equal(getProfilePiperOutputDevice("home"), "Arctis Nova Elite Device");
+  assert.equal(getProfilePiperOutputDevice("home"), "Voicemeeter Input");
   assert.equal(getProfilePiperOutputDevice("away"), "Voicemeeter Input");
 });
 

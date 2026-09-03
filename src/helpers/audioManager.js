@@ -3603,7 +3603,17 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   async safePaste(text, options = {}) {
     try {
-      await window.electronAPI.pasteText(text, options);
+      const result = await window.electronAPI.pasteText(text, options);
+      if (result?.success === false) {
+        this.onError?.({
+          title: result.duplicate ? "Duplicate send stopped" : "Paste Error",
+          description:
+            result.message ||
+            "The text was not sent. Please check the selected target and try again.",
+          ...(result.duplicate ? { variant: "default" } : {}),
+        });
+        return false;
+      }
       return true;
     } catch (error) {
       const message =

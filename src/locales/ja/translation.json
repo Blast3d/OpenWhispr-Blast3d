@@ -1832,6 +1832,9 @@
         "updates": "アプリの更新",
         "updatesDescription": "新しいバージョンが利用可能になったときに通知する"
       },
+      "handsFreeReadback": {
+        "title": "ハンズフリーと読み上げのオプション"
+      },
       "clipboard": {
         "title": "クリップボード",
         "autoPaste": "自動貼り付け",
@@ -1845,7 +1848,7 @@
         "spokenFeedback": "音声フィードバック",
         "spokenFeedbackDescription": "ハンズフリーコマンドや送信後に短い確認を読み上げます",
         "responseReadback": "ターゲットの応答を読み上げる",
-        "responseReadbackDescription": "送信後、Codex または Discord の完了を待って最新の返信を読み上げます",
+        "responseReadbackDescription": "送信後、選択したアプリまたはエージェントの完了を待ってから、最新の返信を読み上げます",
         "spokenCommandPrefixRequired": "末尾コマンドの前に command を必須にする",
         "spokenCommandPrefixRequiredDescription": "command send to VS Code のように command で始まる場合だけ、末尾のターゲット語句をコマンドとして扱います",
         "keepInClipboard": "文字起こしをクリップボードに保持",

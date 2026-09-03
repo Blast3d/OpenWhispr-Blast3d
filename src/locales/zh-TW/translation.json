@@ -1832,6 +1832,9 @@
         "updates": "應用程式更新",
         "updatesDescription": "有新版本可用時通知您"
       },
+      "handsFreeReadback": {
+        "title": "免持與朗讀選項"
+      },
       "clipboard": {
         "title": "剪貼簿",
         "autoPaste": "自動貼上",
@@ -1845,7 +1848,7 @@
         "spokenFeedback": "語音回饋",
         "spokenFeedbackDescription": "在免持命令和傳送後朗讀簡短確認",
         "responseReadback": "朗讀目標回覆",
-        "responseReadbackDescription": "傳送後等待 Codex 或 Discord 完成，並朗讀最新回覆",
+        "responseReadbackDescription": "傳送後，等待所選應用程式或代理程式完成，然後朗讀最新回覆",
         "spokenCommandPrefixRequired": "要求在結尾命令前說 command",
         "spokenCommandPrefixRequiredDescription": "只有當結尾目標片語以 command 開頭時才將其視為命令，例如 command send to VS Code",
         "keepInClipboard": "將轉錄內容保留在剪貼簿",
