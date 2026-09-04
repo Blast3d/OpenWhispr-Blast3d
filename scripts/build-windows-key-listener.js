@@ -24,6 +24,7 @@ const projectRoot = path.resolve(__dirname, "..");
 const cSource = path.join(projectRoot, "resources", "windows-key-listener.c");
 const outputDir = path.join(projectRoot, "resources", "bin");
 const outputBinary = path.join(outputDir, "windows-key-listener.exe");
+const intermediateObject = path.join(outputDir, "windows-key-listener.obj");
 
 function log(message) {
   console.log(`[windows-key-listener] ${message}`);
@@ -107,7 +108,7 @@ function tryCompile() {
       check: { command: "cl", args: [] },
       useShell: true,
       getCommand: () =>
-        `cl /O2 /nologo ${quotePath(cSource)} /Fe:${quotePath(outputBinary)} user32.lib`,
+        `cl /O2 /nologo ${quotePath(cSource)} /Fo:${quotePath(intermediateObject)} /Fe:${quotePath(outputBinary)} user32.lib`,
     },
     // MinGW-w64 - can use shell: false
     {
@@ -161,6 +162,14 @@ function tryCompile() {
     }
 
     if (result.status === 0 && fs.existsSync(outputBinary)) {
+      // MSVC otherwise writes a tracked `windows-key-listener.obj` into the
+      // repository root. Keep this short-lived compiler artifact beside the
+      // ignored binary and remove it after a successful build.
+      try {
+        if (fs.existsSync(intermediateObject)) fs.unlinkSync(intermediateObject);
+      } catch (error) {
+        log(`Could not remove intermediate object: ${error.message}`);
+      }
       log(`Successfully built with ${compiler.name}`);
       return true;
     }

@@ -384,6 +384,8 @@ function useSettingsInternal() {
     setSpokenFeedbackEnabled: store.setSpokenFeedbackEnabled,
     responseReadbackEnabled: store.responseReadbackEnabled,
     setResponseReadbackEnabled: store.setResponseReadbackEnabled,
+    discordReadbackEnabled: store.discordReadbackEnabled,
+    setDiscordReadbackEnabled: store.setDiscordReadbackEnabled,
     spokenCommandPrefixRequired: store.spokenCommandPrefixRequired,
     setSpokenCommandPrefixRequired: store.setSpokenCommandPrefixRequired,
     keepTranscriptionInClipboard: store.keepTranscriptionInClipboard,

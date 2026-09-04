@@ -49,6 +49,7 @@ const DEFAULT_OAUTH_PROTOCOL_BY_CHANNEL = {
 };
 const BASE_WINDOWS_APP_ID = "com.gizmolabs.openwhispr";
 const DEFAULT_AUTH_BRIDGE_PORT = 5199;
+const DICTATION_COMMIT_HOTKEY = "PageDown";
 
 function isElectronBinaryExec() {
   const execPath = (process.execPath || "").toLowerCase();
@@ -1130,6 +1131,31 @@ async function startApp() {
     );
   }
 
+  // Page Down and the user-selected Back mouse button commit the active
+  // dictation only while OpenWhispr is running.
+  // On Windows it is watched through the low-level listener below instead of
+  // Electron's globalShortcut. Mouse utilities commonly synthesize Page Down
+  // input, which Electron does not consistently receive as a global shortcut.
+  // The native listener sees both the physical key and that synthesized input.
+  const commitActiveDictationHotkeyCallback = () => {
+    windowManager.sendCommitActiveDictation();
+  };
+  if (process.platform !== "win32") {
+    const dictationCommitResult = await hotkeyManager.registerSlot(
+      "dictationCommit",
+      DICTATION_COMMIT_HOTKEY,
+      commitActiveDictationHotkeyCallback,
+      { atomic: true }
+    );
+    if (!dictationCommitResult.success) {
+      debugLogger.warn(
+        "Failed to register dictation commit hotkey",
+        { hotkey: DICTATION_COMMIT_HOTKEY, error: dictationCommitResult.error },
+        "hotkey"
+      );
+    }
+  }
+
   ipcMain.handle("register-meeting-hotkey", async (_event, hotkey) => {
     if (hotkey) {
       const result = await hotkeyManager.registerSlot("meeting", hotkey, meetingHotkeyCallback, {
@@ -1636,6 +1662,10 @@ async function startApp() {
     // Dictation supports push-to-talk and needs the overlay window; meeting
     // drives other windows (matching their globalShortcut callbacks and macOS).
     const dispatchNativeKeyDown = (key) => {
+      if (isWindows && (key === DICTATION_COMMIT_HOTKEY || key === "MouseButton4")) {
+        commitActiveDictationHotkeyCallback();
+        return;
+      }
       if (hotkeyManager.slotHasHotkey("dictation", key)) {
         if (!isLiveWindow(windowManager.mainWindow)) return;
         if (windowManager.getActivationMode() === "push") {
@@ -1732,6 +1762,7 @@ async function shutdownAppServices({ reason = "requested", exitAfter = false } =
     appServicesShutdownPromise = (async () => {
       debugLogger?.info("App services shutdown requested", { reason, exitAfter });
       broadcastAppServicesShutdown();
+      require("./src/helpers/discordReadbackWatcher").stop();
       stopSpeech();
       await new Promise((resolve) => setTimeout(resolve, 150));
       performSyncTeardown();

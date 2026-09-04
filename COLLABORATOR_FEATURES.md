@@ -1,268 +1,289 @@
-# Custom Hands-Free Features
+# OpenWhispr Fork Features Compared with Upstream
 
-This fork adds a hands-free dictation workflow on top of OpenWhispr, mainly for sending speech into VS Code/Codex, VS Code/Claude Code, and Discord without touching the keyboard.
+This document describes what this personal fork adds to OpenWhispr. It is a
+feature comparison, not a release note or a replacement for upstream's
+documentation.
 
-## User Workflow
+## Comparison status
 
-1. Enable `Hands-free spoken commands` in Settings > General > Clipboard.
-2. Optionally enable `Always listening` so the app keeps re-arming dictation after each send.
-3. Dictate the message body normally.
-4. End the dictation with a spoken command, usually `command send to VS Code`.
-5. OpenWhispr strips the command words, pastes only the message body into the selected target, and can press Enter/send automatically.
-
-Example:
-
-```text
-Can you check this function and keep the answer short command send to VS Code
-```
-
-Expected result: only `Can you check this function and keep the answer short` is pasted into the Codex chat input, then sent.
-
-## Spoken Target Commands
-
-Supported target phrases include:
-
-- `command send to VS Code`
-- `command switch to VS Code`
-- `command switch to Claude Code`
-- `command switch to Claud Code` or `command switch to c clock code` as fallbacks when dictation mishears Claude Code
-- `command switch to Discord`
-- `command switch to Cursor`
-- `command switch to Windsurf`
-- `command clear target`
-- `command switch to <alias>` after Discord is the current target — e.g. `command switch to Discord`, then `command switch to Manny`. Opens that approved person's Discord conversation. Does not send.
-- `command message <alias>` — same open-only path, and it may switch the target to Discord first. A following body is discarded until draft-review-confirm exists. Single-word aliases only.
-
-  **Safety gates.** A real message was once sent to a stranger named "Dax" because Discord's Ctrl+K search matches every server member, not just people you DM. The current path never uses Ctrl+K or a user token:
-
-  1. **Approved contacts file** — `<alias>` must exist in Git-ignored `contacts.local.json` (see `docs/grill-with-docs/contacts.example.json`). Each Discord entry needs a real snowflake `userId`. Optional `channelId` opens the DM directly.
-  2. **Protocol open by ID** — OpenWhispr asks the official Discord desktop app to open `discord://-/channels/@me/<channelId>` or `discord://-/users/<userId>` (the same as clicking a discord:// link). Display-name guessing is not used.
-  3. **Open only** — nothing is pasted or sent. The app speaks `Discord: <alias> open. Nothing was sent.`
-
-  Placeholder IDs such as `REPLACE_WITH_MANNY_DISCORD_USER_ID` are refused. Enable Discord Developer Mode, right-click the person → Copy User ID, and optionally right-click the DM → Copy Channel ID, then put those values in `contacts.local.json`.
-
-The command prefix is intentional. It reduces false positives when normal dictated text mentions words like send, switch, Discord, or VS Code.
-
-## VS Code Agent Behavior
-
-When the target is VS Code/Codex, the Windows implementation tries to focus the Codex chat composer specifically, not a random editor tab or terminal pane. This is controlled by the target mode:
-
-```env
-OPENWHISPR_AUTO_SUBMIT_TARGET_MODE=vscode-codex-chat
-```
-
-Claude Code is a separate VS Code target mode:
-
-```env
-OPENWHISPR_AUTO_SUBMIT_TARGET_MODE=vscode-claude-code
-```
-
-Use `command switch to Claude Code` to select the Claude Code editor tab and focus its `Message input`. Use `command switch to VS Code` or `command switch to Codex` to switch back to the Codex composer.
-
-The goal is to avoid pasting dictated text into source files, Copilot Chat, or the regular VS Code terminal.
-
-## Auto Send
-
-The setting `Press send after spoken target paste` controls whether OpenWhispr presses Enter after routing a spoken target command.
-
-When enabled, a trailing command like `command send to VS Code` should paste the cleaned body and submit it. When disabled, it should paste without pressing Enter.
-
-## Always Listening
-
-With `Always listening` enabled, OpenWhispr re-arms dictation after output finishes. The current working style is:
-
-- unmute headset/mic to talk
-- mute headset/mic or go quiet to let the app auto-stop and send
-- app re-arms for the next command
-
-Background noise can keep the mic active, so the headset mute switch is part of the practical workflow right now.
-
-For how this loop survives idle periods and transient un-startable states, see "Always-Listening Reliability" below.
-
-## Command Pause / Unpause
-
-This fork adds a soft hands-free pause:
-
-```text
-command pause
-command unpause
-command resume
-```
-
-When paused:
-
-- normal speech is discarded
-- no paste/send/readback should happen
-- partial transcript display is suppressed
-- pending response readback is cancelled
-- always-listening continues so `command unpause` can still be heard
-
-Important: this is not a hard microphone release. It still keeps the mic available so it can listen for `command unpause`. A future hard pause/suspend control should stop recording and release the mic for calls.
-
-## Spoken Feedback and Readback
-
-Optional spoken feedback can say short confirmations such as `Sent.`, `Paused.`, or `Listening resumed.`
-
-Optional response readback attempts to read the latest target response aloud after sending. Current intent:
-
-- Codex/VS Code: read only the final answer, not progress/tool/thinking messages. **No longer UI-Automation polled** — see "Codex Readback (Session-Transcript Watcher)" below. The old polling path is still in `responseReadback.js` but `getConfiguredTargetKind()` now returns `null` for both VS Code target modes, so it never runs for them: it never reliably detected either target's "done" state, and its 5-minute timeout held always-listening open on every miss, which felt like dictation randomly hanging until the hotkey was pressed again.
-- Claude Code/VS Code: paste/send is supported. Readback does **not** use UI Automation (Claude's chat UI doesn't expose a reliable "done" marker to scrape). Instead, a Claude Code `Stop` hook pushes the turn's final answer straight to a running OpenWhispr instance over the existing CLI bridge — see "Claude Code Readback (Hook-Based)" below. This is more reliable than scraping and is the reason Claude Code readback used to be disabled.
-- Discord: read the latest visible reply from someone else
-
-Do not change the default to read Codex progress messages. The user explicitly wants final-only readback unless a separate future setting is added.
-
-### Codex Readback (Session-Transcript Watcher)
-
-Codex CLI — the engine behind VS Code's "Codex" chat panel — writes every session to a JSONL rollout file under `~/.codex/sessions/**`, and appends a `task_complete` event containing the turn's exact final answer (`last_agent_message`) the moment the turn finishes. That is an authoritative "done" signal from the agent's own event stream, so there is nothing to guess at.
-
-`src/helpers/codexReadbackWatcher.js` watches that directory (recursive `fs.watch`, 150 ms debounce because a write burst fires many events), tracks a byte offset per file so it only reads what was appended, and broadcasts `codex-response-ready` with the answer text. `useAudioRecording.js`'s `onCodexResponseReady` listener speaks it under the same setting gates as the Claude Code path.
-
-Two deliberate behaviors worth knowing:
-
-- **On first sight of a file it records the current length and reads nothing.** Otherwise restarting OpenWhispr would replay every old session aloud.
-- **It reads every Codex turn that finishes**, from any project — not just ones OpenWhispr dispatched. Same tradeoff as the Claude Code hook, and the same open question (see "Known Issues").
-
-### Claude Code Readback (Hook-Based)
-
-Because Claude Code's own VS Code chat panel doesn't reliably expose a "response finished" signal to UI Automation, Claude Code readback is event-driven instead of polled:
-
-1. Claude Code fires its `Stop` hook once a turn's final answer (all tool calls done) is ready.
-2. `scripts/claude-code-stop-hook.js` reads that turn's text straight out of the session transcript (`transcript_path` from the hook's stdin JSON), taking the last assistant message that has real text content (skipping tool-call-only entries).
-3. It POSTs `{ text }` to `http://127.0.0.1:<port>/v1/readback/claude-code-response` on OpenWhispr's CLI bridge (`src/helpers/cliBridge.js`), using the port/token from `~/.openwhispr/cli-bridge.json`. If OpenWhispr isn't running, this silently no-ops — it never blocks or fails the Claude Code session.
-4. The main process broadcasts a `claude-code-response-ready` event; `useAudioRecording.js`'s `onClaudeCodeResponseReady` listener speaks the text (gated by the usual `handsFreeSpokenCommands` / `spokenFeedbackEnabled` / `responseReadbackEnabled` settings, and skipped while hands-free is paused), holding always-listening exactly like the polled Codex/Discord path.
-
-To enable it, add the hook to `~/.claude/settings.json` (global, so it applies in every project/repo) or a project's `.claude/settings.json`:
-
-```json
-{
-  "hooks": {
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node C:/Users/jacob/openwhispr/scripts/claude-code-stop-hook.js"
-          }
-        ]
-      }
-    ]
-  }
-}
-```
-
-Note this reads back **every** Claude Code turn that finishes while the hook is installed and OpenWhispr's readback setting is on — not just ones dispatched via an OpenWhispr voice command — since the hook has no way to know which turns were voice-triggered. That matches the hands-free workflow this fork is built for, but is worth knowing if Claude Code is also being used by typing normally.
-
-## Speech Cleanup Before Readback
-
-Agent answers are written to be *read*, not *heard*. Windows SAPI reads their punctuation literally, so an unfiltered readback said things like "asterisk asterisk", "grave", "s r c slash helpers slash clipboard dot j s", and — the one that prompted this work — "grave r grave n", from literal `` `r`n `` PowerShell escapes that leak into text (there are still some visible in `docs/grill-with-docs/idea-backlog.md`). Heard through a headset this is unusable noise.
-
-`src/helpers/speechTextSanitizer.js` is a pure module that turns written text into spoken text. It exports two functions:
-
-**`toSpokenText(text)`** — applied to everything before it reaches TTS:
-
-| Removed / rewritten | Result |
+| Item | Value |
 | --- | --- |
-| Literal `` `r`n `` and `\r\n` escapes | a sentence break |
-| Backticks, `**bold**`, `_italic_`, `##` headings, blockquotes | the words alone |
-| `src/helpers/clipboard.js` | `clipboard.js` (last segment only) |
-| Fenced code blocks | one short "Code block." marker, deduplicated |
-| `Risk:` / `Severity:` / `Confidence:` / `Status:` lines | dropped entirely |
-| `---`, `***`, `...`, table pipes, emoji | dropped |
-| `[the docs](https://…)`, bare URLs | "the docs" / "link" |
-| ` - `, em dash, en dash | a comma pause |
-| ANSI escape sequences | dropped |
-| `snake_case` | `snake case` (separated, not deleted) |
-| Leading `--` / `-` on CLI flags | dropped (`--force` → "force") |
+| Comparison date | 2026-09-03 |
+| Current upstream reference | `OpenWhispr/openwhispr` `main` at `f03e027e` |
+| This fork's committed `main` | `064ffc33` |
+| Fork-only commits | 14, from 2026-08-24 through 2026-09-02 |
+| Upstream commits not merged into this fork | 58 |
 
-**`humanizeHandle(handle)`** — applied only to the Discord *author* field, where punctuation density is worst: strips a leading `@`, drops the `#1234` discriminator, and turns `._-` into spaces. `@big_rig-manny#1234` becomes "big rig manny". It is deliberately not applied to message bodies, where `@` and `#` may carry meaning.
+The branch point is `fa11ddc`. Upstream has continued to add and improve
+features since then, especially around meetings, transcription providers, and
+general app reliability. A feature appears below only when the fork's source
+adds behavior that current upstream does not contain.
 
-**Deliberately preserved**, because the punctuation carries meaning: `50/50`, `60/40`, `24/7`, `and/or`, `v1.8.3`, `10:30`, and hyphenated words like `push-to-talk`. Only path-shaped slashes collapse. Short confirmations like `Docked.`, `Sent.`, and `Paused.` pass through untouched — per the grill doc those are how the user knows the answer registered.
+The Windows Back-button/Page Down controls described below are present in the
+working tree but are not committed yet.
 
-Wired in at two choke points, so every readback path is covered:
+## In plain language
 
-- `speechFeedback.js`'s `normalizeSpeechText()` — the single funnel for every `speak-text` IPC call. It runs *before* the whitespace collapse, because the sanitizer needs line structure to tell a heading from a bullet from a code fence.
-- `responseReadback.js`'s `truncateForSpeech()` — so the 2500-character speech budget is spent on words rather than on markup that is about to be discarded. `codexReadbackWatcher.js` also calls this; the function is idempotent, so double-sanitizing is harmless (there is a test pinning that).
+Upstream OpenWhispr is a transcription and AI-assistant desktop app. This fork
+adds a deliberate hands-free workflow around it: speak a command, route the
+cleaned text to a selected app or approved Discord contact, receive a spoken
+final reply, and interrupt that reply without touching the keyboard.
 
-Tests: `test/helpers/speechTextSanitizer.test.js` (27 cases, `node --test`).
+The fork is designed for a Windows desktop using local speech models, Piper
+readback, VS Code agents, Discord, and optional always-listening dictation.
 
-**One bug worth remembering** if these rules get extended: the first implementation matched a lone `` `n `` as a leaked escape, which also matched the opening backtick of inline code — `` `npm test` `` was read aloud as "pm test". Only *paired* escape forms are now matched unconditionally; single-character forms expand only in text with no real line breaks. Two regression tests cover it.
+## Fork-only feature matrix
 
-## Always-Listening Reliability
+| Area | What upstream does not provide | What this fork adds now |
+| --- | --- | --- |
+| Hands-free control | No command-prefixed voice-routing workflow | Spoken commands, trailing target commands, and an optional always-listening loop |
+| Safe target sending | No persistent voice-selected target routing for this workflow | Deliberate target switch, safe focus/paste/send behavior, and target-status readback |
+| Discord contacts | No local approved-contact voice workflow | Approved aliases, Discord ID/channel deep links, pinned conversation routing, direct message commands, and optional selected-contact readback |
+| Agent readback | No final-answer event pipeline for local Codex/Claude/Cursor workflow | Piper readback of final responses from Codex, Claude Code, Cursor, and the legacy Hermes path |
+| Readback interruption | No Windows hands-free barge-in for this flow | Back mouse button or Page Down stops Piper and quickly re-arms input |
+| Audio profiles | No named Home/Away microphone and Piper-output profiles | Spoken Home/Away profile switch with selected microphone and Voicemeeter/Piper output |
+| Speech presentation | No fork-specific spoken-text cleanup funnel | Markdown, code, paths, URLs, and literal escape cleanup before TTS |
+| Reliability | No fork-specific always-listening watchdog | Retry/re-arm policy, idle-capture recycle, command-aware stop behavior, and response-readback coordination |
+| Agent collaboration docs | No shared project instructions for this custom workflow | Codex/Claude-readable project skills, handoff notes, decisions, and maintenance guidance |
 
-Always-listening used to go deaf after sitting idle and need a manual restart. Two compounding bugs in `useAudioRecording.js`:
+## 1. Hands-free dictation and command language
 
-1. **The re-arm timer gave up silently.** When it fired and the AudioManager snapshot was momentarily un-startable (a stop still settling, a transcription in flight, a capture stuck at `isRecording`), it returned with no retry and no timer pending. One bad sample ended always-listening for the rest of the session.
-2. **A capture that never hears speech was never stopped.** The hands-free auto-stop only begins evaluating silence *after* speech has started, so an unattended session held a single `MediaRecorder` open indefinitely, accumulating silence. If the OS killed the mic track underneath it, nothing noticed — and bug 1 then made the failure permanent.
+The fork adds settings and a parser for hands-free spoken control:
 
-`src/utils/alwaysListeningWatchdog.ts` (pure, tested in `test/utils/alwaysListeningWatchdog.test.js`) holds both policies:
+- **Hands-free spoken commands** enables command parsing.
+- **Always listening** re-arms normal dictation after output completes.
+- **Spoken feedback** reads short confirmations.
+- **Read agent responses** enables final-response readback for Codex and other supported agents.
+- **Read Discord messages** is a separate, off-by-default option that reads new
+  messages only from the currently selected approved Discord contact.
+- **Require `command` before trailing commands** is on by default, so ordinary
+  dictation is not accidentally treated as an instruction.
 
-- **`resolveRearmAction(state, attempt)`** — returns `start` / `retry` / `give-up`. An un-startable state now retries every 1.5 s for up to ~2 minutes, which outlasts any legitimate transcription or stop, before abandoning with a logged warning. A missing snapshot (renderer reload) is treated as retryable, not fatal.
-- **`shouldRecycleIdleCapture({ recordingAgeMs, speechDetected })`** — cancels a capture that has run 2 minutes without ever crossing the speech threshold, which bounds memory and re-acquires a fresh mic track. It never touches a capture that has heard speech, since that audio is a real utterance.
+The common form is to say a message, followed by a trailing command:
 
-Note the device-level failure mode (mic unplugged, device rotated, track muted) was already handled separately by `ActiveMicRecoveryController` in `src/helpers/activeMicRecovery.js`. The watchdog covers the *state-machine* failures that controller cannot see.
+```text
+Please review this function and keep the answer brief. Command send to VS Code.
+```
 
-## Platform Notes
+The command words are removed. The remaining message goes through the normal
+transcription cleanup and target-send path.
 
-The current focus/readback implementation is mostly Windows-specific:
+### Current spoken controls
 
-- Windows TTS uses PowerShell/System.Speech/SAPI.
-- VS Code/Codex focus/readback and VS Code/Claude Code focus use Windows UI Automation.
-- Discord readback also uses Windows UI Automation.
+| Spoken control | Result |
+| --- | --- |
+| `command send to VS Code` | Selects the configured Codex/VS Code target and sends the preceding body when auto-send is enabled |
+| `command switch to Claude Code` | Selects the VS Code Claude Code composer |
+| `command switch to Codex` or `command switch to VS Code` | Selects the VS Code Codex composer |
+| `command switch to Cursor`, `Windsurf`, `Discord`, `Teams`, `Notepad`, or a browser | Selects that safe configured target |
+| `command clear target` or `command stop auto send` | Disables the selected target |
+| `command where am I` | Speaks the current target/channel, including the pinned Discord contact when applicable |
+| `command pause` | Soft-pauses normal dictation and cancels pending readback |
+| `command unpause` or `command resume` | Restores normal dictation |
+| `command home audio` / `command away audio` | Switches the saved audio profile |
+| `command stop readback` / `command start readback` | Turns response readback off or on |
+| `command finish` / `command send now` | Finishes the active hands-free command flow immediately |
 
-On macOS, these features should fail gracefully or be ported separately using macOS Accessibility/AppleScript/JXA. A safe first Mac patch is to add spoken feedback using `/usr/bin/say` while leaving Codex/Discord readback disabled until it can be implemented reliably.
+The parser includes narrow aliases for demonstrated speech-to-text errors,
+such as common Claude Code and Cursor mishearings. It does not turn ordinary
+speech into a command without the required prefix.
 
-## Known Issues and Open Questions
+## 2. Target routing and safe sending
 
-Current state of the rough edges. `docs/grill-with-docs/idea-backlog.md` is the running checklist and the source for several of these; the numbers below refer to its items.
+The fork keeps a selected auto-send target in OpenWhispr's user environment
+state. It can route to VS Code Codex, VS Code Claude Code, Cursor, Windsurf,
+Discord, Teams, Notepad, or a configured browser target.
 
-### Verified working
+Important safeguards:
 
-- **Claude Code readback** — confirmed clean at the headset after the speech-cleanup work above. The literal-punctuation noise is gone.
+- It captures the intended paste target when dictation starts.
+- The VS Code path focuses the configured agent composer rather than a source
+  editor or terminal whenever the target mode requires it.
+- A setting controls whether paste is followed by Enter. Turning it off leaves
+  a reviewable draft instead of submitting it.
+- A duplicate-submission guard prevents the same request from sending twice.
+- Switching models preserves the chosen target and Enter preference instead of
+  silently clearing them.
 
-### Unverified / needs a real test
+The target system is intentionally separate from ordinary transcription. It
+does not make every dictated sentence an auto-send command.
 
-- **Codex readback after speech cleanup.** The Claude Code path is confirmed; the Codex watcher path has not been heard end-to-end since the sanitizer landed. Both funnel into the same `speakText`, so it should behave, but it is untested at the headset.
-- **The always-listening idle fix.** Needs a genuine multi-minute idle to confirm. The recycle only triggers after 2 minutes of unbroken silence, so it cannot be observed quickly.
-- **Discord DM open by ID.** Protocol open is implemented; it still needs a headset test after real snowflake IDs are in `contacts.local.json`. If only `userId` is set, Discord opens the profile and OpenWhispr tries to click Message.
+## 3. Approved Discord contacts and continuous conversation
 
-### Known tradeoffs (working as designed, but worth revisiting)
+This fork adds a private, Git-ignored `contacts.local.json` registry. A person
+must be listed there with a real Discord user ID and display name before voice
+routing can select them. An optional Discord channel ID opens the direct
+message more reliably.
 
-- **The idle recycle leaves a sub-second mic gap** roughly every 2 minutes of silence. Speech starting exactly at that moment could clip a first syllable. `IDLE_CAPTURE_RECYCLE_MS` is the single constant to tune.
-- **Readback reads every finished agent turn**, not only voice-triggered ones (backlog 6). Neither the Claude Code hook nor the Codex watcher knows which turns came from OpenWhispr. The grill doc's decision is to keep it this way for now; the eventual fix is voice-turn correlation — assign a `voiceTurnId` before dispatch, record target/timestamp/prompt hash, and accept pushed readback only inside a correlation window.
-- **`humanizeHandle` turns dots into spaces**, so `manny.dev` is spoken "manny dev". Open question whether the literal handle is better for identifying who is talking.
-- **Bare single-dash flags lose the dash** — `-v` is spoken "v". Fine for `--force`, possibly confusing for a lone short flag.
+Examples:
 
-### Open bugs and gaps
+```text
+command preacher
+command preacher Are you free to talk later?
+command message preacher Are you free to talk later?
+```
 
-- **Soft pause reliability (backlog 2).** Unresolved: whether soft pause hangs after sitting too long, or after switching between Claude Code, Codex, Cursor, and Discord. The always-listening watchdog may or may not have addressed the underlying cause — it was found by code inspection, not by reproducing the reported hang.
-- **No hard mic suspend (backlog 1).** `command pause` is soft: it keeps the mic open so `command unpause` can be heard. There is no mode that releases the microphone for a call. Headset mute is the current workaround.
-- **Discord send is still disabled (backlog 4, 16, 17, 18).** The first slice only opens an approved DM. Draft-review-confirm — read the recipient and body, then require `send it` / `command confirm send` — comes next. Teams should require this every time.
-- **Contacts live in `contacts.local.json` (backlog 5).** Spoken aliases map to Discord snowflake IDs. Placeholder IDs are refused. Channel ID is optional but opens the DM more reliably than the user-profile URL.
-- **SAPI is robotic (backlog 8).** The wanted direction is a swappable TTS backend using free/local voices (Piper, Kokoro, or Windows neural voices) — explicitly not a paid cloud voice API. `speakText()` is the natural seam.
-- **No voice workflow diagnostics (backlog 10).** There is no single view showing current target, mic state, pause state, readback state, and last command decision. Debugging currently means reading `clipboard`-channel debug logs.
-- **Windows-only.** Everything in this document — TTS, target focus, readback, DM matching — is Windows-specific. macOS would need Accessibility/AppleScript equivalents; `/usr/bin/say` is the cheap first step for spoken feedback.
+Behavior:
 
-## Files to Inspect
+1. The contact name is resolved only from the approved local list.
+2. Discord opens the matching DM by its Discord ID or channel deep link; the
+   fork does not use broad Discord search or display-name guessing.
+3. That contact becomes the pinned conversation.
+4. Later ordinary dictated messages are routed back to that approved DM until
+   the target changes.
+5. When **Read Discord messages** is enabled, the app baselines the current DM
+   and then reads every newly detected message from that same approved person.
+   It does not read old history, the local user's messages, or other Discord
+   conversations.
 
-Start with these files when changing this workflow:
+This is the feature that supports saying a person's approved name once, then
+continuing to talk to them without repeating a target command every time.
 
-- `src/hooks/useAudioRecording.js` — recording lifecycle, spoken commands, always-listening, both readback listeners
-- `src/helpers/ipcHandlers.js`
-- `src/helpers/clipboard.js` — target focus, paste/send, Discord protocol open
-- `src/helpers/approvedContacts.js` — `contacts.local.json` alias → ID resolution
-- `src/helpers/discordDesktop.js` — Discord launch path and `discord://` URLs
-- `src/helpers/spokenCommands.js` — trailing/prefix spoken command parser
-- `src/helpers/speechFeedback.js` — the single TTS funnel
-- `src/helpers/speechTextSanitizer.js` — written text to spoken text
-- `src/helpers/responseReadback.js` — Discord UIA polling, `truncateForSpeech`
-- `src/helpers/codexReadbackWatcher.js` — Codex session-transcript watcher
-- `src/utils/alwaysListeningWatchdog.ts` — re-arm retry and idle-capture recycle policy
-- `src/helpers/activeMicRecovery.js` — device-level mic recovery (separate from the watchdog)
-- `src/helpers/cliBridge.js` — loopback HTTP bridge the Claude Code hook posts to
-- `scripts/claude-code-stop-hook.js`
-- `src/components/SettingsPage.tsx`
-- `src/stores/settingsStore.ts`
-- `src/types/electron.ts`
-- `src/locales/en/translation.json`
+## 4. Piper feedback and final-response readback
 
-Keep edits narrow. This is a working personal workflow, so preserve existing Windows behavior while improving portability or reliability.
+The fork uses local Piper readback by default, not a cloud TTS service. It can
+give brief confirmations and read final target responses.
+
+### Final-response sources
+
+| Source | Fork behavior |
+| --- | --- |
+| Codex | Watches appended Codex session JSONL data and reads only newly finished final answers; it baselines existing sessions at startup so old answers are never replayed |
+| Claude Code | A local Claude `Stop` hook extracts the final assistant text and posts it to OpenWhispr's authenticated loopback CLI bridge |
+| Cursor | A Cursor stop hook pushes final text to the same readback path |
+| Discord | An optional dedicated watcher baselines the selected approved DM, then pushes every newly detected message from that person only |
+| Hermes | The code supports direct local CLI response readback, but the standalone Hermes installation was removed from this PC, so this path is currently inactive |
+
+Readback is final-answer-only for agent targets. It does not deliberately read
+progress, reasoning, tool narration, or earlier answers from before the
+current OpenWhispr session.
+
+### Speech cleanup and queueing
+
+Before TTS, the fork converts written output into speech-friendly text. It
+removes or simplifies Markdown, fenced code, URLs, file paths, ANSI escapes,
+literal PowerShell line-break escapes, and other punctuation that is useful on
+screen but distracting in a headset. Numeric values, versions, time-like
+values, and meaningful hyphenated words are preserved.
+
+Agent readbacks queue in order. Stopping speech clears both the active Piper
+process and queued responses so a cancelled answer cannot resume later.
+
+## 5. Home/Away audio profiles
+
+The fork adds local audio profiles for moving between setups without manually
+changing device settings:
+
+- **Home** selects the saved home microphone and Piper output device.
+- **Away** selects the saved remote/virtual microphone and Piper output device.
+- The profile can be changed from settings or by a spoken Home/Away command.
+
+On this machine, Piper is sent through the configured Voicemeeter output while
+the profile selects the appropriate microphone. Device names remain local
+configuration rather than shared repository data.
+
+## 6. Always-listening reliability
+
+The fork adds protections that keep always-listening from quietly dying:
+
+- It retries a temporary un-startable recording state instead of abandoning
+  the loop after one bad timing sample.
+- It recycles an idle capture that has never detected speech, avoiding an
+  indefinitely open recorder and refreshing the microphone track.
+- It treats processing, response readback, and speech output as explicit
+  states before re-arming.
+- It stops immediately for complete spoken commands that do not need a silence
+  timeout.
+- Soft pause suppresses ordinary dictation and pending readback while leaving
+  the mic available to hear `command unpause`.
+
+## 7. Windows physical controls — current uncommitted work
+
+These changes are already built into the local development runtime but have
+not yet been committed:
+
+- Windows raw **Mouse Button 4 / Back** input is handled by the native listener.
+- **Page Down** and the Back button finish an active dictation immediately.
+  They keep the captured audio, then run transcription, cleanup, and the normal
+  configured send path instead of waiting for background noise to become quiet.
+- During Piper response readback, the same button is a **barge-in**: it stops
+  speech, invalidates pending readback, and re-arms always-listening after
+  roughly 150 ms so the next command can be spoken.
+- When neither dictation nor readback is active, the control does nothing.
+- The Back button is consumed only while OpenWhispr runs; closing the app
+  restores normal Back-button behavior.
+
+Upstream supports mouse-button hotkeys on macOS. This fork specifically adds
+the Windows raw-button listener and the commit/barge-in behavior.
+
+## 8. Shared collaboration instructions
+
+The repository now carries the custom workflow instructions alongside the
+code:
+
+- `.agents/skills/` is the canonical project-skill location for Codex.
+- `.claude/skills/` mirrors the same skills for Claude Code.
+- `AGENTS.md` explains that both locations must remain synchronized.
+- The skills cover hands-free maintenance, local OpenWhispr API/CLI use, and
+  concise skill authoring.
+
+These are developer-facing features, not user-interface features. They make
+future work more consistent without requiring an agent to be manually told to
+load the workflow rules.
+
+## What is *not* a fork-only feature
+
+The following are important to the current app, but this comparison does not
+credit them to the fork:
+
+- **Meeting recording and transcription.** Upstream already has meeting
+  detection, recording, notes, calendar integration, and its own current
+  meeting improvements. This fork's 14 unique commits do not add a separate
+  after-meeting-summary engine relative to current upstream.
+- **Local STT and cleanup model choices.** The active Nemotron/Parakeet/Turbo
+  transcription choice and Gemma cleanup model are local configuration and
+  downloaded models, not a separately committed fork feature.
+- **Normal OpenWhispr dictation, notes, meetings, AI assistant, cloud/local
+  transcription providers, and standard hotkeys.** Those originate upstream.
+- **Upstream changes after the branch point.** This fork has not yet merged 58
+  current upstream commits. They are not removed deliberately; they simply
+  need a reviewed merge or rebase before they become part of this branch.
+
+## Relevant implementation files
+
+| Area | Main files |
+| --- | --- |
+| Command parsing | `src/helpers/spokenCommands.js` |
+| Recording, always-listening, readback, barge-in | `src/hooks/useAudioRecording.js` |
+| Target changes and safe paste/send | `src/helpers/ipcHandlers.js`, `src/helpers/clipboard.js` |
+| Approved contacts | `src/helpers/approvedContacts.js`, `docs/grill-with-docs/contacts.example.json` |
+| Current channel status | `src/helpers/channelStatus.js` |
+| Piper and speech cleanup | `src/helpers/speechFeedback.js`, `src/helpers/speechTextSanitizer.js` |
+| Codex/Claude/Cursor readback | `src/helpers/codexReadbackWatcher.js`, `scripts/claude-code-stop-hook.js`, `scripts/cursor-stop-hook.js` |
+| Discord contact readback | `src/helpers/discordReadbackWatcher.js`, `src/helpers/responseReadback.js` |
+| Audio profiles | `src/helpers/audioProfiles.js` |
+| Windows Back-button input | `resources/windows-key-listener.c`, `src/helpers/windowsKeyManager.js` |
+| Shared agent guidance | `AGENTS.md`, `.agents/skills/`, `.claude/skills/` |
+
+## Fork commit inventory
+
+The committed feature history, oldest first:
+
+1. `abf5b355` — hands-free target send and initial readback.
+2. `bdbb2177` — pause-listening documentation.
+3. `ab596d43` — soft pause and collaborator notes.
+4. `fa3b2d6a` — Claude Code final-response readback and Enter fix.
+5. `d926efac` — Codex final-response readback and dictation recovery.
+6. `2151c179` — Piper, Discord target switching, and approved contacts.
+7. `d2a0ab20` — expanded voice readback, Discord messaging, and commands.
+8. `a810d049` — refined hands-free controls and agent workflow.
+9. `d2ecf6fd` — Hermes response readback.
+10. `162ed472` — Home/Away audio profiles and final-readback routing.
+11. `1be6645a` — removed inactive standalone Hermes documentation.
+12. `28eb01b1` — safer routing and hands-free refinements.
+13. `16c0d382` — preserved auto-send target settings through model saves.
+14. `064ffc33` — project skill documentation.
+
+The Windows commit/barge-in control, the dual Codex/Claude skill layout, and
+this document update are newer working-tree changes and should be included in
+the next intentional fork commit.

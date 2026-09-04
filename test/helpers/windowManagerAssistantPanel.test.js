@@ -180,6 +180,33 @@ test("native Linux push-to-talk keeps only the dictation low-level listener", as
   }
 });
 
+test("Windows dictation commit watches Page Down and the Back mouse button", () => {
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+
+  try {
+    const manager = new WindowManager();
+    let reconciledKeys = null;
+    manager.mainWindow = { isDestroyed: () => false };
+    manager.hotkeyManager = {
+      isInListeningMode: () => false,
+      isUsingNativeShortcut: () => false,
+      getNativeListenerKeys: () => ["Control+Space"],
+    };
+    manager.windowsKeyManager = {
+      setKeys: (keys) => {
+        reconciledKeys = keys;
+      },
+    };
+
+    manager.reconcileNativeKeyListeners();
+
+    assert.deepEqual(reconciledKeys, ["Control+Space", "PageDown", "MouseButton4"]);
+  } finally {
+    Object.defineProperty(process, "platform", originalPlatform);
+  }
+});
+
 test("a zero-movement click does not mark the pill as manually positioned", async () => {
   const { manager } = makeManager({ visible: true });
   await manager.startWindowDrag();

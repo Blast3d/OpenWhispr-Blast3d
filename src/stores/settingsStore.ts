@@ -292,6 +292,7 @@ const BOOLEAN_SETTINGS = new Set([
   "alwaysListeningDictation",
   "spokenFeedbackEnabled",
   "responseReadbackEnabled",
+  "discordReadbackEnabled",
   "spokenCommandPrefixRequired",
   "keepTranscriptionInClipboard",
   "dataRetentionEnabled",
@@ -655,6 +656,7 @@ export interface SettingsState
   alwaysListeningDictation: boolean;
   spokenFeedbackEnabled: boolean;
   responseReadbackEnabled: boolean;
+  discordReadbackEnabled: boolean;
   spokenCommandPrefixRequired: boolean;
   keepTranscriptionInClipboard: boolean;
   noteFilesEnabled: boolean;
@@ -963,6 +965,7 @@ export interface SettingsState
   setAlwaysListeningDictation: (value: boolean) => void;
   setSpokenFeedbackEnabled: (value: boolean) => void;
   setResponseReadbackEnabled: (value: boolean) => void;
+  setDiscordReadbackEnabled: (value: boolean) => void;
   setSpokenCommandPrefixRequired: (value: boolean) => void;
   setKeepTranscriptionInClipboard: (value: boolean) => void;
   setNoteFilesEnabled: (value: boolean) => void;
@@ -1422,6 +1425,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   alwaysListeningDictation: readBoolean("alwaysListeningDictation", false),
   spokenFeedbackEnabled: readBoolean("spokenFeedbackEnabled", true),
   responseReadbackEnabled: readBoolean("responseReadbackEnabled", true),
+  discordReadbackEnabled: readBoolean("discordReadbackEnabled", false),
   spokenCommandPrefixRequired: readBoolean("spokenCommandPrefixRequired", true),
   keepTranscriptionInClipboard: readBoolean("keepTranscriptionInClipboard", false),
   noteFilesEnabled: readBoolean("noteFilesEnabled", false),
@@ -2274,6 +2278,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setAlwaysListeningDictation: createBooleanSetter("alwaysListeningDictation"),
   setSpokenFeedbackEnabled: createBooleanSetter("spokenFeedbackEnabled"),
   setResponseReadbackEnabled: createBooleanSetter("responseReadbackEnabled"),
+  setDiscordReadbackEnabled: createBooleanSetter("discordReadbackEnabled"),
   setSpokenCommandPrefixRequired: createBooleanSetter("spokenCommandPrefixRequired"),
   setKeepTranscriptionInClipboard: createBooleanSetter("keepTranscriptionInClipboard"),
   setNoteFilesEnabled: createBooleanSetter("noteFilesEnabled"),

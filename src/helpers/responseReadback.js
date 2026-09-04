@@ -2,6 +2,7 @@ const { spawn } = require("child_process");
 const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { toSpokenText, humanizeHandle } = require("./speechTextSanitizer");
+const { resolveApprovedContact } = require("./approvedContacts");
 
 const CODE_EXES = new Set(["code.exe", "code - insiders.exe", "codium.exe"]);
 const DISCORD_EXES = new Set(["discord.exe"]);
@@ -13,6 +14,25 @@ const MAX_RESPONSE_CHARS = 2500;
 
 function normalizeText(text) {
   return String(text || "").replace(/\s+/g, " ").trim();
+}
+
+function normalizeDiscordAuthor(author) {
+  return String(author || "")
+    .trim()
+    .replace(/^@+/, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+function normalizeDiscordReadbackAuthors(authors) {
+  return [...new Set((Array.isArray(authors) ? authors : []).map(normalizeDiscordAuthor).filter(Boolean))];
+}
+
+function getUnseenDiscordMessages(messages, seenKeys) {
+  const seen = seenKeys instanceof Set ? seenKeys : new Set(seenKeys || []);
+  return (Array.isArray(messages) ? messages : []).filter(
+    (message) => message?.key && !seen.has(message.key)
+  );
 }
 
 function truncateForSpeech(text) {
@@ -201,24 +221,12 @@ $payloadText = [Console]::In.ReadToEnd()
 $payload = if ([string]::IsNullOrWhiteSpace($payloadText)) { [pscustomobject]@{} } else { $payloadText | ConvertFrom-Json }
 $hwndText = [string]$payload.targetWindow
 if ([string]::IsNullOrWhiteSpace($hwndText)) { @{ success = $false; error = 'missing_target_window' } | ConvertTo-Json -Compress; exit 0 }
+$expectedAuthors = @($payload.expectedAuthors | ForEach-Object { ([string]$_).Trim().TrimStart('@').ToLowerInvariant() } | Where-Object { $_ })
+if ($expectedAuthors.Count -eq 0) { @{ success = $false; error = 'missing_approved_discord_contact' } | ConvertTo-Json -Compress; exit 0 }
 $hwnd = [IntPtr]([Convert]::ToInt64(($hwndText -replace '^0x', ''), 16))
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 if ($null -eq $root) { @{ success = $false; error = 'root_not_found' } | ConvertTo-Json -Compress; exit 0 }
 $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-$ownName = ''
-$profileTexts = @()
-for ($i = 0; $i -lt $all.Count; $i++) {
-  $el = $all.Item($i)
-  $type = $el.Current.ControlType.ProgrammaticName -replace '^ControlType\\.', ''
-  if ($type -ne 'Text') { continue }
-  $rect = $el.Current.BoundingRectangle
-  if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
-  $text = ([string]$el.Current.Name -replace '\\s+', ' ').Trim()
-  if ($text.Length -lt 2) { continue }
-  if ($rect.Y -gt 1200 -and $rect.X -lt 3900) { $profileTexts += [pscustomobject]@{ Text = $text; Y = [double]$rect.Y; X = [double]$rect.X } }
-}
-$ownCandidate = $profileTexts | Sort-Object Y, X | Where-Object { $_.Text -notin @('Online','Idle','Do Not Disturb','Invisible') -and $_.Text -notmatch '#|@|^[a-z0-9_.-]{6,}$' } | Select-Object -First 1
-if ($ownCandidate) { $ownName = $ownCandidate.Text }
 $messages = @()
 for ($i = 0; $i -lt $all.Count; $i++) {
   $el = $all.Item($i)
@@ -233,22 +241,34 @@ for ($i = 0; $i -lt $all.Count; $i++) {
   $parts = $text -split ' , '
   if ($parts.Count -lt 3) { continue }
   $author = $parts[0].Trim()
+  $authorKey = $author.Trim().TrimStart('@').ToLowerInvariant()
+  if ($expectedAuthors -notcontains $authorKey) { continue }
   $body = ($parts[1..($parts.Count - 2)] -join ', ').Trim()
   if ([string]::IsNullOrWhiteSpace($body)) { continue }
-  if ($ownName -and $author -eq $ownName) { continue }
   $body = $body -replace '\b(Add Reaction|Message Actions|Click to react|Edit|Forward|More|View Thread)\b.*$', ''
   $body = ($body -replace '\\s+', ' ').Trim()
   if ($body.Length -lt 2) { continue }
-  $messages += [pscustomobject]@{ Author = $author; Text = $body; Y = [double]$rect.Y; Raw = $text }
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+  $key = ([System.BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '')
+  $sha.Dispose()
+  $messages += [pscustomobject]@{ Author = $author; Text = $body; Key = $key; Y = [double]$rect.Y }
 }
-if ($messages.Count -eq 0) { @{ success = $true; status = 'waiting'; text = ''; ownName = $ownName } | ConvertTo-Json -Compress; exit 0 }
-$message = @($messages | Sort-Object Y)[-1]
-@{ success = $true; status = 'complete'; text = ($message.Author + ' says: ' + $message.Text); author = $message.Author; ownName = $ownName } | ConvertTo-Json -Compress
+$messages = @($messages | Sort-Object Y | Group-Object Key | ForEach-Object { $_.Group[0] })
+if ($messages.Count -eq 0) { @{ success = $true; status = 'waiting'; text = ''; messages = @() } | ConvertTo-Json -Compress; exit 0 }
+$message = $messages[-1]
+@{ success = $true; status = 'complete'; text = ($message.Author + ' says: ' + $message.Text); author = $message.Author; messageKey = $message.Key; messages = $messages } | ConvertTo-Json -Compress
 `;
 
-async function captureTargetResponse(kind, targetWindow) {
+async function captureTargetResponse(kind, targetWindow, options = {}) {
   const script = kind === "discord" ? DISCORD_CAPTURE_SCRIPT : CODEX_CAPTURE_SCRIPT;
-  const result = await runPowerShellJson(script, { targetWindow }, 12000);
+  const result = await runPowerShellJson(
+    script,
+    kind === "discord"
+      ? { targetWindow, expectedAuthors: normalizeDiscordReadbackAuthors(options.expectedAuthors) }
+      : { targetWindow },
+    12000
+  );
   if (result?.success && result.text) {
     // The Discord capture prefixes the body with the raw handle ("<author>
     // says: ..."). Say the name the way a person would before the generic
@@ -264,18 +284,47 @@ async function captureTargetResponse(kind, targetWindow) {
   return result;
 }
 
+function getConfiguredDiscordReadbackContact() {
+  if (getConfiguredTargetKind() !== "discord") {
+    return { success: false, error: "discord_target_not_selected" };
+  }
+  const alias = String(process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS || "").trim();
+  if (!alias) return { success: false, error: "approved_discord_contact_not_selected" };
+
+  const contact = resolveApprovedContact(alias, "discord");
+  if (!contact.success) return { success: false, error: contact.error || "approved_discord_contact_invalid" };
+
+  const expectedAuthors = normalizeDiscordReadbackAuthors(contact.readbackAuthors);
+  if (expectedAuthors.length === 0) {
+    return { success: false, error: "approved_discord_contact_name_missing" };
+  }
+  return { success: true, contact, expectedAuthors };
+}
+
+async function captureDiscordContactMessages({ clipboardManager, targetWindow, expectedAuthors } = {}) {
+  const resolvedTargetWindow =
+    targetWindow || (await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null));
+  if (!resolvedTargetWindow) return { success: false, error: "target_window_not_found" };
+  return captureTargetResponse("discord", resolvedTargetWindow, { expectedAuthors });
+}
+
 async function captureResponseReadbackBaseline({ clipboardManager } = {}) {
   const kind = getConfiguredTargetKind();
   if (!kind) return { success: false, error: "unsupported_or_unconfigured_target" };
+  const discordContact = kind === "discord" ? getConfiguredDiscordReadbackContact() : null;
+  if (discordContact && !discordContact.success) return discordContact;
   const targetWindow = await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null);
   if (!targetWindow) return { success: false, error: "target_window_not_found", kind };
-  const capture = await captureTargetResponse(kind, targetWindow);
+  const capture = await captureTargetResponse(kind, targetWindow, {
+    expectedAuthors: discordContact?.expectedAuthors,
+  });
   return {
     success: true,
     kind,
     targetWindow,
     baselineText: capture?.text || "",
     baselineStatus: capture?.status || "unknown",
+    expectedAuthors: discordContact?.expectedAuthors,
   };
 }
 
@@ -294,7 +343,9 @@ async function readLatestTargetResponse(baseline = {}, options = {}) {
   let lastBusy = false;
 
   while (Date.now() - startedAt < timeoutMs) {
-    const capture = await captureTargetResponse(kind, targetWindow);
+    const capture = await captureTargetResponse(kind, targetWindow, {
+      expectedAuthors: baseline.expectedAuthors,
+    });
     if (!capture?.success) {
       debugLogger.debug("Response readback capture failed", capture || {}, "clipboard");
     } else {
@@ -331,7 +382,12 @@ async function readLatestTargetResponse(baseline = {}, options = {}) {
 }
 
 module.exports = {
+  captureDiscordContactMessages,
   captureResponseReadbackBaseline,
+  getConfiguredDiscordReadbackContact,
+  getUnseenDiscordMessages,
+  normalizeDiscordAuthor,
+  normalizeDiscordReadbackAuthors,
   readLatestTargetResponse,
   truncateForSpeech,
 };

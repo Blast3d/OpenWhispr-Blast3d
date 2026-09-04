@@ -37,6 +37,7 @@ const {
   readLatestTargetResponse,
   truncateForSpeech,
 } = require("./responseReadback");
+const discordReadbackWatcher = require("./discordReadbackWatcher");
 const { describeCurrentChannelFromEnv } = require("./channelStatus");
 const { spawn } = require("child_process");
 // The renderer's ModelRegistry is not main-loadable; the raw registry data is
@@ -3032,6 +3033,14 @@ class IPCHandlers {
 
     ipcMain.handle("read-latest-target-response", async (_event, baseline, options = {}) => {
       return readLatestTargetResponse(baseline, options);
+    });
+
+    ipcMain.handle("start-discord-contact-readback", async () => {
+      return discordReadbackWatcher.start({ clipboardManager: this.clipboardManager });
+    });
+
+    ipcMain.handle("stop-discord-contact-readback", () => {
+      return discordReadbackWatcher.stop();
     });
 
     ipcMain.handle("paste-text", async (event, text, options) => {

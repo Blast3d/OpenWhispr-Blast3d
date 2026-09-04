@@ -877,6 +877,8 @@ export default function SettingsPage({
     setSpokenFeedbackEnabled,
     responseReadbackEnabled,
     setResponseReadbackEnabled,
+    discordReadbackEnabled,
+    setDiscordReadbackEnabled,
     spokenCommandPrefixRequired,
     setSpokenCommandPrefixRequired,
     keepTranscriptionInClipboard,
@@ -2717,6 +2719,20 @@ export default function SettingsPage({
                     <Toggle
                       checked={responseReadbackEnabled}
                       onChange={setResponseReadbackEnabled}
+                      disabled={!handsFreeSpokenCommands || !spokenFeedbackEnabled}
+                    />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.discordReadback")}
+                    description={t(
+                      "settingsPage.general.clipboard.discordReadbackDescription"
+                    )}
+                  >
+                    <Toggle
+                      checked={discordReadbackEnabled}
+                      onChange={setDiscordReadbackEnabled}
                       disabled={!handsFreeSpokenCommands || !spokenFeedbackEnabled}
                     />
                   </SettingsRow>

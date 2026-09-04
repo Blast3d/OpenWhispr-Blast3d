@@ -1,8 +1,8 @@
 /**
  * Windows Key Listener for Push-to-Talk
  *
- * Uses Windows Low-Level Keyboard Hook to detect key up/down events.
- * Accepts a virtual key code as command line argument.
+ * Uses Windows Low-Level Keyboard and mouse hooks to detect input events.
+ * Accepts a key name or MouseButton4/MouseButton5 as a command line argument.
  * Outputs "KEY_DOWN" and "KEY_UP" to stdout.
  *
  * Compile with: cl /O2 windows-key-listener.c /Fe:windows-key-listener.exe user32.lib
@@ -17,7 +17,9 @@
 
 static HHOOK g_hook = NULL;
 static DWORD g_targetVk = 0;
+static DWORD g_targetMouseButton = 0;
 static BOOL g_isKeyDown = FALSE;
+static BOOL g_useMouseHook = FALSE;
 
 // Modifier key requirements
 static BOOL g_requireCtrl = FALSE;
@@ -188,6 +190,14 @@ DWORD ParseKeyCode(const char* keyName) {
     return (DWORD)atoi(keyName);
 }
 
+// Windows calls the standard Back and Forward side buttons XBUTTON1 and
+// XBUTTON2. Keep the app-level names aligned with the hotkey picker.
+DWORD ParseMouseButton(const char* buttonName) {
+    if (_stricmp(buttonName, "MouseButton4") == 0) return XBUTTON1;
+    if (_stricmp(buttonName, "MouseButton5") == 0) return XBUTTON2;
+    return 0;
+}
+
 LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
     if (nCode == HC_ACTION) {
         KBDLLHOOKSTRUCT* kbd = (KBDLLHOOKSTRUCT*)lParam;
@@ -254,6 +264,33 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
             }
         }
     }
+    return CallNextHookEx(g_hook, nCode, wParam, lParam);
+}
+
+LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode == HC_ACTION && (wParam == WM_XBUTTONDOWN || wParam == WM_XBUTTONUP)) {
+        MSLLHOOKSTRUCT* mouse = (MSLLHOOKSTRUCT*)lParam;
+        DWORD button = HIWORD(mouse->mouseData);
+
+        if (button == g_targetMouseButton) {
+            if (wParam == WM_XBUTTONDOWN) {
+                if (!g_isKeyDown) {
+                    g_isKeyDown = TRUE;
+                    printf("KEY_DOWN\n");
+                    fflush(stdout);
+                }
+            } else if (g_isKeyDown) {
+                g_isKeyDown = FALSE;
+                printf("KEY_UP\n");
+                fflush(stdout);
+            }
+
+            // This button is the active OpenWhispr microphone control while
+            // the app runs. Swallow it so it does not also navigate Back.
+            return 1;
+        }
+    }
+
     return CallNextHookEx(g_hook, nCode, wParam, lParam);
 }
 
@@ -329,30 +366,47 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "  %s F13                      (extended function key F13-F24)\n", argv[0]);
         fprintf(stderr, "  %s CommandOrControl+F11     (with modifier)\n", argv[0]);
         fprintf(stderr, "  %s Ctrl+Shift+Space         (multiple modifiers)\n", argv[0]);
+        fprintf(stderr, "  %s MouseButton4             (Back mouse button)\n", argv[0]);
         return 1;
     }
 
-    g_targetVk = ParseCompoundHotkey(argv[1]);
-    if (g_targetVk == 0 && (g_requireCtrl || g_requireAlt || g_requireShift || g_requireWin)) {
+    g_targetMouseButton = ParseMouseButton(argv[1]);
+    g_useMouseHook = g_targetMouseButton != 0;
+    if (!g_useMouseHook) {
+        g_targetVk = ParseCompoundHotkey(argv[1]);
+    }
+    if (!g_useMouseHook && g_targetVk == 0 &&
+        (g_requireCtrl || g_requireAlt || g_requireShift || g_requireWin)) {
         g_useModifiersOnly = TRUE;
     }
 
-    if (g_targetVk == 0 && !g_useModifiersOnly) {
+    if (!g_useMouseHook && g_targetVk == 0 && !g_useModifiersOnly) {
         fprintf(stderr, "Error: Invalid key '%s'\n", argv[1]);
         return 1;
     }
 
     // Log what we're listening for
-    fprintf(stderr, "Listening for: %s (VK=0x%02X, Ctrl=%d, Alt=%d, Shift=%d, Win=%d, ModOnly=%d)\n",
-            argv[1], g_targetVk, g_requireCtrl, g_requireAlt, g_requireShift, g_requireWin, g_useModifiersOnly);
+    if (g_useMouseHook) {
+        fprintf(stderr, "Listening for mouse button: %s (XBUTTON=%lu)\n",
+                argv[1], g_targetMouseButton);
+    } else {
+        fprintf(stderr, "Listening for: %s (VK=0x%02X, Ctrl=%d, Alt=%d, Shift=%d, Win=%d, ModOnly=%d)\n",
+                argv[1], g_targetVk, g_requireCtrl, g_requireAlt, g_requireShift, g_requireWin, g_useModifiersOnly);
+    }
 
     // Set up console handler for clean shutdown
     SetConsoleCtrlHandler(ConsoleHandler, TRUE);
 
-    // Install the low-level keyboard hook
-    g_hook = SetWindowsHookEx(WH_KEYBOARD_LL, LowLevelKeyboardProc, NULL, 0);
+    // Install the appropriate low-level hook. Both hooks live only for this
+    // process, so closing OpenWhispr immediately restores normal input.
+    g_hook = SetWindowsHookEx(
+        g_useMouseHook ? WH_MOUSE_LL : WH_KEYBOARD_LL,
+        g_useMouseHook ? LowLevelMouseProc : LowLevelKeyboardProc,
+        NULL,
+        0
+    );
     if (!g_hook) {
-        fprintf(stderr, "Error: Failed to install keyboard hook (error %lu)\n", GetLastError());
+        fprintf(stderr, "Error: Failed to install input hook (error %lu)\n", GetLastError());
         return 1;
     }
 

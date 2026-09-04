@@ -942,6 +942,15 @@ declare global {
         },
         options?: { timeoutMs?: number; intervalMs?: number; stableMs?: number }
       ) => Promise<{ success: boolean; kind?: "codex" | "discord"; text?: string; error?: string }>;
+      startDiscordContactReadback?: () => Promise<{
+        success: boolean;
+        contactAlias?: string;
+        error?: string;
+      }>;
+      stopDiscordContactReadback?: () => Promise<{ success: boolean; stopped?: boolean }>;
+      onDiscordResponseReady?: (
+        callback: (payload: { text: string; contactAlias?: string }) => void
+      ) => () => void;
       // Pushed from the CLI bridge when a Claude Code Stop hook reports a
       // turn's final answer (see scripts/claude-code-stop-hook.js).
       onClaudeCodeResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
@@ -999,6 +1008,7 @@ declare global {
       onToggleDictation: (callback: () => void) => () => void;
       onToggleVoiceAgent?: (callback: () => void) => () => void;
       onToggleTranslation?: (callback: () => void) => () => void;
+      onCommitActiveDictation?: (callback: () => void) => () => void;
       onStartDictation?: (callback: () => void) => () => void;
       onStopDictation?: (callback: () => void) => () => void;
       onPrepareDictation?: (callback: () => void) => () => void;

@@ -844,6 +844,15 @@ class WindowManager {
     this._sendDictationToggle("toggle-translation", "translation");
   }
 
+  // Unlike dictation hotkeys, this must not take focus or capture a new paste
+  // target. It simply tells the renderer to finish the capture already under
+  // way, so cleanup and the existing safe-send path can run immediately.
+  sendCommitActiveDictation() {
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      this.mainWindow.webContents.send("commit-active-dictation");
+    }
+  }
+
   sendStartDictation() {
     if (!this._isOnboardingInputAllowed("dictation")) return;
     if (
@@ -948,6 +957,17 @@ class WindowManager {
         ? nativeListenerKeys.filter((key) => this.hotkeyManager.slotHasHotkey("dictation", key))
         : []
       : nativeListenerKeys;
+    // Electron's globalShortcut misses some Page Down events synthesized by
+    // mouse software and cannot receive raw side-button input. Keep this
+    // app-only dictation commit on the Windows low-level listener so the
+    // physical Page Down and the Back mouse button follow the same path. The
+    // native listener stops with the app.
+    if (process.platform === "win32" && !keys.includes("PageDown")) {
+      keys.push("PageDown");
+    }
+    if (process.platform === "win32" && !keys.includes("MouseButton4")) {
+      keys.push("MouseButton4");
+    }
     if (process.platform === "win32" && this.windowsKeyManager) {
       this.windowsKeyManager.setKeys(keys);
     } else if (process.platform === "linux" && this.linuxKeyManager) {

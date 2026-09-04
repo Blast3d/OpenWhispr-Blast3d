@@ -267,7 +267,7 @@ $RECYCLE.BIN/
 *.swo
 *~
 
-# AI agent skills (keep local)
+# Local AI agent configuration
 .claude/
 .agent/
 .agents/
@@ -280,6 +280,7 @@ $RECYCLE.BIN/
 .cursor/
 .factory/
 .gemini/
+
 .github/skills/
 .goose/
 .kilocode/
@@ -297,6 +298,17 @@ $RECYCLE.BIN/
 .windsurf/
 .zencoder/
 skills/
+
+# Shared project skills auto-load for Codex and Claude Code. Keep any other
+# tool configuration under the ignored directories above local to this machine.
+!.agents/
+.agents/*
+!.agents/skills/
+!.agents/skills/**
+!.claude/
+.claude/*
+!.claude/skills/
+!.claude/skills/**
 
 # OS generated files
 .DS_Store

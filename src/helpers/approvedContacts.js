@@ -80,6 +80,14 @@ function resolveApprovedContact(alias, platform) {
   const displayName = String(platformIdentity.displayName || platformIdentity.handle || "").trim();
   if (!displayName) return { success: false, error: "contact_display_name_missing" };
 
+  // Discord's accessibility tree may expose either the display name or the
+  // account handle as a message author. Keep both approved forms together so
+  // inbound readback can match the selected contact without guessing who the
+  // local user is.
+  const readbackAuthors = [displayName, String(platformIdentity.handle || "").trim()].filter(
+    (value, index, values) => value && values.indexOf(value) === index
+  );
+
   return {
     success: true,
     alias: normalizedAlias,
@@ -87,6 +95,7 @@ function resolveApprovedContact(alias, platform) {
     userId,
     channelId: platform === "discord" ? readOptionalSnowflake(platformIdentity.channelId) : "",
     platform,
+    readbackAuthors,
     registryPath: registry.filePath,
   };
 }

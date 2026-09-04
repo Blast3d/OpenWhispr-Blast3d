@@ -251,6 +251,22 @@ test("a busy Assistant blocks its voice hotkey before native side effects", () =
   assert.deepEqual(rendererChannels, ["toggle-voice-agent"]);
 });
 
+test("dictation commit directly notifies the renderer without changing focus or target state", () => {
+  const manager = createNormalWindowManager();
+  const rendererChannels = [];
+  manager.mainWindow = {
+    isDestroyed: () => false,
+    webContents: { send: (channel) => rendererChannels.push(channel) },
+  };
+  manager.showDictationPanel = () => {
+    throw new Error("Dictation commit must not open the dictation panel");
+  };
+
+  manager.sendCommitActiveDictation();
+
+  assert.deepEqual(rendererChannels, ["commit-active-dictation"]);
+});
+
 test("a busy Assistant blocks direct push-to-talk prepare and start paths", () => {
   const manager = createNormalWindowManager();
   const rendererChannels = [];

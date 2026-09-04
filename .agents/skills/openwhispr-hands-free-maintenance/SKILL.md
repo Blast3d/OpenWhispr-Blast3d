@@ -28,6 +28,17 @@ The target and Enter behavior live in user environment state. A generic environm
 
 Do not speed up a target send by removing composer targeting or foreground checks globally. The VS Code path intentionally protects against pasting into a terminal or source editor. Measure focus, paste, and Enter separately; use a fast path only when it has a safe fallback.
 
+## Immediate dictation commit
+
+- On Windows, `PageDown` and the configured raw Back mouse button (`MouseButton4`) immediately finish the active dictation. They keep the captured audio, then run transcription, cleanup, and the existing safe-send path without waiting for the silence timer.
+- They never start a new capture. If no dictation is active, they do nothing. The Back button is consumed only while OpenWhispr runs, then closing it restores normal Back-button behavior.
+- This is a dictation commit, not a Windows-wide microphone mute: Discord and other applications keep their microphone access.
+
+## Readback interruption
+
+- While a target response is being read aloud, the same Page Down/Back-button control is a barge-in. It stops Piper, discards any queued or pending response readback, and re-arms always-listening after 150 ms.
+- Do not run open speech recognition during readback just to recognize a stop command; it risks transcribing Piper itself. Use the physical control to interrupt first, then speak the next command or dictation.
+
 ## Measure local speech performance correctly
 
 - Streaming STT may report zero post-stop transcription time because it committed text while the user was speaking; that is expected, not a missing metric.

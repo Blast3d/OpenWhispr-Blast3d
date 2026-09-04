@@ -5,7 +5,7 @@ description: Create or update concise, repo-tracked agent skills for recurring O
 
 # Lean Skill Authoring
 
-Create skills under `agent-skills/<skill-name>/SKILL.md` so they are reviewable and travel with this fork.
+Create skills under `.agents/skills/<skill-name>/SKILL.md` so they are reviewable, auto-discovered by Codex, and travel with this fork.
 
 ## Keep a skill worth loading
 

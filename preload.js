@@ -80,6 +80,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("capture-response-readback-baseline"),
   readLatestTargetResponse: (baseline, options) =>
     ipcRenderer.invoke("read-latest-target-response", baseline, options),
+  startDiscordContactReadback: () => ipcRenderer.invoke("start-discord-contact-readback"),
+  stopDiscordContactReadback: () => ipcRenderer.invoke("stop-discord-contact-readback"),
+  onDiscordResponseReady: registerListener(
+    "discord-response-ready",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   // Pushed from the CLI bridge's /v1/readback/claude-code-response route,
   // which a Claude Code Stop hook calls with the turn's final answer.
   onClaudeCodeResponseReady: registerListener(
@@ -117,6 +123,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   onToggleDictation: registerListener("toggle-dictation", (callback) => () => callback()),
   onToggleVoiceAgent: registerListener("toggle-voice-agent", (callback) => () => callback()),
   onToggleTranslation: registerListener("toggle-translation", (callback) => () => callback()),
+  onCommitActiveDictation: registerListener(
+    "commit-active-dictation",
+    (callback) => () => callback()
+  ),
   onStartDictation: registerListener("start-dictation", (callback) => () => callback()),
   onStopDictation: registerListener("stop-dictation", (callback) => () => callback()),
   onPrepareDictation: registerListener("prepare-dictation", (callback) => () => callback()),
