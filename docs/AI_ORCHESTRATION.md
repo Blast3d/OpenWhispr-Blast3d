@@ -1,83 +1,88 @@
-# Hermes, Codex, and Claude Code workflow
+# Codex and Claude Code collaboration workflow
 
-This is the local development workflow for OpenWhispr. Hermes is the coordinator;
-Codex and Claude Code are terminal workers, not application dependencies. Nothing
-here ships in the desktop app.
+Updated September 4, 2026. Either agent can work on this repository directly.
+There is no required Hermes coordinator, global skill package, or multi-agent
+installation. Standalone Hermes is an optional legacy target, not an app dependency.
 
-## One-time machine setup
+## Orient before changing anything
 
-1. Install Hermes for native Windows, then open a new PowerShell tab so its PATH is
-   refreshed.
-2. Run `hermes setup` and choose a provider. Hermes itself needs a model for planning
-   and review; Codex and Claude Code keep their own login sessions.
-3. Confirm all three CLIs:
+Read [AGENTS.md](../AGENTS.md), the [current handoff](../CLAUDE_HANDOFF.md), and the
+relevant [agent lessons](agent-lessons.md). Use the [user manual](USER_MANUAL.md)
+for intended operation and [Collaborator features](../COLLABORATOR_FEATURES.md)
+for fork scope. Check the current source when a document and implementation differ.
 
-   ```powershell
-   hermes --version
-   codex --version
-   claude --version
-   ```
+Codex discovers project skills in `.agents/skills/`; Claude Code uses matching
+`.claude/skills/` entries. These are guidance, not background programs or proof
+that every skill's full instructions were loaded. Read the relevant skill for the
+task. Keep the canonical and mirrored copies aligned if changing them.
 
-4. From this repository, ask Hermes to run a read-only orientation:
-
-   ```powershell
-   Set-Location C:\Users\jacob\openwhispr
-   hermes chat -q "Read HERMES.md, CLAUDE.md, and CLAUDE_HANDOFF.md. Inspect git status only. Summarize the safe next task; do not modify files."
-   ```
-
-Do not store provider keys or agent credentials in this repository. Hermes keeps its
-own configuration under `%LOCALAPPDATA%\hermes`; Codex and Claude Code retain their
-separate login credentials.
-
-## Recommended feature cycle
-
-```text
-request -> Hermes plan -> Codex worktree implementation -> Claude review
-        -> Hermes reconciliation -> human approval -> merge
-```
-
-Use this prompt for a normal feature:
-
-```text
-Work in C:\Users\jacob\openwhispr. Read HERMES.md, CLAUDE.md, and
-CLAUDE_HANDOFF.md first. Inspect git status and preserve all existing changes.
-Plan this request: <REQUEST>.
-
-Delegate implementation to Codex in an isolated git worktree. Limit the task to
-non-overlapping files, specify acceptance criteria and focused tests, and forbid
-commits or pushes. Then have Claude Code review the resulting diff for Electron IPC
-security, privacy, i18n, audio side effects, regressions, and missing tests. Return
-the implementation summary, review findings, validation results, and a merge
-recommendation. Do not merge anything.
-```
-
-## Routing guidance
-
-| Task type | Default owner | Second opinion |
-| --- | --- | --- |
-| Focused helper, IPC, or test change | Codex | Claude Code review |
-| Product flow, accessibility, privacy, or architecture decision | Claude Code analysis | Codex feasibility check |
-| Multiple independent defects | Codex, one worktree each | Claude Code batch review |
-| Active dirty worktree / uncertain scope | Hermes plans only | Human chooses next slice |
-
-## Safe validation ladder
-
-Run only what the change needs, in this order:
+In the existing checkout:
 
 ```powershell
-npm test -- test/path/to/focused.test.js
-npm run typecheck
-npm run lint
-npm run quality-check
+git status --short
+git branch --show-current
+git remote -v
 ```
 
-Avoid `npm run build`, `npm run pack`, and `npm run dev` unless the task actually
-requires them: OpenWhispr's scripts may compile native code and download artifacts.
+Preserve the dirty worktree, local contact registry, private settings, model files,
+and unrelated user projects. Do not infer permission to commit, push, restart the
+voice app, send a real message, or install system software from a review request.
 
-## Recovery
+## Small implementation and review cycle
 
-- If one worker changes unexpected files, stop it and keep the worktree for review.
-- If Codex and Claude disagree, Hermes reports both positions and does not choose a
-  merge without a test or a human decision.
-- If a task needs a secret, real account, production service, or a system-level
-  installation, Hermes asks the human before proceeding.
+1. State the behavior being changed and what must stay the same.
+2. Resolve material product choices before coding; ask one focused question at a
+   time when needed. Record the answer in the relevant design/decision document.
+3. Implement a bounded change with focused regression tests.
+4. Review the diff for IPC trust boundaries, privacy, target/contact correctness,
+   microphone/readback races, shutdown, and accidental data loss.
+5. Validate in proportion to the change and report automated versus live evidence.
+6. Update the manual, feature inventory, and handoff when behavior changes. Add a
+   project lesson only for verified reusable knowledge not already documented.
+
+A second agent is optional, not automatic. If the user asks for parallel agent
+work or a second review, assign bounded non-overlapping ownership or read-only
+review and provide the exact files, acceptance criteria, and test results. Do not
+silently send private transcripts, logs, contacts, or credentials to another tool.
+Resolve disagreements with evidence and the user when a product choice remains.
+
+For an upstream backend/model change that overlaps custom files, use an isolated
+branch/worktree trial with the user's intended scope. Do not merge upstream
+wholesale or remove working local changes to get a clean test environment.
+
+## Validation ladder
+
+Use the project's Node version (`.nvmrc`, currently 24). On this Windows machine,
+use `npm.cmd` so blocked PowerShell shims do not interfere. For focused tests,
+invoke Node's test runner directly; appending a filename to the broad npm test
+script is not the same as narrowing its existing glob.
+
+```powershell
+node --import tsx --test test/helpers/spokenCommands.test.js test/helpers/audioProfiles.test.js
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd run build:renderer
+git diff --check
+```
+
+For docs-only changes, formatting, link checks, and source verification usually
+suffice. For a broader code change, run `npm.cmd test` as appropriate and report
+any failures/skips honestly. Synthetic IPC/audio fixtures do not prove real
+Discord capture, audible Piper output, startup behavior, or long-session stability.
+
+Avoid packaging or starting the app just to validate prose. `npm.cmd run dev`,
+`npm.cmd run build`, and packaging scripts may start processes, compile native
+helpers, or download artifacts. Coordinate live restarts with the user because
+they use OpenWhispr to communicate.
+
+## Handoff and publishing
+
+Record the actual branch/commit, scoped changes, commands/results, unresolved
+risks, and the next safe live check in [CLAUDE_HANDOFF.md](../CLAUDE_HANDOFF.md).
+Keep older decisions explicitly historical when implementation supersedes them.
+Do not turn “tested helper” into “tested end-to-end.”
+
+When commit/push is explicitly requested, review the exact diff and destination,
+exclude private/generated data, and write a descriptive commit message. The
+personal fork is `Blast3d/OpenWhispr-Blast3d`; verify the current remote and branch
+before pushing. Never assume the request authorizes an upstream PR or merge.

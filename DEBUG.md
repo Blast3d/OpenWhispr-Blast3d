@@ -1,5 +1,11 @@
 # Debug Mode
 
+For this fork's microphone, Home/Away, Discord, readback, and shutdown checks,
+start with [Recovery and troubleshooting](docs/USER_MANUAL.md#recovery-and-troubleshooting).
+See the [current handoff](CLAUDE_HANDOFF.md) before repeating an investigation.
+Logs may contain private dictation, replies, paths, or configuration; redact them
+before sharing. Never publish the contact registry, bridge credentials, or `.env`.
+
 Enable verbose logging to diagnose issues like "no audio detected" or transcription failures.
 
 ## Enable Debug Logging

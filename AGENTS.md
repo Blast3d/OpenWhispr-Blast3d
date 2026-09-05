@@ -8,3 +8,21 @@ skill from its native location without requiring the user to invoke it by name.
 Keep `.agents/skills/` as the canonical source when changing a skill. Update
 the matching `.claude/skills/` entry in the same change so both agents remain
 consistent. Do not put project-specific skills in a user-level profile.
+
+## Current fork documentation
+
+Use [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md) for the current handoff for either agent,
+[docs/USER_MANUAL.md](docs/USER_MANUAL.md) for user operation and Home/Away/Discord
+setup, and [COLLABORATOR_FEATURES.md](COLLABORATOR_FEATURES.md) for fork scope.
+The [collaboration workflow](docs/AI_ORCHESTRATION.md) describes safe validation
+and publishing. Verify dated status against the current worktree; historical
+design notes are not proof that a feature is implemented or live-tested.
+
+## Project Lessons
+
+For related debugging or implementation, use `docs/agent-lessons.md` to find
+existing lessons and maintained guidance. After a verified, non-obvious fix,
+capture a short reusable lesson when the existing guidance does not cover it.
+Record the cause, evidence, and next-time prevention step; keep hypotheses
+separate and clearly labeled unverified. Routine edits do not need a lesson. Use `project-lessons` when
+available and keep notes local until a commit or push is requested.

@@ -1,6 +1,8 @@
 # Domain Glossary
 
-Date: 2026-08-25
+Updated September 4, 2026. See the [user manual](../USER_MANUAL.md) for setup and
+the [current handoff](../../CLAUDE_HANDOFF.md) for verification status. Terms marked
+proposed are not implemented commands.
 
 ## Core Terms
 
@@ -14,7 +16,22 @@ A spoken pause state entered with commands like `command pause`. Normal speech i
 
 **Hard suspend**
 
-A proposed state that fully stops recording and releases the microphone for calls or other apps. Resume should require a UI action, global hotkey, or headset control because speech cannot be heard while suspended.
+A proposed general-purpose control that fully releases the microphone for calls.
+Do not confuse it with soft pause or the implemented automatic capture safety
+pause. Speech cannot resume a microphone that is not listening.
+
+**Capture safety pause**
+
+An implemented dictation limit: 30 minutes or 64 MiB of retained encoded audio
+pauses capture without transcription/send and saves local recovery parts. Resume
+requires Retry or the normal start hotkey, and successful recovery if saving failed.
+This does not limit meeting recording or change normal mute-to-send behavior.
+
+**Home/Away profiles**
+
+Named OpenWhispr microphone/Piper output presets. Home uses the Arctis microphone;
+Away listens to the incoming Discord virtual cable. Both request Voicemeeter for
+Piper. Profiles do not configure the call, mixer buses, or send recipient.
 
 **Spoken target command**
 
@@ -38,7 +55,16 @@ After paste, OpenWhispr presses Enter/send automatically. This is convenient for
 
 **Readback**
 
-Text-to-speech output after a send, usually reading an assistant's final response or a Discord reply.
+Text-to-speech output for supported final agent responses or new messages from the
+selected approved Discord contact. It can arrive independently of an OpenWhispr
+send; agent and Discord readback have separate global settings.
+
+**Readback inbox**
+
+The Hands Free page's observable reply queue/history, with Replay, Skip, Stop,
+and an agent-conversation selector. It is separate from outgoing dictation.
+Ordinary history is session-local; overflow is saved on disk and loaded without
+automatically speaking or acknowledging it.
 
 **Final-only readback**
 
@@ -93,4 +119,3 @@ Capturing final responses, truncating speech text, TTS provider selection, preve
 **Policy and Safety**
 
 Allow lists, confirmation steps, target permissions, dangerous-action gates, privacy-safe logging.
-

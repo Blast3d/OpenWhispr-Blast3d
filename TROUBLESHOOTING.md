@@ -1,5 +1,11 @@
 # Troubleshooting
 
+For the customized Windows app, start with the
+[user manual's troubleshooting section](docs/USER_MANUAL.md#recovery-and-troubleshooting)
+and [Home/Away setup](docs/USER_MANUAL.md#home-and-away-audio). The
+[current handoff](CLAUDE_HANDOFF.md) distinguishes fixed code from pending live
+checks. The platform/backend troubleshooting below also covers upstream setups.
+
 ## Quick Diagnostics
 
 | Check               | Command                                |

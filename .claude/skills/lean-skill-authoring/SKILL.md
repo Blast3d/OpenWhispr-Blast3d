@@ -20,8 +20,21 @@ Create skills under `.agents/skills/<skill-name>/SKILL.md` so they are reviewabl
 - Do not encode temporary local state, secrets, private contact IDs, or stale model recommendations.
 - Prefer a narrow correction to adding universal instructions after every one-off problem.
 
+## Reuse verified lessons
+
+- Check `docs/agent-lessons.md` and the relevant existing skill before adding a
+  new rule. Update the existing explanation or link to it instead of duplicating it.
+- After a non-obvious fix, keep only the symptom, established cause, verified
+  fix, evidence, and next-time check. Routine edits do not need new notes.
+- Promote a repeated lesson or consequential failure mode into a skill when
+  it changes future decisions. Keep generic workflow guidance in the portable
+  `project-lessons` skill and OpenWhispr facts in this repository.
+
 ## Finish cleanly
 
 - Use lowercase, hyphenated names and valid YAML frontmatter with `name` and `description`.
+- Update the matching `.claude/skills/` copy with the same content whenever
+  changing the canonical `.agents/skills/` entry.
 - Read the finished skill as if encountering it cold: it should identify the workflow, the non-obvious constraints, and the right evidence to inspect.
-- Validate new skills with the available skill validator when practical, then include them in the same reviewed commit as the work they document.
+- Validate new skills with the available skill validator when practical. If a
+  commit is requested, include them in the same reviewed commit as the work they document.

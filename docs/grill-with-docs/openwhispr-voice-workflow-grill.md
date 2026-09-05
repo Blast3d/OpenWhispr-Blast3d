@@ -2,6 +2,27 @@
 
 Date: 2026-08-25
 
+## Current handoff — September 4, 2026
+
+The discussion below preserves the August decisions and proposals. It is not the
+installation manual. Current instructions are in the [user manual](../USER_MANUAL.md),
+with code/publication status in [the handoff](../../CLAUDE_HANDOFF.md).
+
+Since this discussion, the fork has added direct approved Discord name commands
+(no preliminary platform switch), persistent recipient selection, separate
+selected-contact Discord readback, Piper interruption, and Home/Away audio.
+Commit `7597a0b9` adds the Hands Free dashboard, inbox/conversation selector,
+contact editor, durable overflow, startup retries, and no-send capture recovery.
+These additions do not establish full voice-turn correlation or official Discord
+bot/OAuth integration. Extra Discord send confirmation remains deferred.
+
+Use the [updated backlog status](idea-backlog.md#status-update--september-4-2026)
+to distinguish these additions from still-proposed draft/confirmation features.
+Gemma is the preferred cleanup LLM; Piper supplies speech. Older model/backend
+names below describe that discussion, not the currently selected model.
+
+## Historical discussion
+
 ## Current Shape
 
 This fork is no longer just desktop dictation. It is becoming a voice-operated surface for talking to AI on the computer and coding hands-free while developing systems.
@@ -18,7 +39,11 @@ The current personal workflow centers on:
 
 The strongest existing direction is event-driven readback for agent tools. Codex uses the local Codex session transcript watcher, and Claude Code uses a `Stop` hook. This is better than scraping the VS Code UI because it reads a finished turn from the agent's own event stream instead of guessing from buttons and accessibility labels.
 
-`r`n## Framing Decision`r`n`r`nUser answer, 2026-08-25: the main use of this fork is a voice-operated surface for talking to AI on the computer and coding hands-free while developing systems. Better dictation matters, but it serves the larger AI/coding control workflow.`r`n`r`n## Grill Questions
+## Framing Decision
+
+User answer, 2026-08-25: the main use of this fork is a voice-operated surface for talking to AI on the computer and coding hands-free while developing systems. Better dictation matters, but it serves the larger AI/coding control workflow.
+
+## Grill Questions
 
 1. Is the product a dictation app, a voice remote control, or a personal voice operating layer? Pick the primary identity before adding many integrations.
 2. Should OpenWhispr ever send a message to another human without a readback-confirmation step?
@@ -36,7 +61,11 @@ The strongest existing direction is event-driven readback for agent tools. Codex
 14. What logs are safe to keep when the app may contain private dictated messages and assistant responses?
 15. If this becomes a general assistant control layer, where is the permission model stored and reviewed?
 
-`r`n## Readback Policy Decision`r`n`r`nUser answer, 2026-08-25: for now, read back every Codex/Claude final answer while readback is enabled, even if it was not triggered by OpenWhispr voice input. Later, this can be broken into smaller controls. The spoken version should also become less literal: skip repetitive per-line risk-level text, do not vocalize punctuation noise such as hyphens/dashes, and handle misread dash artifacts such as "gamma" when they represent punctuation rather than meaningful text.`r`n`r`n## Promising Feature Tracks
+## Readback Policy Decision
+
+User answer, 2026-08-25: for now, read back every Codex/Claude final answer while readback is enabled, even if it was not triggered by OpenWhispr voice input. Later, this can be broken into smaller controls. The spoken version should also become less literal: skip repetitive per-line risk-level text, do not vocalize punctuation noise such as hyphens/dashes, and handle misread dash artifacts such as "gamma" when they represent punctuation rather than meaningful text.
+
+## Promising Feature Tracks
 
 ### Track 1: Safe Discord Control
 
@@ -81,7 +110,11 @@ Windows SAPI is workable, but robotic. Better options to explore:
 - Piper or Kokoro-style local TTS sidecar for fully local speech
 - a small connector abstraction so `speakText()` can swap providers
 
-`r`n## TTS Direction Decision`r`n`r`nUser answer, 2026-08-25: readback should become more human-like, but paid cloud TTS is not desirable. Prefer free local TTS, open models, self-hosted voice generation, or possibly free-tier services only if they do not create lock-in or surprise cost. The goal is to improve naturalness without paying for a hosted voice API.`r`n`r`n### Track 5: Parakeet Smoothness
+## TTS Direction Decision
+
+User answer, 2026-08-25: readback should become more human-like, but paid cloud TTS is not desirable. Prefer free local TTS, open models, self-hosted voice generation, or possibly free-tier services only if they do not create lock-in or surprise cost. The goal is to improve naturalness without paying for a hosted voice API.
+
+### Track 5: Parakeet Smoothness
 
 Current Parakeet flow already pre-warms and uses a local sherpa-onnx sidecar. Likely improvements:
 
@@ -91,11 +124,18 @@ Current Parakeet flow already pre-warms and uses a local sherpa-onnx sidecar. Li
 - tune chunk size and end-tail padding for command tails like `command send to Codex`
 - add a command-detection confidence path so short control phrases are less likely to be eaten by cleanup
 
-`r`n## Local ASR Tuning Decision`r`n`r`nUser answer, 2026-08-25: local transcription should balance speed and accuracy. Lowest system load is less important than getting responsive commands without sacrificing dictation quality. Parakeet tuning should focus on warm starts, command-tail reliability, partial/streaming responsiveness, and avoiding cleanup steps that damage command recognition.`r`n`r`n`r`n## Pause Priority Decision`r`n`r`nUser answer, 2026-08-25: hard mic cutoff for calls is useful, but not urgent. For now, headset mute/unmute plus soft pause are workable. The higher-priority concern is whether soft pause can hang after being left on too long, or whether target switching between Claude Code, Codex, and Cursor contributed to the restart/listening issue observed yesterday.`r`n`r`n## Discord Slice Decision
+## Local ASR Tuning Decision
+
+User answer, 2026-08-25: local transcription should balance speed and accuracy. Lowest system load is less important than getting responsive commands without sacrificing dictation quality. Parakeet tuning should focus on warm starts, command-tail reliability, partial/streaming responsiveness, and avoiding cleanup steps that damage command recognition.
+
+## Pause Priority Decision
+
+User answer, 2026-08-25: hard mic cutoff for calls is useful, but not urgent. For now, headset mute/unmute plus soft pause are workable. The higher-priority concern is whether soft pause can hang after being left on too long, or whether target switching between Claude Code, Codex, and Cursor contributed to the restart/listening issue observed yesterday.
+
+## Discord Slice Decision
 
 User answer, 2026-08-25: Discord send confirmation / richer messaging is not needed right now. The fixed path is enough: approved contacts in `contacts.local.json`, then open the correct DM by ID. User maintains the address book of people they want to reach easily. Draft-review-confirm and one-step vs two-step send can wait.
 
 ## Near-Term Priority
 
 Discord open-only + contacts allow list is treated as done for now. Next grill focus: soft pause / always-listening reliability — whether `command pause` hangs after long idle, or whether target switching (Claude Code, Codex, Cursor, Discord) contributed to the restart/listening issues.
-

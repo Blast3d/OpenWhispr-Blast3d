@@ -2,6 +2,15 @@
 
 This document provides comprehensive technical details about the OpenWhispr project architecture for AI assistants working on the codebase.
 
+Read [AGENTS.md](AGENTS.md) for shared skill discovery and project lesson-capture rules.
+
+For this personalized Windows fork, also read the
+[current handoff](CLAUDE_HANDOFF.md) and [collaborator feature inventory](COLLABORATOR_FEATURES.md).
+The [user manual](docs/USER_MANUAL.md) covers Home/Away audio, Discord setup,
+hands-free commands, readback, meeting export, and shutdown. Follow the
+[shared collaboration workflow](docs/AI_ORCHESTRATION.md); Hermes is not required.
+The architectural reference below is broader than the fork's day-to-day workflow.
+
 ## Response Style
 
 Keep responses focused, brief, and concise. Keep disclaimers and caveats short, and spend most of the response on the main answer. When asked to explain something, give a high-level summary unless an in-depth explanation is specifically requested.

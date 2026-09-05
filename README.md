@@ -29,7 +29,21 @@
 
 OpenWhispr turns your voice into text, notes, and actions from your desktop. Press a hotkey, speak, and your words appear at your cursor. Choose between fully private offline transcription with local speech-to-text engines like Whisper and NVIDIA Parakeet — where your audio never leaves your device — or cloud processing for speed. No data collection, no telemetry, fully open source.
 
+## Using this personalized fork
+
+This repository is `Blast3d/OpenWhispr-Blast3d`. Its Windows hands-free commands,
+Home/Away audio routing, approved Discord contacts, and final-reply readback are
+documented in the [user manual](docs/USER_MANUAL.md).
+
+See [Collaborator features](COLLABORATOR_FEATURES.md) for the original-versus-fork
+comparison and [the current handoff](CLAUDE_HANDOFF.md) for implementation status and
+remaining live tests. Codex and Claude Code share the guidance in
+[AGENTS.md](AGENTS.md) and the [collaboration workflow](docs/AI_ORCHESTRATION.md).
+
 ## Download
+
+The links below are **upstream releases**, not builds of this customized working
+tree. Do not replace your working fork assuming its additions are included.
 
 | Platform              | Download                                                                                                                                                                                                                                                                                  |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
