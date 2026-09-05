@@ -15,6 +15,7 @@ import {
   X,
   Search,
   Zap,
+  Headphones,
 } from "lucide-react";
 import logoIcon from "../assets/icon.png";
 import { useTranslation } from "react-i18next";
@@ -35,7 +36,7 @@ const rowButtonClass =
   "group flex items-center gap-2.5 w-full h-8 px-2.5 rounded-md text-left outline-none hover:bg-foreground/4 dark:hover:bg-white/4 focus-visible:ring-1 focus-visible:ring-primary/30 transition-colors duration-150";
 
 export type ControlPanelView =
-  "home" | "chat" | "personal-notes" | "dictionary" | "upload" | "integrations";
+  "home" | "chat" | "personal-notes" | "dictionary" | "upload" | "integrations" | "hands-free";
 
 interface ControlPanelSidebarProps {
   activeView: ControlPanelView;
@@ -87,6 +88,7 @@ export default function ControlPanelSidebar({
     icon: React.ComponentType<{ size?: number; className?: string }>;
   }[] = [
     { id: "home", label: t("sidebar.home"), icon: Home },
+    ...(platform === "win32" ? [{ id: "hands-free" as const, label: "Hands Free", icon: Headphones }] : []),
     ...(agentAllowed
       ? [{ id: "chat" as const, label: t("sidebar.chat"), icon: MessageSquare }]
       : []),

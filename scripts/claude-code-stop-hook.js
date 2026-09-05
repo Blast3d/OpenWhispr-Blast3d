@@ -108,7 +108,7 @@ function readBridgeConfig() {
   }
 }
 
-async function postReadback(config, text) {
+async function postReadback(config, text, metadata = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -118,7 +118,7 @@ async function postReadback(config, text) {
         "Content-Type": "application/json",
         Authorization: `Bearer ${config.token}`,
       },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, ...metadata }),
       signal: controller.signal,
     });
   } catch {
@@ -146,7 +146,10 @@ async function main() {
   const bridgeConfig = readBridgeConfig();
   if (!bridgeConfig) return;
 
-  await postReadback(bridgeConfig, text);
+  await postReadback(bridgeConfig, text, {
+    sessionId: payload.session_id || path.basename(transcriptPath, ".jsonl"),
+    project: payload.cwd || "",
+  });
 }
 
 main()

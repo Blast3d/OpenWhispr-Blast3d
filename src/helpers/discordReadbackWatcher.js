@@ -46,6 +46,8 @@ async function poll(watcher) {
       targetWindow: watcher.targetWindow,
       expectedAuthors: watcher.expectedAuthors,
     });
+    // Stop/contact switches can occur while the accessibility capture runs.
+    if (watcher.cancelled || activeWatcher !== watcher) return;
     if (!capture?.success) {
       debugLogger.debug(
         "Discord contact readback capture failed",
@@ -63,6 +65,7 @@ async function poll(watcher) {
       broadcastToWindows("discord-response-ready", {
         text,
         contactAlias: watcher.contactAlias,
+        contactUserId: watcher.contactUserId,
       });
       debugLogger.info(
         "Discord contact message ready for readback",
@@ -86,33 +89,51 @@ async function start({ clipboardManager } = {}) {
   const configured = getConfiguredDiscordReadbackContact();
   if (!configured.success) return configured;
 
-  const targetWindow = await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null);
-  if (!targetWindow) return { success: false, error: "target_window_not_found" };
-
-  const baseline = await captureDiscordContactMessages({
-    targetWindow,
-    expectedAuthors: configured.expectedAuthors,
-  });
-  if (!baseline?.success) return { success: false, error: baseline?.error || "discord_baseline_failed" };
-
+  // Publish the lifecycle token BEFORE the first await so stop() also cancels
+  // pending starts, and a slow earlier start cannot replace a newer contact.
   const watcher = {
     cancelled: false,
     timer: null,
-    targetWindow,
+    targetWindow: null,
     contactAlias: configured.contact.alias,
+    contactUserId: configured.contact.userId,
     expectedAuthors: configured.expectedAuthors,
     seenMessageKeys: new Set(),
     seenMessageOrder: [],
   };
-  rememberMessageKeys(watcher, baseline.messages || []);
   activeWatcher = watcher;
-  schedulePoll(watcher);
-  debugLogger.info(
-    "Discord contact readback watcher started",
-    { contactAlias: watcher.contactAlias },
-    "clipboard"
-  );
-  return { success: true, contactAlias: watcher.contactAlias };
+  let started = false;
+  try {
+    watcher.targetWindow =
+      await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null);
+    if (watcher.cancelled || activeWatcher !== watcher)
+      return { success: false, error: "cancelled" };
+    if (!watcher.targetWindow) return { success: false, error: "target_window_not_found" };
+
+    const baseline = await captureDiscordContactMessages({
+      targetWindow: watcher.targetWindow,
+      expectedAuthors: watcher.expectedAuthors,
+    });
+    if (watcher.cancelled || activeWatcher !== watcher)
+      return { success: false, error: "cancelled" };
+    if (!baseline?.success)
+      return { success: false, error: baseline?.error || "discord_baseline_failed" };
+
+    rememberMessageKeys(watcher, baseline.messages || []);
+    schedulePoll(watcher);
+    started = true;
+    debugLogger.info(
+      "Discord contact readback watcher started",
+      { contactAlias: watcher.contactAlias },
+      "clipboard"
+    );
+    return { success: true, contactAlias: watcher.contactAlias };
+  } catch (error) {
+    return { success: false, error: error?.message || "discord_readback_start_failed" };
+  } finally {
+    // A failed old start must not stop a newer, healthy watcher.
+    if (!started && activeWatcher === watcher) stop();
+  }
 }
 
 module.exports = { start, stop, getUnseenDiscordMessages };

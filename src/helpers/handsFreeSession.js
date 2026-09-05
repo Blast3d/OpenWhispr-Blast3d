@@ -1,0 +1,241 @@
+const { EventEmitter } = require("node:events");
+const { randomUUID } = require("node:crypto");
+
+const RESPONSE_CHANNELS = {
+  "codex-response-ready": "codex",
+  "claude-code-response-ready": "claude-code",
+  "cursor-response-ready": "cursor",
+  "hermes-response-ready": "hermes",
+  "discord-response-ready": "discord",
+};
+const active = (item) => ["pending", "queued", "reading"].includes(item.status);
+const clean = (value, max = 512) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+
+class HandsFreeSession extends EventEmitter {
+  constructor({ maxActive = 500, archive = null } = {}) {
+    super();
+    this.items = [];
+    this.conversations = new Map();
+    this.selectedConversation = "all";
+    this.processing = { stage: "idle", timings: {}, lastTimings: {} };
+    this.version = 0;
+    this.maxActive = maxActive;
+    this.archive = archive;
+    this.archiveError = "";
+  }
+
+  changed() {
+    let excess = this.items.filter((entry) => !active(entry)).length - 100;
+    this.items = this.items.filter((entry) => active(entry) || excess-- <= 0);
+    const retained = new Set(this.items.map((entry) => entry.conversationId));
+    retained.add(this.selectedConversation);
+    for (const id of this.conversations.keys())
+      if (!retained.has(id)) this.conversations.delete(id);
+    this.version++;
+    this.emit("changed");
+  }
+
+  snapshot() {
+    return structuredClone({
+      version: this.version,
+      items: this.items,
+      conversations: [...this.conversations.values()],
+      selectedConversation: this.selectedConversation,
+      pipeline: this.processing,
+      archive: {
+        pending: Math.max(
+          0,
+          (this.archive?.count || 0) - this.items.filter((item) => item.archiveKey).length
+        ),
+        error: this.archiveError,
+        activeLimit: this.maxActive,
+      },
+    });
+  }
+
+  receive(kind, payload = {}) {
+    const text = clean(payload.text, 12000);
+    if (!Object.values(RESPONSE_CHANNELS).includes(kind) || !text) return null;
+    const sessionId =
+      clean(payload.sessionId) ||
+      (kind === "discord" ? clean(payload.contactAlias) : "unidentified");
+    const conversationId = JSON.stringify([kind, sessionId]);
+    this.conversations.set(conversationId, {
+      id: conversationId,
+      kind,
+      sessionId,
+      project: clean(payload.project),
+    });
+    const item = {
+      id: randomUUID(),
+      attempt: 1,
+      kind,
+      text,
+      sessionId,
+      conversationId,
+      project: clean(payload.project),
+      contactAlias: clean(payload.contactAlias),
+      contactUserId: clean(payload.contactUserId, 20),
+      receivedAt: Date.now(),
+      status:
+        kind !== "discord" &&
+        this.selectedConversation !== "all" &&
+        conversationId !== this.selectedConversation
+          ? "filtered"
+          : "pending",
+    };
+    if (active(item) && this.items.filter(active).length >= this.maxActive) {
+      try {
+        if (!this.archive) throw new Error("Local readback storage is unavailable.");
+        this.archive.save(item);
+        this.changed();
+        return { ...item, status: "saved" };
+      } catch {
+        this.archiveError =
+          "A reply could not be saved because local storage is unavailable. Read it in the source app; existing saved replies are preserved.";
+        this.changed();
+        return null;
+      }
+    }
+    this.items.push(item);
+    this.changed();
+    return { ...item };
+  }
+
+  find(ref) {
+    return this.items.find((item) => item.id === ref?.id && item.attempt === ref?.attempt);
+  }
+
+  canRead(ref) {
+    const item = this.find(ref);
+    return (
+      !!item &&
+      active(item) &&
+      (item.kind === "discord" ||
+        this.selectedConversation === "all" ||
+        item.conversationId === this.selectedConversation)
+    );
+  }
+
+  ack(ref, status) {
+    const item = this.find(ref);
+    if (
+      !item ||
+      !active(item) ||
+      !["pending", "queued", "reading", "read", "skipped", "error"].includes(status)
+    )
+      return;
+    item.status = status;
+    if (["read", "skipped"].includes(status)) this.releaseSaved(item);
+    this.changed();
+  }
+
+  skip(id) {
+    const item = this.items.find((entry) => entry.id === id);
+    if (!item) throw new Error("Message is no longer in this session.");
+    const ref = { ...item };
+    item.status = "skipped";
+    this.releaseSaved(item);
+    this.changed();
+    this.emit("cancel", ref);
+  }
+
+  stop({ preserveSaved = false } = {}) {
+    for (const item of this.items.filter(active)) {
+      if (preserveSaved && item.archiveKey) {
+        this.items = this.items.filter((entry) => entry !== item);
+        this.emit("cancel", item);
+      } else this.skip(item.id);
+    }
+    this.changed();
+  }
+
+  replay(id) {
+    const item = this.items.find((entry) => entry.id === id);
+    if (!item) throw new Error("Message is no longer in this session.");
+    if (["queued", "reading"].includes(item.status))
+      throw new Error("This message is already queued or reading.");
+    if (!active(item) && this.items.filter(active).length >= this.maxActive)
+      throw new Error("Read or skip pending replies before adding another replay.");
+    if (
+      item.kind !== "discord" &&
+      this.selectedConversation !== "all" &&
+      item.conversationId !== this.selectedConversation
+    )
+      throw new Error("Select this conversation before replaying.");
+    item.attempt++;
+    item.status = "pending";
+    this.changed();
+    this.emit("dispatch", { ...item });
+    return { ...item };
+  }
+
+  releaseSaved(item) {
+    if (!item.archiveKey) return;
+    try {
+      this.archive.remove(item.archiveKey);
+      delete item.archiveKey;
+    } catch {
+      this.archiveError =
+        "A completed reply could not be removed from local storage. Its saved copy is still available.";
+    }
+  }
+
+  loadSaved() {
+    if (!this.archive) throw new Error("Local readback storage is unavailable.");
+    const room = Math.min(50, this.maxActive - this.items.filter(active).length);
+    if (room <= 0) throw new Error("Read or skip pending replies before loading saved replies.");
+    const excluded = new Set(this.items.map((item) => item.archiveKey).filter(Boolean));
+    const saved = this.archive.load(room, excluded);
+    for (const item of saved) {
+      item.status = "pending";
+      item.attempt++;
+      this.items.push(item);
+      this.conversations.set(item.conversationId, {
+        id: item.conversationId,
+        kind: item.kind,
+        sessionId: item.sessionId,
+        project: item.project || "",
+      });
+    }
+    this.changed(); // Loading never dispatches speech, even after a restart.
+  }
+
+  selectConversation(id) {
+    if (
+      id !== "all" &&
+      (!this.conversations.has(id) || this.conversations.get(id).kind === "discord")
+    ) {
+      throw new Error("Choose an available agent conversation.");
+    }
+    this.selectedConversation = id;
+    for (const item of this.items.filter(active)) {
+      if (item.kind !== "discord" && id !== "all" && item.conversationId !== id) this.skip(item.id);
+    }
+    this.changed();
+  }
+
+  pipeline(update = {}) {
+    if (!update || typeof update !== "object") return;
+    const previous = JSON.stringify(this.processing);
+    if (
+      !["idle", "listening", "transcribing", "cleaning", "sending", "error", "paused"].includes(
+        update.stage
+      )
+    )
+      return;
+    if (update.stage === "listening" && this.processing.stage !== "listening")
+      this.processing.timings = {};
+    this.processing.stage = update.stage;
+    for (const key of ["transcription", "cleanup", "send"]) {
+      const value = update.timings?.[key];
+      if (Number.isFinite(value) && value >= 0) this.processing.timings[key] = value;
+    }
+    if (["idle", "error"].includes(update.stage) && Object.keys(this.processing.timings).length) {
+      this.processing.lastTimings = { ...this.processing.timings };
+    }
+    if (JSON.stringify(this.processing) !== previous) this.changed();
+  }
+}
+
+module.exports = { HandsFreeSession, handsFreeSession: new HandsFreeSession(), RESPONSE_CHANNELS };

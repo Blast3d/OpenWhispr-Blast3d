@@ -5,6 +5,7 @@ const debugLogger = require("./debugLogger");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
 const { shouldSpeakCodexMessage } = require("./codexReadbackFilter");
+const { IncrementalJsonlReader } = require("./incrementalJsonlReader");
 
 // Codex CLI (the engine behind VS Code's "Codex" chat panel) writes every
 // session to a JSONL rollout file under ~/.codex/sessions/**, and appends a
@@ -24,7 +25,7 @@ function getSessionsDir() {
 class CodexReadbackWatcher {
   constructor() {
     this.watcher = null;
-    this.fileOffsets = new Map();
+    this.reader = new IncrementalJsonlReader();
     this.pendingTimers = new Map();
   }
 
@@ -33,7 +34,11 @@ class CodexReadbackWatcher {
 
     const sessionsDir = getSessionsDir();
     if (!fs.existsSync(sessionsDir)) {
-      debugLogger.debug("Codex readback watcher skipped: no sessions dir", { sessionsDir }, "clipboard");
+      debugLogger.debug(
+        "Codex readback watcher skipped: no sessions dir",
+        { sessionsDir },
+        "clipboard"
+      );
       return;
     }
 
@@ -62,7 +67,7 @@ class CodexReadbackWatcher {
     this.watcher = null;
     for (const timer of this.pendingTimers.values()) clearTimeout(timer);
     this.pendingTimers.clear();
-    this.fileOffsets.clear();
+    this.reader.clear();
   }
 
   _onChange(sessionsDir, filename) {
@@ -71,6 +76,12 @@ class CodexReadbackWatcher {
 
     // fs.watch fires multiple events per write burst; coalesce them.
     clearTimeout(this.pendingTimers.get(filePath));
+    this.pendingTimers.delete(filePath);
+    if (this.pendingTimers.size >= this.reader.maxFiles) {
+      const oldest = this.pendingTimers.keys().next().value;
+      clearTimeout(this.pendingTimers.get(oldest));
+      this.pendingTimers.delete(oldest);
+    }
     this.pendingTimers.set(
       filePath,
       setTimeout(() => this._readNewContent(filePath), 150)
@@ -79,44 +90,19 @@ class CodexReadbackWatcher {
 
   _readNewContent(filePath) {
     this.pendingTimers.delete(filePath);
-    let content;
-    try {
-      content = fs.readFileSync(filePath, "utf8");
-    } catch {
-      return; // File renamed/removed between the event and this read.
-    }
-
-    const previousOffset = this.fileOffsets.get(filePath);
-    // The watcher must never announce a response that finished before
-    // OpenWhispr started.  Establish a baseline on its first event rather
-    // than inspecting the existing transcript tail.  Later events will read
-    // only content appended during this OpenWhispr session.
-    if (previousOffset === undefined) {
-      this.fileOffsets.set(filePath, content.length);
-      return;
-    }
-    const readFrom = previousOffset;
-    if (content.length <= readFrom) {
-      // Truncated/rotated rather than appended to; resync from the current end.
-      this.fileOffsets.set(filePath, content.length);
-      return;
-    }
-
-    const newContent = content.slice(readFrom);
-    this.fileOffsets.set(filePath, content.length);
-
-    for (const line of newContent.split("\n")) {
+    const result = this.reader.poll(filePath, (line, state) => {
       const trimmed = line.trim();
-      if (!trimmed) continue;
+      if (!trimmed) return;
       let entry;
       try {
         entry = JSON.parse(trimmed);
       } catch {
-        continue;
+        return;
       }
-      if (entry?.type !== "event_msg" || entry.payload?.type !== "task_complete") continue;
+      if (entry?.type === "session_meta") state.metadata = entry.payload || {};
+      if (entry?.type !== "event_msg" || entry.payload?.type !== "task_complete") return;
       const text = String(entry.payload.last_agent_message || "").trim();
-      if (!text) continue;
+      if (!text) return;
       // Not every session under ~/.codex/sessions is a conversation: Codex's
       // command-approval evaluator emits final "answers" that are raw JSON
       // policy decisions, one per approved command. Reading those aloud is
@@ -127,15 +113,24 @@ class CodexReadbackWatcher {
           { textLength: text.length, preview: text.slice(0, 60) },
           "clipboard"
         );
-        continue;
+        return;
       }
       const spokenText = truncateForSpeech(text);
-      if (!spokenText) continue;
-      debugLogger.info("Codex response ready for readback", { textLength: spokenText.length }, "clipboard");
-      broadcastToWindows("codex-response-ready", { text: spokenText });
-    }
+      if (!spokenText) return;
+      debugLogger.info(
+        "Codex response ready for readback",
+        { textLength: spokenText.length },
+        "clipboard"
+      );
+      const metadata = state.metadata;
+      broadcastToWindows("codex-response-ready", {
+        text: spokenText,
+        sessionId: metadata.id || path.basename(filePath, ".jsonl"),
+        project: metadata.cwd || "",
+      });
+    });
+    if (result.hasMore) this._onChange(path.dirname(filePath), path.basename(filePath));
   }
 }
 
 module.exports = new CodexReadbackWatcher();
-

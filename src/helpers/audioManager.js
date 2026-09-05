@@ -405,6 +405,7 @@ class AudioManager {
     this.onStateChange = null;
     this.onError = null;
     this.onTranscriptionComplete = null;
+    this.onPipelineStatus = null;
     this.onPartialTranscript = null;
     this.micCaptureStatus = "inactive";
     this.cachedApiKey = null;
@@ -655,6 +656,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     onPartialTranscript,
     onStreamingCommit,
     onTranslationFallback,
+    onPipelineStatus,
   }) {
     this.onStateChange = onStateChange;
     this.onError = onError;
@@ -663,6 +665,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.onPartialTranscript = onPartialTranscript;
     this.onStreamingCommit = onStreamingCommit;
     this.onTranslationFallback = onTranslationFallback;
+    this.onPipelineStatus = onPipelineStatus;
   }
 
   // Fail-open: translation degraded/failed but raw text is still pasted. Surface why.
@@ -1584,6 +1587,101 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return Math.sqrt(sum / this._levelData.length);
   }
 
+  getCapturedAudioBytes() {
+    const groups = this.isStreaming
+      ? [this.streamingFallbackChunks, this._streamingFallbackSegments]
+      : [this.audioChunks, this._batchSegments];
+    let bytes = 0;
+    for (const parts of groups) for (const part of parts || []) bytes += part?.size || 0;
+    return bytes;
+  }
+
+  async saveSafetyRecovery() {
+    if (!this._safetyRecording?.length) return { success: true };
+    try {
+      const parts = [];
+      for (const blob of this._safetyRecording) {
+        parts.push({ buffer: await blob.arrayBuffer(), mimeType: blob.type || "audio/webm" });
+      }
+      const result = await window.electronAPI.saveRecordingRecovery?.(parts);
+      if (!result?.success) throw new Error(result?.error || "Recovery storage is unavailable. Restart after updating the app.");
+      this._safetyRecording = null;
+      return result;
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  }
+
+  async resumeAfterCaptureSafety() {
+    if (!this.captureSafetyPaused) return true;
+    if (this._safetyPausePromise) await this._safetyPausePromise;
+    const result = await this.saveSafetyRecovery();
+    if (!result.success) {
+      this.onError?.({ title: "Recording is safely paused", description: `Audio remains in memory. Free disk space and retry before starting again. ${result.error}` });
+      return false;
+    }
+    this.captureSafetyPaused = false;
+    return true;
+  }
+
+  pauseRecordingForSafety(reason) {
+    if (this._safetyPausePromise) return this._safetyPausePromise;
+    if (!this.isRecording) return Promise.resolve(false);
+    this.captureSafetyPaused = true;
+    this.isRecording = false;
+    this.isProcessing = true;
+    this.micRecovery.stop();
+    this.preparedMicCapture?.cancel();
+    this.micStreamHold?.drop();
+    const streaming = this.isStreaming;
+    const recorder = streaming ? this.streamingFallbackRecorder : this.mediaRecorder;
+    const chunks = streaming ? this.streamingFallbackChunks : this.audioChunks;
+    const previous = [...(streaming ? this._streamingFallbackSegments : this._batchSegments) || []];
+    if (streaming) this.cleanupStreamingListeners(this._activeStreamingSessionId);
+    this.onStateChange?.({ isRecording: false, isProcessing: true, isStreaming: streaming });
+    const pause = (async () => {
+      // Replace the normal onstop before stopping: it must never run cleanup,
+      // transcription or the target-send path. Retain the final dataavailable.
+      if (recorder?.state === "recording" || recorder?.state === "paused") {
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 1500);
+          recorder.onstop = () => { clearTimeout(timer); resolve(); };
+          try { recorder.stop(); } catch { clearTimeout(timer); resolve(); }
+        });
+      }
+      recorder?.stream?.getTracks().forEach((track) => track.stop());
+      if (recorder) { recorder.ondataavailable = null; recorder.onstop = null; }
+      const tail = new Blob(chunks || [], { type: recorder?.mimeType || this.recordingMimeType || "audio/webm" });
+      this._safetyRecording = [...previous, tail].filter((part) => part?.size > 0);
+      if (streaming) await this.cancelStreamingRecording();
+      else {
+        this.teardownSpeechGate();
+        await this.cleanupPreview({ dismiss: true });
+        this.mediaRecorder = null;
+        this.audioChunks = [];
+        this._batchSegments = [];
+      }
+      this.recordingStartTime = null;
+      this._markCaptureStreamReleased();
+      const result = await this.saveSafetyRecovery();
+      logger.warn("Capture safety limit reached; audio not sent", { reason, recovered: result.success }, "audio");
+      this.onError?.({
+        title: "Listening paused at the recording safety limit",
+        description: result.success
+          ? `Nothing was transcribed or sent. Recovery audio: ${result.folderPath || "no audio captured"}. Press Retry or your dictation hotkey to resume.`
+          : `Nothing was sent. Captured audio remains in memory; do not close the app. Free disk space and press Retry to save it. ${result.error}`,
+      });
+      return result.success;
+    })();
+    this._safetyPausePromise = pause.finally(() => {
+      this.isRecording = false;
+      this.isProcessing = false;
+      this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
+      this._safetyPausePromise = null;
+    });
+    return this._safetyPausePromise;
+  }
+
   cancelRecording() {
     this.micRecovery.stop();
     if (this._rotatingBatchRecorder) {
@@ -2295,6 +2393,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async processWithReasoningModel(text, model, agentName, config) {
+    this.onPipelineStatus?.({ stage: "cleaning" });
     if (config?.requiresAgent) this.assertAgentAllowedByPolicy();
     logger.logReasoning("CALLING_REASONING_SERVICE", {
       model,
@@ -3050,6 +3149,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
       const cleanupCloudMode = settings.cleanupCloudMode || "openwhispr";
 
+      if (route.kind !== "none") this.onPipelineStatus?.({ stage: "cleaning" });
+
       try {
         if (route.kind === "agent") {
           const reasoned = await this.processAgentCommand(
@@ -3773,6 +3874,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       isStreamingStartInProgress: this.streamingStartInProgress,
       isFinalizingStreaming: Boolean(this._streamingStopPromise),
       micCaptureStatus: this.micCaptureStatus,
+      isCaptureSafetyPaused: !!this.captureSafetyPaused,
     };
   }
 
@@ -4639,6 +4741,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const rawStreamingText = finalText;
 
     let usedCloudReasoning = false;
+    let streamingCleanupMs = 0;
+    let fallbackTimings;
     if (finalText) {
       const reasoningStart = performance.now();
       const agentName = localStorage.getItem("agentName") || null;
@@ -4656,6 +4760,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.notifyTranslationFallback("unreachable");
       }
       const cleanupCloudMode = stSettings.cleanupCloudMode || "openwhispr";
+
+      if (route.kind !== "none") this.onPipelineStatus?.({ stage: "cleaning" });
 
       try {
         if (route.kind === "agent") {
@@ -4785,6 +4891,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         if (route.kind === "cleanup") recordCleanupFailure(reasonError.message);
         if (route.kind === "agent") this._notifyAgentReasoningFailed();
       }
+      streamingCleanupMs = Math.round(performance.now() - reasoningStart);
       if (wasCancelled()) return true;
     }
 
@@ -4818,6 +4925,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               : await this.processWithOpenAIAPI(fallbackBlob, { durationSeconds }, wasCancelled);
           if (wasCancelled()) return true;
           if (batchResult?.text) {
+            fallbackTimings = batchResult.timings;
             finalText = batchResult.text;
             usedBatchFallback = true;
             batchWarning = batchResult.warning || null;
@@ -4851,6 +4959,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         text: finalText,
         rawText: rawStreamingText || finalText,
         source: `${this.getStreamingProviderName()}-streaming`,
+        timings: usedBatchFallback ? fallbackTimings : {
+          transcriptionProcessingDurationMs: streamingSttProcessingMs,
+          reasoningProcessingDurationMs: streamingCleanupMs,
+        },
         ...this._takePendingResultExtras(),
         ...(batchWarning ? { warning: batchWarning } : {}),
       });
@@ -5072,6 +5184,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.onTranscriptionComplete = null;
     this.onPartialTranscript = null;
     this.onStreamingCommit = null;
+    this.onPipelineStatus = null;
     if (this._onApiKeyChanged) {
       window.removeEventListener("api-key-changed", this._onApiKeyChanged);
     }

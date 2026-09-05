@@ -75,6 +75,8 @@ import {
 } from "../helpers/translationChain";
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
 import HistoryView from "./HistoryView";
+import HandsFreeDashboard, { HandsFreeStatusStrip } from "./HandsFreeDashboard";
+import { useHandsFreeState } from "../hooks/useHandsFreeState";
 import BackgroundActionToastListener from "./notes/BackgroundActionToastListener";
 import SpaceSyncToastListener from "./notes/SpaceSyncToastListener";
 import { syncService } from "../services/SyncService.js";
@@ -136,6 +138,11 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   const showDiscarded = useShowDiscarded();
   const [showCloudMigrationBanner, setShowCloudMigrationBanner] = useState(false);
   const [activeView, setActiveView] = useState<ControlPanelView>("home");
+  const handsFree = useHandsFreeState();
+  const [handsFreeVisited, setHandsFreeVisited] = useState(false);
+  useEffect(() => {
+    if (activeView === "hands-free") setHandsFreeVisited(true);
+  }, [activeView]);
   const {
     collapsed: sidebarCollapsed,
     peek: sidebarPeek,
@@ -1077,7 +1084,25 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
               </div>
             )}
           </div>
+          {platform === "win32" && !isMeetingMode && (
+            <HandsFreeStatusStrip state={handsFree.state} />
+          )}
           <div className="flex-1 overflow-y-auto pt-1">
+            {(activeView === "hands-free" || handsFreeVisited) && (
+              <div hidden={activeView !== "hands-free"}>
+                {handsFree.error && (
+                  <p role="alert" className="px-6 text-sm text-destructive">{handsFree.error}</p>
+                )}
+                <HandsFreeDashboard
+                  state={handsFree.state}
+                  onAction={handsFree.action}
+                  onOpenSettings={() => {
+                    setSettingsSection("general");
+                    setShowSettings(true);
+                  }}
+                />
+              </div>
+            )}
             {updateRequiredByOrg && (
               <div className="max-w-3xl mx-auto w-full mb-3">
                 <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3">

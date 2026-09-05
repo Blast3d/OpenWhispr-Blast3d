@@ -5,9 +5,10 @@ const debugLogger = require("./debugLogger");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
 const {
-  extractFinalAssistantTextFromContent,
-  newContentHasSuccessfulTurnEnd,
+  collectAssistantText,
+  isSuccessfulTurnEnd,
 } = require("./cursorTranscript");
+const { IncrementalJsonlReader } = require("./incrementalJsonlReader");
 
 // Cursor writes every agent chat to JSONL under
 // ~/.cursor/projects/<project>/agent-transcripts/<id>/<id>.jsonl and appends
@@ -27,7 +28,7 @@ function isTranscriptFile(relativePath) {
 class CursorReadbackWatcher {
   constructor() {
     this.watcher = null;
-    this.fileOffsets = new Map();
+    this.reader = new IncrementalJsonlReader();
     this.pendingTimers = new Map();
   }
 
@@ -65,7 +66,7 @@ class CursorReadbackWatcher {
     this.watcher = null;
     for (const timer of this.pendingTimers.values()) clearTimeout(timer);
     this.pendingTimers.clear();
-    this.fileOffsets.clear();
+    this.reader.clear();
   }
 
   _onChange(projectsDir, filename) {
@@ -73,6 +74,12 @@ class CursorReadbackWatcher {
     const filePath = path.join(projectsDir, filename);
 
     clearTimeout(this.pendingTimers.get(filePath));
+    this.pendingTimers.delete(filePath);
+    if (this.pendingTimers.size >= this.reader.maxFiles) {
+      const oldest = this.pendingTimers.keys().next().value;
+      clearTimeout(this.pendingTimers.get(oldest));
+      this.pendingTimers.delete(oldest);
+    }
     this.pendingTimers.set(
       filePath,
       setTimeout(() => this._readNewContent(filePath), 200)
@@ -81,33 +88,26 @@ class CursorReadbackWatcher {
 
   _readNewContent(filePath) {
     this.pendingTimers.delete(filePath);
-    let content;
-    try {
-      content = fs.readFileSync(filePath, "utf8");
-    } catch {
-      return;
+    const result = this.reader.poll(filePath, (line, state) => {
+      let entry;
+      try { entry = JSON.parse(line); } catch { return; }
+      if (entry?.role === "user" || entry?.type === "user") state.assistantText = "";
+      const text = collectAssistantText(entry);
+      if (text) state.assistantText = truncateForSpeech(text).slice(0, 12000);
+      if (entry?.type !== "turn_ended") return;
+      const spokenText = state.assistantText;
+      state.assistantText = "";
+      if (!isSuccessfulTurnEnd(entry) || !spokenText) return;
+      debugLogger.info("Cursor response ready for readback", { textLength: spokenText.length }, "clipboard");
+      broadcastToWindows("cursor-response-ready", {
+        text: spokenText,
+        sessionId: path.basename(filePath, ".jsonl"),
+        project: path.basename(path.dirname(path.dirname(path.dirname(filePath)))),
+      });
+    });
+    if (result.hasMore) {
+      this.pendingTimers.set(filePath, setTimeout(() => this._readNewContent(filePath), 200));
     }
-
-    const previousOffset = this.fileOffsets.get(filePath);
-    if (previousOffset === undefined) {
-      this.fileOffsets.set(filePath, content.length);
-      return;
-    }
-    if (content.length <= previousOffset) {
-      this.fileOffsets.set(filePath, content.length);
-      return;
-    }
-
-    const newContent = content.slice(previousOffset);
-    this.fileOffsets.set(filePath, content.length);
-    if (!newContentHasSuccessfulTurnEnd(newContent)) return;
-
-    const text = extractFinalAssistantTextFromContent(content);
-    if (!text) return;
-    const spokenText = truncateForSpeech(text);
-    if (!spokenText) return;
-    debugLogger.info("Cursor response ready for readback", { textLength: spokenText.length }, "clipboard");
-    broadcastToWindows("cursor-response-ready", { text: spokenText });
   }
 }
 

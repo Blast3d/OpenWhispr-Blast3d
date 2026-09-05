@@ -315,6 +315,8 @@ class CliBridge {
           }
           broadcastToWindows("claude-code-response-ready", {
             text: truncateForSpeech(text),
+            sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 512) : "",
+            project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
           });
           return { data: { accepted: true } };
         },
@@ -334,6 +336,8 @@ class CliBridge {
           }
           broadcastToWindows("cursor-response-ready", {
             text: truncateForSpeech(text),
+            sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 512) : "",
+            project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
           });
           return { data: { accepted: true } };
         },

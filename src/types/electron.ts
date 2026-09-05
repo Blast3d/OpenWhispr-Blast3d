@@ -3,6 +3,7 @@ import type { TinfoilCatalogModel } from "../models/tinfoilModels";
 import type { UsageResponse } from "../lib/usageStore";
 import type { OrgPolicy } from "./policy";
 import type { ManagedEnterpriseConfig } from "./enterpriseIdentity";
+import type { HandsFreeState, HandsFreeAction, ReadbackItem, ContactDocument } from "./handsFree";
 
 export type LocalTranscriptionProvider = "whisper" | "nvidia";
 
@@ -921,6 +922,18 @@ declare global {
         options?: { interrupt?: boolean; queue?: boolean; rate?: number; volume?: number; timeoutMs?: number; piperOutputDevice?: string }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
+      saveRecordingRecovery?: (parts: { buffer: ArrayBuffer; mimeType: string }[]) => Promise<{ success: boolean; folderPath?: string; error?: string }>;
+      getHandsFreeState?: (since?: { version: number; targetKey?: string }) => Promise<HandsFreeState | null>;
+      handsFreeAction?: (action: HandsFreeAction) => Promise<HandsFreeState>;
+      canReadHandsFreeMessage?: (ref: ReadbackItem) => Promise<boolean>;
+      reportHandsFreeReadback?: (ref: ReadbackItem, status: string) => void;
+      reportHandsFreePipeline?: (update: HandsFreeState["pipeline"]) => void;
+      readApprovedContacts?: () => Promise<ContactDocument>;
+      saveApprovedContacts?: (input: ContactDocument) => Promise<ContactDocument>;
+      onHandsFreeState?: (callback: (state: HandsFreeState) => void) => () => void;
+      onHandsFreeReadbackReady?: (callback: (item: ReadbackItem) => void) => () => void;
+      onHandsFreeReadbackCancel?: (callback: (item: ReadbackItem) => void) => () => void;
+      onApprovedContactsChanged?: (callback: () => void) => () => void;
       getChannelStatus?: () => Promise<{
         success: boolean;
         kind?: string;

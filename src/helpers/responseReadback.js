@@ -293,6 +293,7 @@ function getConfiguredDiscordReadbackContact() {
 
   const contact = resolveApprovedContact(alias, "discord");
   if (!contact.success) return { success: false, error: contact.error || "approved_discord_contact_invalid" };
+  if (contact.readbackEnabled === false) return { success: false, error: "contact_readback_disabled" };
 
   const expectedAuthors = normalizeDiscordReadbackAuthors(contact.readbackAuthors);
   if (expectedAuthors.length === 0) {

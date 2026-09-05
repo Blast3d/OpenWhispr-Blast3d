@@ -62,7 +62,8 @@ function resolveApprovedContact(alias, platform) {
     return { success: false, error: "contact_registry_invalid", detail: registry.error };
   }
   const matches = registry.contacts.filter(
-    (contact) => normalizeContactAlias(contact?.alias) === normalizedAlias
+    (contact) => [contact?.alias, ...(Array.isArray(contact?.aliases) ? contact.aliases : [])]
+      .some((value) => normalizeContactAlias(value) === normalizedAlias)
   );
   if (matches.length === 0) return { success: false, error: "contact_not_approved" };
   if (matches.length > 1) return { success: false, error: "contact_alias_ambiguous" };
@@ -90,7 +91,8 @@ function resolveApprovedContact(alias, platform) {
 
   return {
     success: true,
-    alias: normalizedAlias,
+    alias: normalizeContactAlias(contact.alias),
+    readbackEnabled: contact.readbackEnabled !== false,
     displayName,
     userId,
     channelId: platform === "discord" ? readOptionalSnowflake(platformIdentity.channelId) : "",

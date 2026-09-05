@@ -32,12 +32,13 @@ function loadModelManager() {
   };
 
   try {
-    // modelManagerBridge requires modelDirUtils lazily (inside getModelsDir),
-    // after this mock is uninstalled — load it now so its electron binding is
-    // the stub and modelsDir resolves inside the per-test temp home instead of
-    // the real ~/.cache/openwhispr.
-    require("../../src/helpers/modelDirUtils.js");
-    return require("../../src/helpers/modelManagerBridge.js").default;
+    // Mock the cache boundary, not just Electron home: Windows USERPROFILE
+    // and explicit cache overrides otherwise inspect real installed models.
+    const cacheRoot = path.join(electronHome, ".cache", "openwhispr");
+    require("../../src/helpers/modelDirUtils.js").getCacheRoot = () => cacheRoot;
+    const manager = require("../../src/helpers/modelManagerBridge.js").default;
+    assert.equal(manager.getModelsDir(), path.join(electronHome, ".cache", "openwhispr", "models"));
+    return manager;
   } finally {
     Module._load = originalLoad;
   }

@@ -331,6 +331,8 @@ src/assets/Assets.car
 # Local/private voice contact registry
 docs/grill-with-docs/contacts.local.json
 contacts.local.json
+contacts.local.json.bak-*
+contacts.local.json.tmp-*
 
 # Local Piper runtime and voice downloads
 resources/tts/piper/

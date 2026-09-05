@@ -43,9 +43,15 @@ function loadChain() {
   };
 
   try {
-    require("../../src/helpers/modelDirUtils.js");
+    // Never let USERPROFILE or an inherited cache override reach real models.
+    const cacheRoot = path.join(electronHome, ".cache", "openwhispr");
+    require("../../src/helpers/modelDirUtils.js").getCacheRoot = () => cacheRoot;
     const bridge = require("../../src/services/localReasoningBridge.js").default;
     const modelManager = require("../../src/helpers/modelManagerBridge.js").default;
+    assert.equal(
+      modelManager.getModelsDir(),
+      path.join(electronHome, ".cache", "openwhispr", "models")
+    );
     return { bridge, modelManager };
   } finally {
     Module._load = originalLoad;

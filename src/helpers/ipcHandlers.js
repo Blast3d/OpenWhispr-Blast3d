@@ -1534,6 +1534,13 @@ class IPCHandlers {
   }
 
   setupHandlers() {
+    require("./handsFreeIpc").registerHandsFreeIpc({
+      ipcMain,
+      windowManager: this.windowManager,
+      broadcast: broadcastToWindows,
+      stopSpeech,
+      archiveDirectory: path.join(app.getPath("userData"), "readback-overflow"),
+    });
     ipcMain.handle("onboarding-set-window-mode", (_event, mode) =>
       this.windowManager.setOnboardingWindowMode(mode)
     );
@@ -1771,6 +1778,12 @@ class IPCHandlers {
     });
 
     // Audio storage handlers
+    ipcMain.handle("save-recording-recovery", async (event, parts) => {
+      if (event.sender !== this.windowManager.mainWindow?.webContents)
+        throw new Error("Recovery audio is restricted to the dictation window.");
+      const { saveRecordingRecovery } = require("./recordingRecovery");
+      return saveRecordingRecovery(path.join(app.getPath("userData"), "recording-recovery"), parts);
+    });
     ipcMain.handle("save-transcription-audio", async (event, id, audioBuffer, metadata) => {
       const transcription = this.databaseManager.getTranscriptionById(id);
       const timestamp = transcription?.timestamp || null;
@@ -3036,6 +3049,7 @@ class IPCHandlers {
     });
 
     ipcMain.handle("start-discord-contact-readback", async () => {
+      require("./handsFreeIpc").reconcileDiscordReadback();
       return discordReadbackWatcher.start({ clipboardManager: this.clipboardManager });
     });
 
