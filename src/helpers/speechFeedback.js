@@ -6,14 +6,20 @@ const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { toSpokenText } = require("./speechTextSanitizer");
 
-const MAX_SPEECH_CHARS = 2500;
+const MAX_SPEECH_CHUNK_CHARS = 2500;
+const MAX_SPEECH_INPUT_CHARS = 100000;
 const DEFAULT_TIMEOUT_MS = 8000;
+const PIPER_SYNTHESIS_TIMEOUT_MS = 120000;
+const PLAYBACK_GRACE_MS = 10000;
+const MAX_PLAYBACK_MS = 30 * 60 * 1000;
 const DEFAULT_PIPER_DIR = path.resolve(__dirname, "../../resources/tts/piper");
 const DEFAULT_PIPER_EXE = path.join(DEFAULT_PIPER_DIR, "piper", "piper.exe");
 const DEFAULT_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-lessac-high.onnx");
 
 const POWERSHELL_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const activeSpeechProcesses = new Set();
+const activePromptSpeech = new Set();
+const SPEECH_PIPER_CONFIG = Symbol("speechPiperConfig");
 let queuedSpeech = Promise.resolve();
 let speechQueueGeneration = 0;
 
@@ -172,8 +178,29 @@ function normalizeSpeechText(text) {
   // the line structure to tell a heading from a bullet from a code fence.
   return toSpokenText(text)
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MAX_SPEECH_CHARS);
+    .trim();
+}
+
+function splitSpeechText(message) {
+  const chunks = [];
+  let rest = message;
+  while (rest.length > MAX_SPEECH_CHUNK_CHARS) {
+    const window = rest.slice(0, MAX_SPEECH_CHUNK_CHARS + 1);
+    const sentenceBreaks = [...window.matchAll(/[.!?]\s/g)];
+    let end = sentenceBreaks.at(-1)?.index + 1;
+    if (!Number.isFinite(end) || end < MAX_SPEECH_CHUNK_CHARS / 2) {
+      end = window.lastIndexOf(" ");
+    }
+    if (end <= 0) {
+      end = MAX_SPEECH_CHUNK_CHARS;
+      // A very long token may need splitting; retain both UTF-16 halves together.
+      if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end -= 1;
+    }
+    chunks.push(rest.slice(0, end).trim());
+    rest = rest.slice(end).trimStart();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
 }
 
 function stopSpeech() {
@@ -187,21 +214,45 @@ function stopSpeech() {
 }
 
 function resolvePiperConfig(options = {}) {
+  if (options[SPEECH_PIPER_CONFIG]) return options[SPEECH_PIPER_CONFIG];
   const exePath =
     options.piperPath || process.env.OPENWHISPR_PIPER_PATH || DEFAULT_PIPER_EXE;
-  const voicePath =
-    options.piperVoice || process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE;
+  const voicePath = options.speakerRole === "helper"
+    ? String(process.env.OPENWHISPR_HELPER_PIPER_VOICE || "").trim()
+    : options.piperVoice || process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE;
   const outputDevice =
     options.piperOutputDevice || process.env.OPENWHISPR_PIPER_OUTPUT_DEVICE || "";
-  return { exePath, voicePath, outputDevice };
+  return {
+    exePath, voicePath, outputDevice,
+    ...(options.speakerRole === "helper" ? {
+      mainVoicePath: process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE,
+    } : {}),
+  };
+}
+
+function helperPiperConfigError({ exePath, voicePath, mainVoicePath }) {
+  if (!voicePath) return "helper_piper_voice_not_configured";
+  const sameVoice = (main) => main && path.resolve(main).toLowerCase() === path.resolve(voicePath).toLowerCase();
+  if (sameVoice(mainVoicePath) || sameVoice(process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE)) {
+    return "helper_piper_voice_not_distinct";
+  }
+  if (!fs.existsSync(exePath)) return "helper_piper_executable_unavailable";
+  if (!fs.existsSync(voicePath)) return "helper_piper_voice_unavailable";
+  if (!fs.existsSync(`${voicePath}.json`)) return "helper_piper_voice_config_unavailable";
+  return null;
 }
 
 function isPiperAvailable(options = {}) {
-  const { exePath, voicePath } = resolvePiperConfig(options);
+  const config = resolvePiperConfig(options);
+  if (options.speakerRole === "helper") return !helperPiperConfigError(config);
+  const { exePath, voicePath } = config;
   return fs.existsSync(exePath) && fs.existsSync(voicePath);
 }
 
 function selectedSpeechBackend(options = {}) {
+  // Helpers have a deliberately distinct local voice. Never let a global SAPI
+  // setting or an ordinary speech option make them impersonate the main agent.
+  if (options.speakerRole === "helper") return "piper-only";
   return String(
     options.backend || process.env.OPENWHISPR_TTS_BACKEND || "piper-only"
   ).toLowerCase();
@@ -279,6 +330,40 @@ function Test-OpenWhisprAlive {
   if ($parentPid -le 0) { return $true }
   return [bool](Get-Process -Id $parentPid -ErrorAction SilentlyContinue)
 }
+function Get-OpenWhisprWaveDurationMs {
+  param([string]$Path)
+  $reader = New-Object System.IO.BinaryReader ([System.IO.File]::OpenRead($Path))
+  try {
+    if ([System.Text.Encoding]::ASCII.GetString($reader.ReadBytes(4)) -ne 'RIFF') { throw 'Invalid Piper WAV header' }
+    [void]$reader.ReadUInt32()
+    if ([System.Text.Encoding]::ASCII.GetString($reader.ReadBytes(4)) -ne 'WAVE') { throw 'Invalid Piper WAV format' }
+    $byteRate = 0
+    $dataSize = -1L
+    for ($count = 0; $reader.BaseStream.Position + 8 -le $reader.BaseStream.Length -and $count -lt 128; $count++) {
+      $kind = [System.Text.Encoding]::ASCII.GetString($reader.ReadBytes(4))
+      $size = [long]$reader.ReadUInt32()
+      $body = $reader.BaseStream.Position
+      if ($body + $size -gt $reader.BaseStream.Length) { throw 'Incomplete Piper WAV data' }
+      if ($kind -eq 'fmt ') {
+        if ($size -lt 16 -or $reader.ReadUInt16() -ne 1) { throw 'Piper WAV must be PCM audio' }
+        [void]$reader.ReadUInt16()
+        [void]$reader.ReadUInt32()
+        $byteRate = $reader.ReadUInt32()
+      } elseif ($kind -eq 'data') {
+        $dataSize = $size
+      }
+      if ($byteRate -gt 0 -and $dataSize -ge 0) {
+        $durationMs = [long][Math]::Ceiling(1000.0 * $dataSize / $byteRate)
+        if ($durationMs -gt ${MAX_PLAYBACK_MS}) { throw 'Piper audio exceeds playback limit' }
+        return $durationMs
+      }
+      $reader.BaseStream.Position = $body + $size + ($size % 2)
+    }
+    throw 'Piper WAV duration unavailable'
+  } finally {
+    $reader.Dispose()
+  }
+}
 try {
   $previousErrorActionPreference = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
@@ -287,6 +372,10 @@ try {
   $ErrorActionPreference = $previousErrorActionPreference
   if ($piperExitCode -ne 0 -or -not (Test-Path -LiteralPath $wavPath)) { exit 20 }
   if (-not (Test-OpenWhisprAlive)) { exit 0 }
+  $durationMs = Get-OpenWhisprWaveDurationMs $wavPath
+  [Console]::Out.WriteLine()
+  [Console]::Out.WriteLine('OPENWHISPR_PIPER_READY:' + $durationMs)
+  [Console]::Out.Flush()
   if ([string]::IsNullOrWhiteSpace($outputDevice)) {
     Add-Type -AssemblyName System.Windows.Forms
     $player = New-Object System.Media.SoundPlayer $wavPath
@@ -309,8 +398,12 @@ ${NAMED_WAVE_OUT_PLAYER_SOURCE}
 function runPowerShellSpeech(script, message, timeoutMs, label) {
   return new Promise((resolve) => {
     let stderr = "";
+    let stdout = "";
     let settled = false;
     let child;
+    let timer;
+    let playbackStarted = false;
+    const followWaveDuration = label === "piper" && timeoutMs === undefined;
 
     const finish = (result) => {
       if (settled) return;
@@ -318,6 +411,14 @@ function runPowerShellSpeech(script, message, timeoutMs, label) {
       clearTimeout(timer);
       activeSpeechProcesses.delete(child);
       resolve(result);
+    };
+    const armTimeout = (delayMs, phase) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        killProcess(child, "SIGKILL");
+        debugLogger.warn("Spoken feedback timed out", { backend: label, phase, timeoutMs: delayMs }, "clipboard");
+        finish({ success: false, backend: label, error: "spoken_feedback_timeout" });
+      }, delayMs);
     };
 
     try {
@@ -333,23 +434,38 @@ function runPowerShellSpeech(script, message, timeoutMs, label) {
           "-Command",
           script,
         ],
-        { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] }
+        { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }
       );
     } catch (error) {
       return resolve({ success: false, backend: label, error: error.message });
     }
 
     trackSpeechProcess(child);
-    const timer = setTimeout(() => {
-      killProcess(child, "SIGKILL");
-      finish({ success: false, backend: label, error: "spoken_feedback_timeout" });
-    }, timeoutMs);
+    armTimeout(followWaveDuration ? PIPER_SYNTHESIS_TIMEOUT_MS : timeoutMs, followWaveDuration ? "synthesis" : "speech");
+
+    child.stdout?.on("data", (data) => {
+      if (!followWaveDuration || playbackStarted || settled) return;
+      // Only retain enough ASCII output to recognize our own stage marker.
+      stdout = (stdout + data.toString()).slice(-4096);
+      const ready = stdout.match(/(?:^|\n)OPENWHISPR_PIPER_READY:(\d+)\r?\n/);
+      if (!ready) return;
+      playbackStarted = true;
+      const durationMs = Number(ready[1]);
+      if (Number.isSafeInteger(durationMs) && durationMs >= 0 && durationMs <= MAX_PLAYBACK_MS) {
+        armTimeout(durationMs + PLAYBACK_GRACE_MS, "playback");
+        debugLogger.debug("Piper playback ready", { durationMs, textLength: message.length }, "clipboard");
+      } else {
+        killProcess(child, "SIGKILL");
+        finish({ success: false, backend: label, error: "piper_audio_duration_unavailable" });
+      }
+    });
 
     child.stderr?.on("data", (data) => {
-      stderr += data.toString();
+      stderr = (stderr + data.toString()).slice(-4096);
     });
     child.on("error", (error) => finish({ success: false, backend: label, error: error.message }));
     child.on("close", (code) => {
+      if (settled) return;
       const error = stderr.trim();
       if (code === 0) {
         finish({ success: true, backend: label });
@@ -372,7 +488,12 @@ function speakWithSapi(message, options, timeoutMs) {
 }
 
 function speakWithPiper(message, options, timeoutMs) {
-  const { exePath, voicePath, outputDevice } = resolvePiperConfig(options);
+  const config = resolvePiperConfig(options);
+  if (options.speakerRole === "helper") {
+    const error = helperPiperConfigError(config);
+    if (error) return Promise.resolve({ success: false, backend: "piper", error });
+  }
+  const { exePath, voicePath, outputDevice } = config;
   if (!fs.existsSync(exePath) || !fs.existsSync(voicePath)) {
     return Promise.resolve({ success: false, backend: "piper", error: "piper_unavailable" });
   }
@@ -395,37 +516,79 @@ function speakWithPiper(message, options, timeoutMs) {
 }
 
 async function speakTextNow(text, options = {}) {
+  if (String(text ?? "").length > MAX_SPEECH_INPUT_CHARS) {
+    return { success: false, error: "spoken_feedback_text_too_long" };
+  }
   const message = normalizeSpeechText(text);
   if (!message) return { success: true, skipped: true };
+  if (message.length > MAX_SPEECH_INPUT_CHARS) {
+    return { success: false, error: "spoken_feedback_text_too_long" };
+  }
 
   if (process.platform !== "win32") {
     return { success: false, error: "spoken_feedback_unsupported_platform" };
   }
 
-  if (activeSpeechProcesses.size > 0 && options.interrupt !== false) {
+  // An interrupt also supersedes readbacks admitted but not yet started, when
+  // there may be no child process to kill.
+  if (options.interrupt !== false) {
     stopSpeech();
   }
 
-  const estimatedSpeechMs = Math.max(DEFAULT_TIMEOUT_MS, Math.ceil(message.length / 10) * 1000);
-  const timeoutMs = clampNumber(options.timeoutMs, 1000, 30000, estimatedSpeechMs);
+  const generation = speechQueueGeneration;
   const backend = selectedSpeechBackend(options);
-
-  if (backend === "sapi") {
-    return speakWithSapi(message, options, timeoutMs);
+  const chunks = splitSpeechText(message);
+  debugLogger.debug("Spoken feedback queued for playback", {
+    backend, textLength: message.length, chunks: chunks.length,
+    speakerRole: options.speakerRole === "helper" ? "helper" : "main",
+  }, "clipboard");
+  for (const chunk of chunks) {
+    if (generation !== speechQueueGeneration) return { success: true, skipped: true };
+    const estimatedSpeechMs = Math.max(DEFAULT_TIMEOUT_MS, Math.ceil(chunk.length / 10) * 1000);
+    const hasTimeout = options.timeoutMs != null && Number.isFinite(Number(options.timeoutMs));
+    const timeoutMs = hasTimeout
+      ? clampNumber(options.timeoutMs, 1000, MAX_PLAYBACK_MS, estimatedSpeechMs)
+      : backend === "sapi" ? estimatedSpeechMs : undefined;
+    const result = backend === "sapi"
+      ? await speakWithSapi(chunk, options, timeoutMs)
+      : await speakWithPiper(chunk, options, timeoutMs);
+    if (generation !== speechQueueGeneration) return { success: true, skipped: true };
+    if (!result.success || result.skipped) return result;
   }
-
-  return speakWithPiper(message, options, timeoutMs);
+  return { success: true, backend: backend === "sapi" ? "sapi" : "piper" };
 }
 
 // Final agent answers can arrive together (for example Hermes and Codex).
 // Serialize only callers that opt in: prompts such as "Paused" still need to
 // interrupt immediately, while readbacks must never talk over one another.
 function speakText(text, options = {}) {
-  if (options.queue !== true) return speakTextNow(text, options);
+  // Resolve once at request admission, before a FIFO wait or a chunk boundary.
+  // Request-local snapshots keep helper/main voices and output endpoints stable
+  // without ever swapping the process-wide environment to select a speaker.
+  const speechOptions = {
+    ...options,
+    backend: selectedSpeechBackend(options),
+    [SPEECH_PIPER_CONFIG]: Object.freeze({ ...resolvePiperConfig(options) }),
+  };
+  if (speechOptions.queue !== true) {
+    const run = speakTextNow(text, speechOptions);
+    activePromptSpeech.add(run);
+    const release = () => activePromptSpeech.delete(run);
+    void run.then(release, release);
+    return run;
+  }
 
   const generation = speechQueueGeneration;
-  const queuedOptions = { ...options, queue: false, interrupt: false };
-  const run = queuedSpeech.catch(() => {}).then(() => {
+  const queuedOptions = { ...speechOptions, queue: false, interrupt: false };
+  const run = queuedSpeech.catch(() => {}).then(async () => {
+    // Prompts interrupt immediately without joining this FIFO. Wait for all of
+    // their chunks before starting a readback, including a newer prompt that
+    // arrived while an earlier one was settling. Only prompt promises are in
+    // this set, so a queued readback can never wait for itself.
+    while (activePromptSpeech.size > 0) {
+      if (generation !== speechQueueGeneration) return { success: true, skipped: true };
+      await Promise.allSettled([...activePromptSpeech]);
+    }
     if (generation !== speechQueueGeneration) return { success: true, skipped: true };
     return speakTextNow(text, queuedOptions);
   });

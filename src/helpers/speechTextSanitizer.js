@@ -180,6 +180,9 @@ function joinLines(lines) {
   return out;
 }
 
+// Internal source trailers are metadata, not spoken answer content.
+const MEMORY_CITATION = /(?:^|\n)[ \t]*<oai-mem-citation>[ \t]*(?:\r?\n|$)[\s\S]*?(?:<\/oai-mem-citation\s*>|$)/gi;
+
 function toSpokenText(text) {
   let working = String(text ?? "");
   if (!working.trim()) return "";
@@ -189,6 +192,7 @@ function toSpokenText(text) {
   if (!/\r|\n/.test(working)) working = working.replace(LONE_ESCAPES, "\n");
   working = working.replace(LITERAL_TAB_ESCAPES, " ");
   working = working.replace(CONTROL_CHARS, " ");
+  working = working.replace(MEMORY_CITATION, "\n");
   working = stripFencedCode(working);
 
   const lines = [];

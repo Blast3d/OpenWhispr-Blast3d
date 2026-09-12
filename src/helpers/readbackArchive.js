@@ -1,12 +1,32 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { MAX_READBACK_CHARS } = require("./readbackText");
 
 const KEY = /^\d{13}-[a-f0-9-]{36}\.json$/;
+const KINDS = new Set(["codex", "claude-code", "cursor", "hermes", "discord"]);
 const MAX_ENTRY_BYTES = 128 * 1024;
+const MAX_TEXT = MAX_READBACK_CHARS;
+const MAX_FIELD = 512;
+const MAX_SPEAKER_NAME = 80;
+const MAX_CONTACT_USER = 20;
+const MAX_HEALTHY_PAGE = 50;
+const INSPECT_BUDGET = 200;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function keyParts(key) {
+  return { receivedAt: Number(key.slice(0, 13)), id: key.slice(14, -5) };
+}
+
+function boundedString(value, max) {
+  if (typeof value !== "string" || value.length > max) return null;
+  return value.trim();
+}
 
 // Overflow only, in the app's private userData directory. No growing index or
 // transcript is loaded into RAM. Loading is explicit and does not acknowledge
 // a reply: its durable copy stays until it is read or deliberately skipped.
+// Directory metadata is scanned linearly each call; only a bounded candidate
+// key list (inspect budget) is retained in memory. That scan is not O(1).
 class ReadbackArchive {
   constructor(directory) {
     this.directory = directory;
@@ -19,8 +39,11 @@ class ReadbackArchive {
     const dir = fs.opendirSync(this.directory);
     try {
       let entry;
-      while ((entry = dir.readSync()))
-        if (entry.isFile() && KEY.test(entry.name)) visit(entry.name);
+      while ((entry = dir.readSync())) {
+        if (entry.isSymbolicLink && entry.isSymbolicLink()) continue;
+        if (!entry.isFile() || !KEY.test(entry.name)) continue;
+        visit(entry.name);
+      }
     } finally {
       dir.closeSync();
     }
@@ -28,7 +51,11 @@ class ReadbackArchive {
 
   file(key) {
     if (!KEY.test(key)) throw new Error("Invalid saved readback identity.");
-    return path.join(this.directory, key);
+    const resolved = path.resolve(this.directory, key);
+    const root = path.resolve(this.directory);
+    if (resolved !== root && !resolved.startsWith(root + path.sep))
+      throw new Error("Invalid saved readback identity.");
+    return resolved;
   }
 
   save(item) {
@@ -37,39 +64,242 @@ class ReadbackArchive {
     const body = JSON.stringify(item);
     if (Buffer.byteLength(body) > MAX_ENTRY_BYTES)
       throw new Error("Saved reply exceeds the size limit.");
-    // A interrupted write must never appear as a completed archive entry.
     const temp = `${file}.tmp`;
+    let created = false;
     try {
-      fs.writeFileSync(temp, body, { flag: "wx", mode: 0o600 });
+      const fd = fs.openSync(
+        temp,
+        fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
+        0o600
+      );
+      created = true;
+      try {
+        fs.writeFileSync(fd, body, "utf8");
+      } finally {
+        fs.closeSync(fd);
+      }
       fs.renameSync(temp, file);
       this.count++;
     } catch (error) {
-      try {
-        fs.unlinkSync(temp);
-      } catch {
-        /* Only our exact temporary file. */
+      if (created) {
+        try {
+          fs.unlinkSync(temp);
+        } catch {
+          /* Only the temporary file this call created. */
+        }
       }
       throw error;
     }
   }
 
   load(limit, excluded = new Set()) {
-    const keys = [];
+    return this.loadPage(limit, excluded).items;
+  }
+
+  loadPage(limit, excluded = new Set(), cursor = null) {
+    if (cursor != null) {
+      if (typeof cursor !== "string" || !KEY.test(cursor))
+        throw new Error("Invalid saved readback identity.");
+    }
+    if (!Number.isSafeInteger(limit) || limit < 1)
+      throw new Error("Choose a positive saved-reply page size.");
+    const healthyLimit = Math.min(limit, MAX_HEALTHY_PAGE);
+    const candidates = [];
+    let dropped = false;
     this.scan((key) => {
       if (excluded.has(key)) return;
-      keys.push(key);
-      keys.sort();
-      if (keys.length > limit) keys.pop();
+      if (cursor != null && key <= cursor) return;
+      candidates.push(key);
+      candidates.sort();
+      if (candidates.length > INSPECT_BUDGET) {
+        candidates.pop();
+        dropped = true;
+      }
     });
-    return keys.map((key) => {
+
+    const items = [];
+    let damagedCount = 0;
+    let inspected = 0;
+    let lastKey = null;
+    for (const key of candidates) {
+      if (items.length >= healthyLimit) break;
+      inspected++;
+      lastKey = key;
+      const item = this.readRecord(key);
+      if (item) items.push(item);
+      else damagedCount++;
+    }
+
+    const stoppedEarly =
+      items.length >= healthyLimit &&
+      lastKey != null &&
+      lastKey < candidates[candidates.length - 1];
+    const hasMore =
+      stoppedEarly || (dropped && lastKey != null && lastKey === candidates[candidates.length - 1]);
+    return {
+      items,
+      nextCursor: hasMore ? lastKey : null,
+      damagedCount,
+      inspected,
+      hasMore,
+    };
+  }
+
+  readRecord(key) {
+    let fd;
+    try {
       const file = this.file(key);
-      if (fs.statSync(file).size > MAX_ENTRY_BYTES)
-        throw new Error("Saved reply exceeds the size limit.");
-      const item = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (typeof item.text !== "string" || typeof item.id !== "string")
-        throw new Error("A saved reply is invalid. Its file has been preserved.");
-      return { ...item, archiveKey: key };
-    });
+      let st;
+      try {
+        st = fs.lstatSync(file);
+      } catch (error) {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      }
+      if (st.isSymbolicLink() || !st.isFile()) return null;
+      fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+      const opened = fs.fstatSync(fd);
+      if (!opened.isFile() || opened.dev !== st.dev || opened.ino !== st.ino) return null;
+      if (!Number.isSafeInteger(opened.size) || opened.size < 0 || opened.size > MAX_ENTRY_BYTES)
+        return null;
+      const buf = Buffer.alloc(opened.size);
+      let offset = 0;
+      while (offset < buf.length) {
+        const n = fs.readSync(fd, buf, offset, buf.length - offset, offset);
+        if (n <= 0) break;
+        offset += n;
+      }
+      if (offset !== buf.length || fs.fstatSync(fd).size !== opened.size) return null;
+      const after = fs.lstatSync(file);
+      if (after.isSymbolicLink() || after.dev !== opened.dev || after.ino !== opened.ino)
+        return null;
+      return this.parseRecord(key, buf.toString("utf8"));
+    } catch (error) {
+      if (error && error.code === "ENOENT") return null;
+      if (error && error.message === "Invalid saved readback identity.") throw error;
+      return null;
+    } finally {
+      if (fd != null) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  parseRecord(key, raw) {
+    let item;
+    try {
+      item = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const { receivedAt: keyAt, id: keyId } = keyParts(key);
+    if (!UUID.test(keyId) || item.id !== keyId || typeof item.id !== "string") return null;
+    if (typeof item.text !== "string") return null;
+    if (!item.text.trim() || item.text.length > MAX_TEXT) return null;
+    if (!Number.isSafeInteger(item.receivedAt) || item.receivedAt < 0 || item.receivedAt !== keyAt)
+      return null;
+    if (typeof item.kind !== "string" || !KINDS.has(item.kind)) return null;
+
+    let attempt = 1;
+    if (Object.prototype.hasOwnProperty.call(item, "attempt") && item.attempt !== undefined) {
+      if (
+        !Number.isSafeInteger(item.attempt) ||
+        item.attempt < 1 ||
+        item.attempt >= Number.MAX_SAFE_INTEGER
+      )
+        return null;
+      attempt = item.attempt;
+    }
+
+    const project =
+      Object.prototype.hasOwnProperty.call(item, "project") && item.project !== undefined
+        ? boundedString(item.project, MAX_FIELD)
+        : "";
+    if (project == null) return null;
+
+    const contactAlias =
+      Object.prototype.hasOwnProperty.call(item, "contactAlias") && item.contactAlias !== undefined
+        ? boundedString(item.contactAlias, MAX_FIELD)
+        : "";
+    if (contactAlias == null) return null;
+
+    const contactUserId =
+      Object.prototype.hasOwnProperty.call(item, "contactUserId") &&
+      item.contactUserId !== undefined
+        ? boundedString(item.contactUserId, MAX_CONTACT_USER)
+        : "";
+    if (contactUserId == null) return null;
+
+    let sessionId;
+    if (Object.prototype.hasOwnProperty.call(item, "sessionId") && item.sessionId !== undefined) {
+      sessionId = boundedString(item.sessionId, MAX_FIELD);
+      if (sessionId == null) return null;
+    } else {
+      sessionId = item.kind === "discord" ? contactAlias : "unidentified";
+    }
+    if (!sessionId) {
+      if (item.kind === "discord") return null;
+      sessionId = "unidentified";
+    }
+    if (item.kind === "discord" && !contactAlias && !contactUserId) return null;
+
+    const speaker = {};
+    if (["speakerRole", "speakerName", "helperSessionId"].some((field) => item[field] !== undefined)) {
+      const speakerName = boundedString(item.speakerName, MAX_SPEAKER_NAME);
+      const helperSessionId = boundedString(item.helperSessionId, MAX_FIELD);
+      if (
+        item.kind !== "codex" ||
+        item.speakerRole !== "helper" ||
+        !speakerName ||
+        !helperSessionId ||
+        !boundedString(item.sessionId, MAX_FIELD) ||
+        helperSessionId === sessionId
+      )
+        return null;
+      speaker.speakerRole = "helper";
+      speaker.speakerName = speakerName;
+      speaker.helperSessionId = helperSessionId;
+    }
+
+    const expectedConversation = JSON.stringify([item.kind, sessionId]);
+    let conversationId = expectedConversation;
+    if (
+      Object.prototype.hasOwnProperty.call(item, "conversationId") &&
+      item.conversationId !== undefined
+    ) {
+      if (typeof item.conversationId !== "string" || item.conversationId !== expectedConversation)
+        return null;
+      conversationId = item.conversationId;
+    }
+
+    const loaded = {
+      id: item.id,
+      attempt,
+      kind: item.kind,
+      text: item.text,
+      sessionId,
+      conversationId,
+      ...speaker,
+      project,
+      contactAlias,
+      contactUserId,
+      receivedAt: item.receivedAt,
+      archiveKey: key,
+    };
+    if (
+      Object.prototype.hasOwnProperty.call(item, "status") &&
+      item.status !== undefined &&
+      typeof item.status === "string" &&
+      !["read", "skipped"].includes(item.status)
+    ) {
+      loaded.status = item.status;
+    }
+    return loaded;
   }
 
   remove(key) {
@@ -83,4 +313,4 @@ class ReadbackArchive {
   }
 }
 
-module.exports = { ReadbackArchive };
+module.exports = { ReadbackArchive, INSPECT_BUDGET, MAX_ENTRY_BYTES, MAX_HEALTHY_PAGE };

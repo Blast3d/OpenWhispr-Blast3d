@@ -60,6 +60,9 @@ function createPcm16Wav(sampleValue, sampleCount = 160) {
 
 test("transcribes audible mono 16 kHz float32 WAV input", async () => {
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "openwhispr-parakeet-wav-test-"));
+  const cacheRoot = path.join(tempHome, ".cache", "openwhispr");
+  const parakeetModulePath = require.resolve("../../src/helpers/parakeetServer");
+  delete require.cache[parakeetModulePath];
   const originalLoad = Module._load;
   let ffmpegUtils;
   Module._load = function loadWithElectronStub(request, parent, isMain) {
@@ -70,6 +73,16 @@ test("transcribes audible mono 16 kHz float32 WAV input", async () => {
           isReady: () => false,
         },
       };
+    }
+    if (request === "./modelDirUtils" && parent?.filename === parakeetModulePath) {
+      // USERPROFILE and OPENWHISPR_CACHE_ROOT can override Electron's home.
+      // Isolate the path resolver before the manager sees any installed models.
+      return {
+        getModelsDirForService: (service) => path.join(cacheRoot, `${service}-models`),
+      };
+    }
+    if (request === "./safeTempDir" && parent?.filename === parakeetModulePath) {
+      return { getSafeTempDir: () => tempHome };
     }
     if (request === "./ffmpegUtils" && parent?.filename.endsWith("parakeetServer.js")) {
       return {
@@ -100,6 +113,7 @@ test("transcribes audible mono 16 kHz float32 WAV input", async () => {
 
     let receivedSamples;
     const manager = new ParakeetServerManager();
+    assert.equal(manager.getModelsDir(), path.join(cacheRoot, "parakeet-models"));
     manager.wsServer = {
       start: async () => {},
       transcribe: async (samples) => {
@@ -114,6 +128,7 @@ test("transcribes audible mono 16 kHz float32 WAV input", async () => {
     assert.ok(receivedSamples);
     assert.ok(Math.abs(receivedSamples.readFloatLE(0) - 0.5) < 0.001);
   } finally {
+    delete require.cache[parakeetModulePath];
     fs.rmSync(tempHome, { recursive: true, force: true });
   }
 });

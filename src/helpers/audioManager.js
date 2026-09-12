@@ -3706,6 +3706,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     try {
       const result = await window.electronAPI.pasteText(text, options);
       if (result?.success === false) {
+        logger.warn("Paste declined", { reason: result.message || "target_unavailable" }, "clipboard");
         this.onError?.({
           title: result.duplicate ? "Duplicate send stopped" : "Paste Error",
           description:
@@ -3720,9 +3721,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const message =
         error?.message ??
         (typeof error?.toString === "function" ? error.toString() : String(error));
+      logger.warn("Paste failed", { error: message }, "clipboard");
       this.onError?.({
         title: "Paste Error",
-        description: `Failed to paste text. Please check accessibility permissions. ${message}`,
+        description:
+          message || "The text was not sent. Please check the selected target and try again.",
       });
       return false;
     }

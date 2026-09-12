@@ -839,6 +839,11 @@
         "failedTitle": "翻譯失敗",
         "failedDescription": "已貼上原始文字。你可以在歷史記錄中重試。"
       },
+      "pushForceStopped": {
+        "title": "轉錄內容未貼上",
+        "description": "聽寫停止時快捷鍵仍處於按住狀態，因此未貼上文字。轉錄內容已複製到剪貼簿。",
+        "descriptionClipboardFailed": "聽寫停止時快捷鍵仍處於按住狀態，因此未貼上文字，也無法複製到剪貼簿。"
+      },
       "selectionEditing": {
         "notAppliedTitle": "未套用選取文字編輯",
         "changed": "處理期間，選取的文字或目標應用程式已變更。未取代任何內容。",
@@ -1836,6 +1841,8 @@
         "title": "免持與朗讀選項"
       },
       "clipboard": {
+        "discordReadback": "朗讀 Discord 訊息",
+        "discordReadbackDescription": "朗讀目前所選的已核准 Discord 聯絡人的每則新訊息",
         "title": "剪貼簿",
         "autoPaste": "自動貼上",
         "autoPasteDescription": "聽寫結束後自動將轉錄文字貼上到目前使用中的應用程式",
@@ -1852,7 +1859,12 @@
         "spokenCommandPrefixRequired": "要求在結尾命令前說 command",
         "spokenCommandPrefixRequiredDescription": "只有當結尾目標片語以 command 開頭時才將其視為命令，例如 command send to VS Code",
         "keepInClipboard": "將轉錄內容保留在剪貼簿",
-        "keepInClipboardDescription": "將語音輸入的文字保留在剪貼簿中，以便在需要時手動貼上"
+        "keepInClipboardDescription": "將語音輸入的文字保留在剪貼簿中，以便在需要時手動貼上",
+        "helperReadback": "助手簡短摘要",
+        "helperReadbackDescription": "使用另一種聲音朗讀助手的名稱及其完整回覆中的一兩句話。支援 Codex 助手；主要代理的回覆仍使用原來的聲音。",
+        "helperReadbackUnavailable": "需要先設定另一種 Piper 聲音，才能播放助手摘要。",
+        "helperReadbackLoadError": "無法載入助手摘要設定。",
+        "helperReadbackSaveError": "無法儲存助手摘要設定。請檢查另一種聲音是否可用。"
       },
       "startup": {
         "launchAtLogin": "登入時啟動",
@@ -2869,7 +2881,25 @@
       "description": "轉錄與結構化摘要",
       "back": "返回",
       "restrictedByOrg": "會議轉錄已被您的組織限制。",
-      "autoEnded": "會議結束後，錄音已自動停止。"
+      "autoEnded": "會議結束後，錄音已自動停止。",
+      "transcriptSaveFailed": "無法儲存會議轉錄。內容已保留在此視窗中，以便重試。請保持 OpenWhispr 開啟，直到儲存成功。",
+      "transcriptSaved": "會議轉錄已儲存。",
+      "recoveryMemoryOnly": "The latest meeting transcript is only kept in this window. Keep OpenWhispr open until saving succeeds.",
+      "recoveryConflict": "This note changed or was removed. The recovered transcript was kept and has not replaced the note.",
+      "recoveryStale": "The recovery version changed. Your retained transcript has not replaced the note. Review it and check storage again.",
+      "recoveryFound": "An unsaved meeting transcript was recovered on this computer. Retry saving it.",
+      "recoverySavedWarning": "The meeting transcript is saved, but recovery cleanup or a follow-up action needs attention.",
+      "recoveryStorageWarning": "Meeting recovery storage needs attention. Existing recovery copies have been kept.",
+      "recoveryTitle": "Meeting transcript recovery",
+      "recoveryReview": "Review recovery",
+      "recoveryCopied": "Transcript text copied.",
+      "recoveryCopyFailed": "Copy failed. Select the transcript text and copy it manually.",
+      "recoveryCheckStorage": "Check storage again",
+      "recoveryNote": "Meeting note {{noteId}}",
+      "recoveryLocalCopy": "A recovery copy is saved on this computer. The note save is still unresolved.",
+      "recoveryTranscriptLabel": "Recovered transcript, read only",
+      "recoveryCopy": "Copy transcript text",
+      "recoveryClear": "No unsaved meeting transcripts need recovery."
     },
     "meetingPill": {
       "returnToNote": "返回到錄音",

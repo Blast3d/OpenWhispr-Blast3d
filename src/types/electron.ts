@@ -1,4 +1,10 @@
-﻿import type { ModelDefinition } from "../models/ModelRegistry";
+import type {
+  MeetingTranscriptSnapshotRef,
+  MeetingTranscriptSnapshot,
+  MeetingTranscriptSaveResult,
+  MeetingTranscriptRecoveryInventory,
+} from "../helpers/meetingTranscriptPersistence";
+import type { ModelDefinition } from "../models/ModelRegistry";
 import type { TinfoilCatalogModel } from "../models/tinfoilModels";
 import type { UsageResponse } from "../lib/usageStore";
 import type { OrgPolicy } from "./policy";
@@ -916,14 +922,34 @@ declare global {
         environment?: string;
         tenant?: string;
       }) => Promise<{ success: boolean; error?: string; errorCode?: string; status?: number }>;
-      setPressEnterAfterTargetPaste?: (enabled: boolean) => Promise<{ success: boolean; enabled: boolean }>;
+      setPressEnterAfterTargetPaste?: (
+        enabled: boolean
+      ) => Promise<{ success: boolean; enabled: boolean }>;
       speakText?: (
         text: string,
-        options?: { interrupt?: boolean; queue?: boolean; rate?: number; volume?: number; timeoutMs?: number; piperOutputDevice?: string }
+        options?: {
+          interrupt?: boolean;
+          queue?: boolean;
+          rate?: number;
+          volume?: number;
+          timeoutMs?: number;
+          piperOutputDevice?: string;
+          speakerRole?: "helper";
+        }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
-      saveRecordingRecovery?: (parts: { buffer: ArrayBuffer; mimeType: string }[]) => Promise<{ success: boolean; folderPath?: string; error?: string }>;
-      getHandsFreeState?: (since?: { version: number; targetKey?: string }) => Promise<HandsFreeState | null>;
+      getHelperReadbackSettings?: () => Promise<{ enabled: boolean; available: boolean }>;
+      setHelperReadbackEnabled?: (enabled: boolean) => Promise<{ enabled: boolean; available: boolean }>;
+      onHelperReadbackSettingsChanged?: (
+        callback: (settings: { enabled: boolean; available: boolean }) => void
+      ) => () => void;
+      saveRecordingRecovery?: (
+        parts: { buffer: ArrayBuffer; mimeType: string }[]
+      ) => Promise<{ success: boolean; folderPath?: string; error?: string }>;
+      getHandsFreeState?: (since?: {
+        version: number;
+        targetKey?: string;
+      }) => Promise<HandsFreeState | null>;
       handsFreeAction?: (action: HandsFreeAction) => Promise<HandsFreeState>;
       canReadHandsFreeMessage?: (ref: ReadbackItem) => Promise<boolean>;
       reportHandsFreeReadback?: (ref: ReadbackItem, status: string) => void;
@@ -1024,6 +1050,9 @@ declare global {
       onCommitActiveDictation?: (callback: () => void) => () => void;
       onStartDictation?: (callback: () => void) => () => void;
       onStopDictation?: (callback: () => void) => () => void;
+      onDictationForceStopped?: (
+        callback: (payload: { reason: "timeout" | "reset" }) => void
+      ) => () => void;
       onPrepareDictation?: (callback: () => void) => () => void;
       onCancelDictationPreparation?: (callback: () => void) => () => void;
       micWarmHoldChanged?: (active: boolean) => void;
@@ -1188,6 +1217,13 @@ declare global {
         folderId?: number | null,
         spaceId?: number | null
       ) => Promise<{ success: boolean; note?: NoteItem }>;
+      saveMeetingTranscriptSnapshot?: (
+        request: MeetingTranscriptSnapshot
+      ) => Promise<MeetingTranscriptSaveResult>;
+      listMeetingTranscriptRecovery?: () => Promise<MeetingTranscriptRecoveryInventory>;
+      retryMeetingTranscriptRecovery?: (
+        ref: MeetingTranscriptSnapshotRef
+      ) => Promise<MeetingTranscriptSaveResult>;
       getNote: (id: number) => Promise<NoteItem | null>;
       getNotes: (
         noteType?: string | null,
@@ -2958,4 +2994,3 @@ declare global {
     };
   }
 }
-

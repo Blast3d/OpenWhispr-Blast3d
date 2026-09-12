@@ -6,8 +6,53 @@ const {
   formatSrt,
   formatJson,
   formatMd,
+  prepareTranscriptExport,
 } = require("../../src/helpers/transcriptFormatter");
 const { changeLanguage } = require("../../src/helpers/i18nMain");
+
+test("plain fallback transcripts export without substituting generated notes or inventing timing", () => {
+  const note = {
+    title: "Fixture",
+    transcript: "Original raw words.\nSecond line.",
+    enhanced_content: "Generated summary",
+  };
+  assert.equal(prepareTranscriptExport(note, "txt"), note.transcript);
+  assert.equal(
+    prepareTranscriptExport(note, "md"),
+    "# Fixture\n\nOriginal raw words.\nSecond line.\n"
+  );
+  assert.deepEqual(JSON.parse(prepareTranscriptExport(note, "json")), {
+    title: "Fixture",
+    transcript: note.transcript,
+  });
+  assert.throws(() => prepareTranscriptExport(note, "srt"), /no timestamps/);
+});
+
+test("transcript export rejects empty, invalid segment and unsupported format inputs before save", () => {
+  assert.throws(() => prepareTranscriptExport({ transcript: "[]" }, "txt"), /No transcript/);
+  assert.throws(() => prepareTranscriptExport({ transcript: " " }, "txt"), /No transcript/);
+  assert.throws(() => prepareTranscriptExport({ transcript: "[null]" }, "txt"), /invalid segments/);
+  assert.throws(
+    () => prepareTranscriptExport({ transcript: '[{"text":8}]' }, "txt"),
+    /invalid segments/
+  );
+  assert.throws(() => prepareTranscriptExport({ transcript: "raw" }, "html"), /Unsupported/);
+});
+
+test("structured transcript exports keep the existing speaker and subtitle formatting", () => {
+  const segments = [
+    { text: "Original words", source: "system", timestamp: 0, speakerName: "Fixture Speaker" },
+  ];
+  const note = {
+    title: "Fixture",
+    created_at: "2026-01-01T00:00:00Z",
+    transcript: JSON.stringify(segments),
+  };
+  assert.equal(prepareTranscriptExport(note, "txt"), formatTxt(note, segments, {}));
+  assert.equal(prepareTranscriptExport(note, "md"), formatMd(note, segments, {}));
+  assert.equal(prepareTranscriptExport(note, "json"), formatJson(note, segments, {}));
+  assert.equal(prepareTranscriptExport(note, "srt"), formatSrt(segments, {}, note));
+});
 
 test("TXT and Markdown exports include participant display names", () => {
   const note = {

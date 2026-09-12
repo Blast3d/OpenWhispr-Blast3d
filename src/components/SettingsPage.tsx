@@ -84,6 +84,7 @@ import LinuxPttSetupInfo from "./ui/LinuxPttSetupInfo";
 import { Toggle } from "./ui/toggle";
 import DeveloperSection from "./DeveloperSection";
 import ChatAgentSettings from "./settings/ChatAgentSettings";
+import HelperReadbackSettings from "./settings/HelperReadbackSettings";
 import DictationAgentSettings from "./settings/DictationAgentSettings";
 import DictationTranslationSettings from "./settings/DictationTranslationSettings";
 import InferenceConfigEditor from "./settings/InferenceConfigEditor";
@@ -2722,6 +2723,11 @@ export default function SettingsPage({
                       disabled={!handsFreeSpokenCommands || !spokenFeedbackEnabled}
                     />
                   </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <HelperReadbackSettings
+                    disabled={!handsFreeSpokenCommands || !spokenFeedbackEnabled || !responseReadbackEnabled}
+                  />
                 </SettingsPanelRow>
                 <SettingsPanelRow>
                   <SettingsRow

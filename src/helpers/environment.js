@@ -61,6 +61,14 @@ const PERSISTED_KEYS = [
   "OPENWHISPR_DISCORD_CONTACT_ALIAS",
   "OPENWHISPR_DISCORD_CONTACT_NAME",
   "OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE",
+  // Preserve voice routing and the helper opt-in alongside unrelated settings.
+  // Rewriting the user .env must not disable helpers or replace the main voice.
+  "OPENWHISPR_HELPER_READBACK_ENABLED",
+  "OPENWHISPR_HELPER_PIPER_VOICE",
+  "OPENWHISPR_TTS_BACKEND",
+  "OPENWHISPR_PIPER_PATH",
+  "OPENWHISPR_PIPER_VOICE",
+  "OPENWHISPR_PIPER_OUTPUT_DEVICE",
   "BEDROCK_REGION",
   "BEDROCK_PROFILE",
   "AZURE_OPENAI_ENDPOINT",
@@ -233,6 +241,47 @@ class EnvironmentManager {
     // Concurrent write+rename pairs share the same .env.tmp path, and the
     // loser's rename throws ENOENT (#903).
     envWriteQueue = envWriteQueue.catch(() => {}).then(() => this._writeEnvFile(envPath));
+    return envWriteQueue;
+  }
+
+  saveHelperReadbackEnabled(enabled) {
+    if (typeof enabled !== "boolean") throw new Error("Helper summaries require a boolean setting.");
+    const envPath = path.join(app.getPath("userData"), ".env");
+    // Use the same queue and temporary file as generic preference saves. An
+    // older rename must finish before this update reads the committed file,
+    // and later generic jobs must see the newly committed in-memory value.
+    envWriteQueue = envWriteQueue.catch(() => {}).then(async () => {
+      let content;
+      try {
+        content = await fsPromises.readFile(envPath, "utf8");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        content = "";
+      }
+      const value = String(enabled);
+      const line = `OPENWHISPR_HELPER_READBACK_ENABLED=${value}`;
+      let replaced = false;
+      // Match complete assignments, including multiline quoted values, so a
+      // key-shaped line inside an unrelated value is never edited as a key.
+      const updated = content.replace(
+        /^[ \t]*(?:export[ \t]+)?([\w.-]+)(?:[ \t]*=[ \t]*|:[ \t]+)(?:'(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`|[^\r\n]*)[ \t]*(?:#[^\r\n]*)?(\r?\n|$)/gm,
+        (match, key, newline) => {
+          if (key !== "OPENWHISPR_HELPER_READBACK_ENABLED") return match;
+          if (replaced) return "";
+          replaced = true;
+          return line + newline;
+        }
+      );
+      const newline = content.includes("\r\n") ? "\r\n" : "\n";
+      const next = replaced
+        ? updated
+        : updated + (updated && !updated.endsWith("\n") ? newline : "") + line + newline;
+      const tmpPath = `${envPath}.tmp`;
+      await fsPromises.writeFile(tmpPath, next, "utf8");
+      await fsPromises.rename(tmpPath, envPath);
+      process.env.OPENWHISPR_HELPER_READBACK_ENABLED = value;
+      return { success: true, enabled };
+    });
     return envWriteQueue;
   }
 

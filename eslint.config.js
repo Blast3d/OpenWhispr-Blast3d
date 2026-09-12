@@ -9,6 +9,8 @@ module.exports = [
       "src/dist/**",
       "*.min.js",
       "build/**",
+      ".orchestration/**",
+      "tmp/**",
       "src/**", // src has its own config
     ],
   },

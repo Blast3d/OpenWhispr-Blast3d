@@ -839,6 +839,11 @@
         "failedTitle": "Translation failed",
         "failedDescription": "The original text was pasted. You can retry it from History."
       },
+      "pushForceStopped": {
+        "title": "Transcription not pasted",
+        "description": "Dictation stopped while the hotkey was still held, so the text was not pasted. Your transcription is on the clipboard.",
+        "descriptionClipboardFailed": "Dictation stopped while the hotkey was still held, so the text was not pasted, and it could not be copied to the clipboard either."
+      },
       "selectionEditing": {
         "notAppliedTitle": "Selection edit not applied",
         "changed": "The selected text or target app changed while OpenWhispr was processing. Nothing was replaced.",
@@ -2133,6 +2138,11 @@
         "spokenFeedbackDescription": "Read short confirmations after hands-free commands and sends",
         "responseReadback": "Read agent responses",
         "responseReadbackDescription": "Read final replies from Codex and other supported agents aloud",
+        "helperReadback": "Short helper summaries",
+        "helperReadbackDescription": "Hear a helper's name and one or two sentences from its completed reply in a different voice. Supports Codex helpers; lead replies keep their usual voice.",
+        "helperReadbackUnavailable": "An alternate Piper voice needs to be configured before helper summaries can play.",
+        "helperReadbackLoadError": "Helper summary settings could not be loaded.",
+        "helperReadbackSaveError": "Helper summary settings could not be saved. Check that the alternate voice is available.",
         "discordReadback": "Read Discord messages",
         "discordReadbackDescription": "Read every new message from the currently selected approved Discord contact",
         "spokenCommandPrefixRequired": "Require command before trailing commands",
@@ -3082,7 +3092,25 @@
       "description": "Transcriptions & structured summaries",
       "back": "Back",
       "restrictedByOrg": "Meeting transcription is restricted by your organization.",
-      "autoEnded": "Recording stopped automatically after your meeting ended."
+      "autoEnded": "Recording stopped automatically after your meeting ended.",
+      "transcriptSaveFailed": "The meeting transcript could not be saved. It is kept in this window for retry. Keep OpenWhispr open until the save succeeds.",
+      "transcriptSaved": "Meeting transcript saved.",
+      "recoveryMemoryOnly": "The latest meeting transcript is only kept in this window. Keep OpenWhispr open until saving succeeds.",
+      "recoveryConflict": "This note changed or was removed. The recovered transcript was kept and has not replaced the note.",
+      "recoveryStale": "The recovery version changed. Your retained transcript has not replaced the note. Review it and check storage again.",
+      "recoveryFound": "An unsaved meeting transcript was recovered on this computer. Retry saving it.",
+      "recoverySavedWarning": "The meeting transcript is saved, but recovery cleanup or a follow-up action needs attention.",
+      "recoveryStorageWarning": "Meeting recovery storage needs attention. Existing recovery copies have been kept.",
+      "recoveryTitle": "Meeting transcript recovery",
+      "recoveryReview": "Review recovery",
+      "recoveryCopied": "Transcript text copied.",
+      "recoveryCopyFailed": "Copy failed. Select the transcript text and copy it manually.",
+      "recoveryCheckStorage": "Check storage again",
+      "recoveryNote": "Meeting note {{noteId}}",
+      "recoveryLocalCopy": "A recovery copy is saved on this computer. The note save is still unresolved.",
+      "recoveryTranscriptLabel": "Recovered transcript, read only",
+      "recoveryCopy": "Copy transcript text",
+      "recoveryClear": "No unsaved meeting transcripts need recovery."
     },
     "meetingPill": {
       "returnToNote": "Return to recording",

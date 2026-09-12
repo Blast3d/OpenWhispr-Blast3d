@@ -7,6 +7,12 @@ const os = require("os");
 const debugLogger = require("./debugLogger");
 const { getLinuxSessionInfo } = require("./linuxSession");
 const { buildDiscordOpenUrl } = require("./discordDesktop");
+const {
+  QUESTION_ROUTE_TTL_MS,
+  isCodexQuestionTarget,
+  questionTargetSignature,
+  runQuestionAutomation,
+} = require("./windowsCodexQuestion");
 
 const CACHE_TTL_MS = 30000;
 
@@ -1179,35 +1185,47 @@ class ClipboardManager {
   }
 
   async pasteWindows(originalClipboard, options = {}) {
+    if (options.questionAnswer &&
+        (!this.hasWindowsCodexQuestionRoute() || this.codexQuestionRoute !== options.questionRoute)) {
+      throw new Error("Question selection changed while your dictation was waiting. Your text is on the clipboard. Say command answer question to retry.");
+    }
+    if (this.hasWindowsCodexQuestionRoute()) {
+      return this._pasteWindowsCodexQuestion(originalClipboard, options);
+    }
     const fastPastePath = this.resolveWindowsFastPasteBinary();
-    const shouldAutoSubmit = await this._shouldAutoSubmitWindowsTarget(
+    let shouldAutoSubmit = await this._shouldAutoSubmitWindowsTarget(
       options.targetWindow,
       options
     );
     const targetMode = normalizeVsCodeAutoSubmitMode(shouldAutoSubmit?.targetMode);
     const windowExe = (shouldAutoSubmit?.exeName || "").toLowerCase();
+    const configuredExes = this._getConfiguredWindowsAutoSubmitTargetExes();
+    const configuredMode = normalizeVsCodeAutoSubmitMode(
+      process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE
+    );
+    const requiresChatComposer = configuredExes.some((exe) =>
+      configuredMode
+        ? chatModeMatchesWindowExe(configuredMode, exe)
+        : VS_CODE_AUTO_SUBMIT_EXES.has(exe) || CURSOR_AUTO_SUBMIT_EXES.has(exe)
+    );
+    if (
+      requiresChatComposer &&
+      (!shouldAutoSubmit?.enabled || !chatModeMatchesWindowExe(targetMode, windowExe))
+    ) {
+      throw new Error(
+        "The selected chat editor is unavailable. Open its chat pane and try again. Your text is on the clipboard."
+      );
+    }
     if (
       shouldAutoSubmit?.enabled &&
       isVsCodeChatAutoSubmitMode(targetMode) &&
       chatModeMatchesWindowExe(targetMode, windowExe)
     ) {
-      const composerFocus = await this._focusWindowsVsCodeChatComposer(
-        shouldAutoSubmit.targetWindow,
-        targetMode
-      );
-      // The success path never logged which element was actually matched,
-      // so a wrong-but-"successful" match (e.g. landing on the terminal
-      // instead of the chat input) left no trail to diagnose from.
-      this.safeLog(
-        composerFocus.success ? "VS Code chat composer focused" : "VS Code chat composer focus failed",
-        composerFocus
-      );
-      if (!composerFocus.success) {
-        const label = getVsCodeChatModeLabel(targetMode);
-        throw new Error(composerFocus.error || `${label} composer could not be focused.`);
-      }
-
-      const result = await this.pasteWithNircmdOrPowerShell(originalClipboard, options);
+      shouldAutoSubmit = await this._focusWindowsChatTarget(shouldAutoSubmit);
+      const result = await this.pasteWithNircmdOrPowerShell(originalClipboard, {
+        ...options,
+        targetWindow: shouldAutoSubmit.targetWindow,
+      });
       if (shouldAutoSubmit.pressEnterAfterTargetPaste !== false) {
         await this._sendWindowsEnter(shouldAutoSubmit);
       }
@@ -1224,6 +1242,120 @@ class ClipboardManager {
       this.pasteWithNircmdOrPowerShell(originalClipboard, options),
       shouldAutoSubmit
     );
+  }
+
+  async _focusWindowsChatTarget(autoSubmitInfo) {
+    const { targetMode, targetWindow } = autoSubmitInfo;
+    const tryWindow = async (hwnd) => {
+      const focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
+      this.safeLog(
+        focus.success ? "VS Code chat composer focused" : "VS Code chat composer focus failed",
+        { ...focus, targetWindow: hwnd, targetMode }
+      );
+      return focus;
+    };
+    const capturedFocus = await tryWindow(targetWindow);
+    if (capturedFocus.success) {
+      return { ...autoSubmitInfo, composerRuntimeId: capturedFocus.runtimeId };
+    }
+
+    // VS Code's separate Agents window shares Code.exe with its editor windows
+    // but does not contain the Codex/Claude extension composer. Check other
+    // windows for the selected provider before reporting a paste failure.
+    const targetExes = (autoSubmitInfo.allowedExes || [autoSubmitInfo.exeName]).filter(
+      (exe) => chatModeMatchesWindowExe(targetMode, exe)
+    );
+    const windows = await this._findWindowsTargetWindowsByExe(targetExes);
+    for (const hwnd of windows) {
+      if (String(hwnd).toLowerCase() === String(targetWindow).toLowerCase()) continue;
+      const focus = await tryWindow(hwnd);
+      if (focus.success) {
+        return { ...autoSubmitInfo, targetWindow: hwnd, composerRuntimeId: focus.runtimeId };
+      }
+    }
+    throw new Error(
+      `${getVsCodeChatModeLabel(targetMode)} composer could not be focused in an open editor window. Open its chat pane and try again. Your text is on the clipboard.`
+    );
+  }
+
+  clearWindowsCodexQuestionRoute() {
+    this.codexQuestionRoute = null;
+  }
+
+  pasteTextToWindowsCodexQuestion(text, options = {}) {
+    // Capture the route before joining the clipboard queue. A target switch or
+    // another question-selection command while waiting must invalidate it.
+    return this.pasteText(text, {
+      ...options,
+      questionAnswer: true,
+      questionRoute: this.codexQuestionRoute,
+      pressEnterAfterTargetPaste: false,
+    });
+  }
+
+  hasWindowsCodexQuestionRoute() {
+    const route = this.codexQuestionRoute;
+    if (!route) return false;
+    if (route.targetSignature !== questionTargetSignature()) {
+      this.clearWindowsCodexQuestionRoute();
+      return false;
+    }
+    return true;
+  }
+
+  async focusWindowsCodexQuestion(capturedWindow) {
+    return this.runClipboardOperation(async () => {
+      this.clearWindowsCodexQuestionRoute();
+      if (process.platform !== "win32" || !isCodexQuestionTarget()) {
+        return { success: false, blocked: true, message: "Switch to Codex first, then say command answer question." };
+      }
+      // A failed or expired answer attempt stays blocked until the user repeats
+      // this command or switches targets. A later answer must not fall into chat.
+      const route = { targetSignature: questionTargetSignature(), blocked: true };
+      this.codexQuestionRoute = route;
+      const windows = await this._findWindowsTargetWindowsByExe(this._getConfiguredWindowsAutoSubmitTargetExes());
+      const preferred = String(capturedWindow || "").replace(/^0x/i, "").toLowerCase();
+      // Do not guess between conversations in different VS Code windows.
+      const targetWindow = windows.find((hwnd) => hwnd.toLowerCase() === preferred) ||
+        (windows.length === 1 ? windows[0] : null);
+      if (!targetWindow) {
+        debugLogger.warn("Codex question selection held", { reason: "question_window_not_verified" }, "clipboard");
+        return { success: false, blocked: true, message: "Open the Codex question in the active editor, then repeat command answer question. Dictation is held until you retry or switch targets." };
+      }
+      const focus = await this._runWindowsCodexQuestion(targetWindow).catch(() => ({ success: false }));
+      if (!focus.success || this.codexQuestionRoute !== route || route.targetSignature !== questionTargetSignature()) {
+        debugLogger.warn("Codex question selection held", { reason: focus.error || "question_not_verified" }, "clipboard");
+        return { success: false, blocked: true, message: "I couldn't verify one visible Codex question answer field. Open the question, then repeat command answer question, or switch targets to resume ordinary dictation." };
+      }
+      Object.assign(route, { targetWindow, identity: focus.identity, expiresAt: Date.now() + QUESTION_ROUTE_TTL_MS, blocked: false });
+      debugLogger.info("Codex question answer selected", { expiresInMs: QUESTION_ROUTE_TTL_MS }, "clipboard");
+      return { success: true, questionFocused: true, message: "Question answer selected. Your next dictation will fill it without sending. Repeat command answer question for another dictation." };
+    });
+  }
+
+  _runWindowsCodexQuestion(targetWindow, options) {
+    return runQuestionAutomation(targetWindow, options);
+  }
+
+  async _pasteWindowsCodexQuestion(originalClipboard, options = {}) {
+    const route = this.codexQuestionRoute;
+    if (!route || route.blocked || Date.now() >= route.expiresAt) {
+      if (route) route.blocked = true;
+      throw new Error("Question answer routing needs to be selected again. Say command answer question to retry, or command switch to Codex to resume normal chat. Your text is on the clipboard.");
+    }
+    // Consume before any await to prevent a retry from inserting the answer twice.
+    route.blocked = true;
+    const result = await this._runWindowsCodexQuestion(route.targetWindow, { action: "paste", identity: route.identity });
+    if (!result.success || result.identity !== route.identity) {
+      throw new Error("The selected question changed or could not be focused. Your text is on the clipboard. Repeat command answer question to retry, or command switch to Codex to resume normal chat.");
+    }
+    if (this.codexQuestionRoute === route) this.clearWindowsCodexQuestionRoute();
+    return {
+      restoreComplete: this._restoreClipboardAfterDelay(originalClipboard, {
+        delayMs: RESTORE_DELAYS.win32_pwsh,
+        expectedText: options.expectedClipboardText,
+      }),
+    };
   }
 
   async _withWindowsAutoSubmit(pastePromise, autoSubmitInfo) {
@@ -1251,7 +1383,7 @@ class ClipboardManager {
     const targetExes = this._getConfiguredWindowsAutoSubmitTargetExes();
     if (targetExes.length === 0) return null;
 
-    let resolvedTargetWindow = await this._findWindowsMainWindowByExe(targetExes);
+    let resolvedTargetWindow = await this._findWindowsMainWindowByExe(targetExes, capturedTargetWindow);
     if (!resolvedTargetWindow) {
       // A target the user just switched to may not be running yet. When the
       // target declares a launch path, start it and wait for its window
@@ -1327,39 +1459,72 @@ class ClipboardManager {
     return null;
   }
 
-  _findWindowsMainWindowByExe(targetExes) {
+  async _findWindowsMainWindowByExe(targetExes, preferredWindow = null) {
+    const windows = await this._findWindowsTargetWindowsByExe(targetExes);
+    const preferred = String(preferredWindow || "").replace(/^0x/i, "").toLowerCase();
+    return windows.find((hwnd) => hwnd.toLowerCase() === preferred) || windows[0] || null;
+  }
+
+  _findWindowsTargetWindowsByExe(targetExes) {
+    if (targetExes.length === 0) return Promise.resolve([]);
     return new Promise((resolve) => {
       const escapedTargetExes = targetExes.map((exe) => exe.replace(/'/g, "''")).join(",");
       const script = `
 Add-Type @"
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public static class User32ConfiguredTarget {
+  public delegate bool EnumWindowsCallback(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")]
+  public static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr lParam);
+  [DllImport("user32.dll")]
+  public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetWindow(IntPtr hWnd, uint command);
+  [DllImport("user32.dll")]
+  public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+  [DllImport("user32.dll")]
+  public static extern int GetWindowTextLength(IntPtr hWnd);
   [DllImport("user32.dll")]
   public static extern IntPtr GetForegroundWindow();
+  public static List<IntPtr> GetWindows() {
+    var windows = new List<IntPtr>();
+    EnumWindows((hwnd, _) => {
+      // Exclude owned dialogs/tool windows, as Process.MainWindowHandle does.
+      if (IsWindowVisible(hwnd) && GetWindow(hwnd, 4) == IntPtr.Zero && GetWindowTextLength(hwnd) > 0) windows.Add(hwnd);
+      return true;
+    }, IntPtr.Zero);
+    return windows;
+  }
 }
 "@
 $targetExes = '${escapedTargetExes}'.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ }
 $foreground = [User32ConfiguredTarget]::GetForegroundWindow()
-$matches = @()
+$targetPids = @{}
 foreach ($proc in Get-Process) {
-  if ($proc.MainWindowHandle -eq 0) { continue }
   try {
     $exe = if ($proc.Path) { [System.IO.Path]::GetFileName($proc.Path) } else { "$($proc.ProcessName).exe" }
   } catch {
     $exe = "$($proc.ProcessName).exe"
   }
   if ($targetExes -notcontains $exe.ToLowerInvariant()) { continue }
-  $startTime = try { $proc.StartTime } catch { [datetime]::MinValue }
+  $targetPids[[uint32]$proc.Id] = $true
+}
+# MainWindowHandle exposes only one window per process. Enumerate the actual
+# top-level windows, including additional editor and Agents windows.
+$matches = @()
+foreach ($hwnd in [User32ConfiguredTarget]::GetWindows()) {
+  [uint32]$ownerId = 0
+  [void][User32ConfiguredTarget]::GetWindowThreadProcessId($hwnd, [ref]$ownerId)
+  if (-not $targetPids.ContainsKey($ownerId)) { continue }
   $matches += [pscustomobject]@{
-    Hwnd = $proc.MainWindowHandle
-    Exe = $exe
-    StartTime = $startTime
-    Foreground = ($proc.MainWindowHandle -eq $foreground)
+    Hwnd = $hwnd
+    Foreground = ($hwnd -eq $foreground)
+    Index = $matches.Count
   }
 }
-$match = $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, @{ Expression = 'StartTime'; Descending = $true } | Select-Object -First 1
-if ($match) { $match.Hwnd.ToInt64().ToString('X') }
+$matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index | ForEach-Object { $_.Hwnd.ToInt64().ToString('X') }
 `;
       const child = spawn(
         "powershell.exe",
@@ -1378,11 +1543,13 @@ if ($match) { $match.Hwnd.ToInt64().ToString('X') }
 
       let stdout = "";
       let settled = false;
-      const finish = () => {
+      const finish = (code) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolve(stdout.trim() || null);
+        resolve(
+          code === 0 ? stdout.trim().split(/\s+/).filter((hwnd) => /^[0-9a-f]+$/i.test(hwnd)) : []
+        );
       };
 
       child.stdout?.on("data", (data) => {
@@ -1617,7 +1784,11 @@ using System;
 using System.Runtime.InteropServices;
 public static class User32VsCodeChatComposerFocus {
   [DllImport("user32.dll")]
+  public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")]
   public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")]
+  public static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll")]
   public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")]
@@ -1638,9 +1809,14 @@ switch ($targetMode) {
   default { $targetTabName = 'Codex'; $targetLabel = 'Codex' }
 }
 $hwnd = [IntPtr]([Convert]::ToInt64('${escapedHwnd}', 16))
-[void][User32VsCodeChatComposerFocus]::ShowWindowAsync($hwnd, 9)
+# SW_RESTORE also unmaximizes/unsnaps visible windows. Restore only a
+# minimized target; focusing an open editor must preserve its layout.
+if ([User32VsCodeChatComposerFocus]::IsIconic($hwnd)) {
+  [void][User32VsCodeChatComposerFocus]::ShowWindowAsync($hwnd, 9)
+}
 [void][User32VsCodeChatComposerFocus]::SetForegroundWindow($hwnd)
 Start-Sleep -Milliseconds 120
+if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd) { Write-Output "ERROR target_not_foreground"; exit 0 }
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 if ($null -eq $root) { Write-Output "ERROR root_not_found"; exit 0 }
 function Get-ElementContext($element) {
@@ -1648,6 +1824,9 @@ function Get-ElementContext($element) {
   $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
   $current = $element
   for ($depth = 0; $depth -lt 10 -and $null -ne $current; $depth++) {
+    # A workspace/session title can mention either provider. Only inspect the
+    # field's own pane, not the enclosing workbench or top-level window title.
+    if ($current.Equals($root) -or $current.Current.ClassName -match 'monaco-workbench') { break }
     $bits = @($current.Current.Name, $current.Current.ClassName, $current.Current.AutomationId) | Where-Object { $_ }
     if ($bits.Count -gt 0) { $parts.Add(($bits -join ' / ')) }
     $current = $walker.GetParent($current)
@@ -1665,7 +1844,7 @@ function Select-TargetTab($rootElement, $tabName) {
     $rect = $tab.Current.BoundingRectangle
     if ($rect.Width -le 0 -or $rect.Height -le 0) { continue }
     $score = 0
-    if ($class -notmatch '\bicon\b') { $score += 10 } else { $score -= 5 }
+    if ($class -notmatch '\\bicon\\b') { $score += 10 } else { $score -= 5 }
     if ($rect.Y -lt 200 -and $rect.X -gt 250) { $score += 8 }
     if ($class -match 'active|selected|checked|focused') { $score += 2 }
     $tabCandidates += [pscustomobject]@{
@@ -1680,6 +1859,11 @@ function Select-TargetTab($rootElement, $tabName) {
   }
   $tabMatch = $tabCandidates | Sort-Object @{ Expression = 'Score'; Descending = $true }, @{ Expression = 'Index'; Descending = $true } | Select-Object -First 1
   if ($null -eq $tabMatch) { return "tab_not_found" }
+  # Activity-bar tabs toggle their pane when clicked again. An already active
+  # Codex/Claude tab must stay open so its composer remains discoverable.
+  if ($tabMatch.Class -match '\\b(active|selected|checked)\\b') {
+    return ("tab_already_selected name={0}" -f $tabMatch.Name)
+  }
   [void][User32VsCodeChatComposerFocus]::SetCursorPos($tabMatch.X, $tabMatch.Y)
   [User32VsCodeChatComposerFocus]::mouse_event($mouseLeftDown, 0, 0, 0, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 50
@@ -1716,11 +1900,26 @@ $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $edit
 $candidateEdits = @()
 for ($i = 0; $i -lt $edits.Count; $i++) {
   $el = $edits.Item($i)
-  if (-not $el.Current.IsEnabled -or -not $el.Current.IsKeyboardFocusable) { continue }
+  if (-not $el.Current.IsEnabled -or -not $el.Current.IsKeyboardFocusable -or $el.Current.IsOffscreen) { continue }
   $name = $el.Current.Name
   $class = $el.Current.ClassName
   $automationId = $el.Current.AutomationId
   $context = Get-ElementContext $el
+  if ($context -match '@container/request-card') { continue }
+  # Terminals, source editors and search fields must never win on a provider
+  # word in their name. The Agents window's generic Monaco input is not the
+  # selected provider's extension composer either.
+  if ($class -match 'xterm') { continue }
+  if ($targetMode -ne 'cursor-agent-chat') {
+    if ($class -match 'native-edit-context|monaco-editor') { continue }
+    if ($name -match '^(Search|Filter|Find)' -or $automationId -match 'search|find|filter') { continue }
+    if ($context -match $negativeContextPattern) { continue }
+    $providerMatch = $context -match $positiveContextPattern
+    # Claude's webview title is the conversation title in current versions.
+    if ($targetMode -eq 'vscode-claude-code' -and $class -match 'messageInput') { $providerMatch = $true }
+    if ($targetMode -ne 'vscode-claude-code' -and $class -match 'messageInput') { continue }
+    if (-not $providerMatch) { continue }
+  }
   $score = 0
   if ($class -match 'ProseMirror|messageInput|aislash-editor-input') { $score += 8 }
   if ($name -match $positiveNamePattern) { $score += 8 }
@@ -1749,7 +1948,12 @@ if ($null -eq $match) {
 try {
   $match.Element.SetFocus()
   Start-Sleep -Milliseconds 80
+  if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd -or -not $match.Element.Current.HasKeyboardFocus) {
+    Write-Output "ERROR composer_focus_not_confirmed"
+    exit 0
+  }
   Write-Output ("OK " + $targetLabel + " " + $match.Name + " " + $tabDetail)
+  Write-Output ("FOCUS_ID " + ($match.Element.GetRuntimeId() -join ','))
 } catch {
   Write-Output ("ERROR " + $_.Exception.Message)
 }
@@ -1783,7 +1987,8 @@ try {
         clearTimeout(timer);
         const output = stdout.trim();
         if (output.startsWith("OK")) {
-          resolve({ success: true, detail: output.slice(2).trim() });
+          const runtimeId = output.match(/^FOCUS_ID (-?\d+(?:,-?\d+)+)$/m)?.[1];
+          resolve({ success: true, detail: output.split(/\r?\n/)[0].slice(2).trim(), runtimeId });
           return;
         }
         resolve({
@@ -1814,49 +2019,72 @@ try {
     });
   }
   _sendWindowsEnter(autoSubmitInfo = {}) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      const hwndHex = String(autoSubmitInfo.targetWindow || "").replace(/^0x/i, "");
+      const chatTarget = isVsCodeChatAutoSubmitMode(autoSubmitInfo.targetMode);
+      const runtimeId = String(autoSubmitInfo.composerRuntimeId || "");
+      const failure = () => new Error(
+        "Auto-send could not be confirmed. Your text may already be in the composer. Check it before sending again."
+      );
+      if (!/^[0-9a-f]{1,16}$/i.test(hwndHex) ||
+          (chatTarget && !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId))) {
+        reject(failure());
+        return;
+      }
       setTimeout(() => {
         this.safeLog("Auto-submit sending Enter", autoSubmitInfo);
-        // keybd_event is untargeted — it goes to whatever has true OS
-        // keyboard focus at this instant, not necessarily the composer we
-        // focused a moment ago (UI Automation's SetFocus() on a webview
-        // edit control doesn't reliably win real keyboard focus). Re-assert
-        // the target window as foreground immediately before sending Enter
-        // so a focus drift in that gap (e.g. back to a VS Code terminal
-        // panel) can't steal it (#stray-enter-in-terminal).
-        const hwndHex = String(autoSubmitInfo.targetWindow || "")
-          .replace(/^0x/i, "")
-          .replace(/'/g, "''");
-        const refocus = hwndHex
-          ? `[KB]::SetForegroundWindow([IntPtr]([Convert]::ToInt64('${hwndHex}', 16))); Start-Sleep -Milliseconds 40; `
+        // Enter is global input. Recheck both the OS window and the exact
+        // composer selected before paste; another edit in the same window
+        // (including a terminal) must not inherit this submission.
+        const composerCheck = chatTarget
+          ? `Add-Type -AssemblyName UIAutomationClient; ` +
+            `$focused = [System.Windows.Automation.AutomationElement]::FocusedElement; ` +
+            `if ($null -eq $focused -or -not $focused.Current.HasKeyboardFocus -or ` +
+            `($focused.GetRuntimeId() -join ',') -ne '${runtimeId}') { exit 3 }; `
           : "";
         const script =
-          `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class KB { ` +
+          `$ErrorActionPreference = 'Stop'; Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class KB { ` +
           `[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo); ` +
+          `[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); ` +
           `[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); }'; ` +
-          `${refocus}[KB]::keybd_event(0x0D, 0, 0, 0); Start-Sleep -Milliseconds 30; [KB]::keybd_event(0x0D, 0, 2, 0)`;
-        const child = spawn(
-          "powershell.exe",
-          ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script],
-          { windowsHide: true }
-        );
+          `$hwnd = [IntPtr]([Convert]::ToInt64('${hwndHex}', 16)); ` +
+          `[void][KB]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 40; ` +
+          `${composerCheck}if ([KB]::GetForegroundWindow() -ne $hwnd) { exit 2 }; ` +
+          `[KB]::keybd_event(0x0D, 0, 0, 0); Start-Sleep -Milliseconds 30; ` +
+          `[KB]::keybd_event(0x0D, 0, 2, 0); Write-Output 'ENTER_SENT'`;
+        let child;
+        try {
+          child = spawn(
+            "powershell.exe",
+            ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script],
+            { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }
+          );
+        } catch {
+          reject(failure());
+          return;
+        }
 
         let settled = false;
-        const finish = () => {
+        let output = "";
+        const finish = (success) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          resolve();
+          if (success) resolve();
+          else reject(failure());
         };
 
-        child.on("error", finish);
-        child.on("close", finish);
+        child.stdout?.on("data", (data) => {
+          output = (output + data.toString()).slice(0, 128);
+        });
+        child.on("error", () => finish(false));
+        child.on("close", (code) => finish(code === 0 && output.trim() === "ENTER_SENT"));
         const timer = setTimeout(() => {
           try {
             killProcess(child, "SIGKILL");
           } catch {}
-          finish();
-        }, 1000);
+          finish(false);
+        }, 3500);
       }, 260);
     });
   }

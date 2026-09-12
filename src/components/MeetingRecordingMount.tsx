@@ -5,12 +5,13 @@ import {
   getActiveRecordingSessionId,
   getMicAnalyser,
   primeMeetingWorklet,
+  saveCurrentMeetingTranscript,
   stopRecording,
   useMeetingRecordingStore,
 } from "../stores/meetingRecordingStore";
 import { requestMeetingRecordingAutoEnd } from "../helpers/meetingRecordingSession";
-import { serializeTranscriptSegments } from "../utils/transcriptSpeakerState";
 import logger from "../utils/logger";
+import MeetingTranscriptRecovery from "./MeetingTranscriptRecovery";
 
 const EMA_PREV = 0.5;
 const EMA_NEXT = 0.5;
@@ -20,7 +21,7 @@ const MEETING_ERROR_KEYS: Record<string, string> = {
   policyRestricted: "notes.meeting.restrictedByOrg",
 };
 
-export default function MeetingRecordingMount(): null {
+export default function MeetingRecordingMount() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const isRecording = useMeetingRecordingStore((s) => s.isRecording);
@@ -70,24 +71,20 @@ export default function MeetingRecordingMount(): null {
     if (!isTranscribing) return;
 
     const interval = setInterval(() => {
-      const { recordingNoteId, segments } = useMeetingRecordingStore.getState();
-      if (!recordingNoteId || segments.length === 0) return;
-      window.electronAPI.updateNote(recordingNoteId, {
-        transcript: serializeTranscriptSegments(segments),
-      });
+      void saveCurrentMeetingTranscript();
     }, 30_000);
 
     return () => clearInterval(interval);
   }, [isTranscribing]);
 
   useEffect(() => {
-    if (!error) return;
+    if (!error || error === "transcriptSaveFailed" || error === "transcriptRecoveryUnavailable")
+      return;
     toast({
       title: t("notes.meeting.title"),
       description: MEETING_ERROR_KEYS[error] ? t(MEETING_ERROR_KEYS[error]) : error,
       variant: "destructive",
     });
-    // errorNonce re-fires this toast when the same error repeats back-to-back.
   }, [error, errorNonce, toast, t]);
 
   useEffect(() => {
@@ -145,5 +142,5 @@ export default function MeetingRecordingMount(): null {
     };
   }, [isRecording]);
 
-  return null;
+  return <MeetingTranscriptRecovery />;
 }

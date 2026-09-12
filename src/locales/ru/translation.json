@@ -839,6 +839,11 @@
         "failedTitle": "Не удалось выполнить перевод",
         "failedDescription": "Вставлен исходный текст. Вы можете повторить попытку в Истории."
       },
+      "pushForceStopped": {
+        "title": "Расшифровка не вставлена",
+        "description": "Диктовка остановилась, пока клавиша была зажата, поэтому текст не был вставлен. Расшифровка находится в буфере обмена.",
+        "descriptionClipboardFailed": "Диктовка остановилась, пока клавиша была зажата: текст не был вставлен и его также не удалось скопировать в буфер обмена."
+      },
       "selectionEditing": {
         "notAppliedTitle": "Изменение выделения не применено",
         "changed": "Выделенный текст или целевое приложение изменились во время обработки. Текст не был заменён.",
@@ -1840,6 +1845,8 @@
         "title": "Параметры громкой связи и озвучивания"
       },
       "clipboard": {
+        "discordReadback": "Озвучивать сообщения Discord",
+        "discordReadbackDescription": "Озвучивать каждое новое сообщение от выбранного одобренного контакта Discord",
         "title": "Буфер обмена",
         "autoPaste": "Автоматическая вставка",
         "autoPasteDescription": "Автоматически вставлять транскрибированный текст в активное приложение после завершения диктовки",
@@ -1856,7 +1863,12 @@
         "spokenCommandPrefixRequired": "Требовать слово «команда» перед конечными командами",
         "spokenCommandPrefixRequiredDescription": "Считать конечные фразы цели командами только когда они начинаются со слова «команда», например «команда отправить в VS Code»",
         "keepInClipboard": "Сохранять транскрипцию в буфере обмена",
-        "keepInClipboardDescription": "Сохранять надиктованный текст в буфере обмена для возможности ручной вставки при необходимости"
+        "keepInClipboardDescription": "Сохранять надиктованный текст в буфере обмена для возможности ручной вставки при необходимости",
+        "helperReadback": "Краткие сводки помощников",
+        "helperReadbackDescription": "Прослушайте имя помощника и одно или два предложения из его завершённого ответа другим голосом. Поддерживаются помощники Codex; ответы главного агента озвучиваются привычным голосом.",
+        "helperReadbackUnavailable": "Для воспроизведения сводок помощников необходимо настроить другой голос Piper.",
+        "helperReadbackLoadError": "Не удалось загрузить настройки сводок помощников.",
+        "helperReadbackSaveError": "Не удалось сохранить настройки сводок помощников. Проверьте, доступен ли другой голос."
       },
       "startup": {
         "launchAtLogin": "Запускать при входе",
@@ -2889,7 +2901,25 @@
       "description": "Транскрипции и структурированные резюме",
       "back": "Назад",
       "restrictedByOrg": "Транскрипция встреч ограничена вашей организацией.",
-      "autoEnded": "Запись автоматически остановлена после завершения встречи."
+      "autoEnded": "Запись автоматически остановлена после завершения встречи.",
+      "transcriptSaveFailed": "Не удалось сохранить расшифровку встречи. Она остаётся в этом окне для повторной попытки. Не закрывайте OpenWhispr, пока сохранение не завершится успешно.",
+      "transcriptSaved": "Расшифровка встречи сохранена.",
+      "recoveryMemoryOnly": "The latest meeting transcript is only kept in this window. Keep OpenWhispr open until saving succeeds.",
+      "recoveryConflict": "This note changed or was removed. The recovered transcript was kept and has not replaced the note.",
+      "recoveryStale": "The recovery version changed. Your retained transcript has not replaced the note. Review it and check storage again.",
+      "recoveryFound": "An unsaved meeting transcript was recovered on this computer. Retry saving it.",
+      "recoverySavedWarning": "The meeting transcript is saved, but recovery cleanup or a follow-up action needs attention.",
+      "recoveryStorageWarning": "Meeting recovery storage needs attention. Existing recovery copies have been kept.",
+      "recoveryTitle": "Meeting transcript recovery",
+      "recoveryReview": "Review recovery",
+      "recoveryCopied": "Transcript text copied.",
+      "recoveryCopyFailed": "Copy failed. Select the transcript text and copy it manually.",
+      "recoveryCheckStorage": "Check storage again",
+      "recoveryNote": "Meeting note {{noteId}}",
+      "recoveryLocalCopy": "A recovery copy is saved on this computer. The note save is still unresolved.",
+      "recoveryTranscriptLabel": "Recovered transcript, read only",
+      "recoveryCopy": "Copy transcript text",
+      "recoveryClear": "No unsaved meeting transcripts need recovery."
     },
     "meetingPill": {
       "returnToNote": "Вернуться к записи",

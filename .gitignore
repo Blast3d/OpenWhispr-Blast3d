@@ -341,3 +341,8 @@ resources/tts/piper/
 HERMES_RESPONSES.md
 HERMES_LOG.md
 
+# Local orchestration evidence and machine screenshots
+.orchestration/
+/brain-audit-final.png
+/brain-dashboard-live.png
+

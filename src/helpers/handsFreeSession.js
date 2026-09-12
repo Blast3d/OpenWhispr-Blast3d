@@ -1,5 +1,6 @@
 const { EventEmitter } = require("node:events");
 const { randomUUID } = require("node:crypto");
+const { boundReadbackText } = require("./readbackText");
 
 const RESPONSE_CHANNELS = {
   "codex-response-ready": "codex",
@@ -10,6 +11,27 @@ const RESPONSE_CHANNELS = {
 };
 const active = (item) => ["pending", "queued", "reading"].includes(item.status);
 const clean = (value, max = 512) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+
+function helperMetadata(kind, payload) {
+  const fields = ["speakerRole", "speakerName", "helperSessionId"];
+  if (!fields.some((field) => payload[field] !== undefined)) return {};
+  const boundedIdentity = (value, max) =>
+    typeof value === "string" && value.length <= max && value.trim();
+  if (
+    kind !== "codex" ||
+    payload.speakerRole !== "helper" ||
+    !boundedIdentity(payload.speakerName, 80) ||
+    !boundedIdentity(payload.helperSessionId, 512) ||
+    !boundedIdentity(payload.sessionId, 512) ||
+    payload.helperSessionId.trim() === payload.sessionId.trim()
+  )
+    return null;
+  return {
+    speakerRole: "helper",
+    speakerName: payload.speakerName.trim(),
+    helperSessionId: payload.helperSessionId.trim(),
+  };
+}
 
 class HandsFreeSession extends EventEmitter {
   constructor({ maxActive = 500, archive = null } = {}) {
@@ -22,6 +44,8 @@ class HandsFreeSession extends EventEmitter {
     this.maxActive = maxActive;
     this.archive = archive;
     this.archiveError = "";
+    this.archiveCursor = null;
+    this.archiveDamagedCount = 0;
   }
 
   changed() {
@@ -48,14 +72,21 @@ class HandsFreeSession extends EventEmitter {
           (this.archive?.count || 0) - this.items.filter((item) => item.archiveKey).length
         ),
         error: this.archiveError,
+        warning: this.archiveDamagedCount
+          ? `${this.archiveDamagedCount} saved ${this.archiveDamagedCount === 1 ? "reply could" : "replies could"} not be opened. No saved files were changed.${this.archiveCursor ? " Continue loading to check the remaining replies." : ""}`
+          : "",
+        hasMore: this.archiveCursor !== null,
         activeLimit: this.maxActive,
       },
     });
   }
 
   receive(kind, payload = {}) {
-    const text = clean(payload.text, 12000);
+    const text = boundReadbackText(payload.text);
     if (!Object.values(RESPONSE_CHANNELS).includes(kind) || !text) return null;
+    const speaker = helperMetadata(kind, payload);
+    // Never turn a malformed helper summary into an ordinary lead reply.
+    if (!speaker) return null;
     const sessionId =
       clean(payload.sessionId) ||
       (kind === "discord" ? clean(payload.contactAlias) : "unidentified");
@@ -73,6 +104,7 @@ class HandsFreeSession extends EventEmitter {
       text,
       sessionId,
       conversationId,
+      ...speaker,
       project: clean(payload.project),
       contactAlias: clean(payload.contactAlias),
       contactUserId: clean(payload.contactUserId, 20),
@@ -141,6 +173,11 @@ class HandsFreeSession extends EventEmitter {
   }
 
   stop({ preserveSaved = false } = {}) {
+    if (preserveSaved) {
+      // A restored renderer must be able to load durable replies from the start.
+      this.archiveCursor = null;
+      this.archiveDamagedCount = 0;
+    }
     for (const item of this.items.filter(active)) {
       if (preserveSaved && item.archiveKey) {
         this.items = this.items.filter((entry) => entry !== item);
@@ -186,7 +223,21 @@ class HandsFreeSession extends EventEmitter {
     const room = Math.min(50, this.maxActive - this.items.filter(active).length);
     if (room <= 0) throw new Error("Read or skip pending replies before loading saved replies.");
     const excluded = new Set(this.items.map((item) => item.archiveKey).filter(Boolean));
-    const saved = this.archive.load(room, excluded);
+    let saved;
+    if (typeof this.archive.loadPage === "function") {
+      // Only a successful explicit page advances recovery. A storage failure
+      // leaves the previous cursor and warning available for another attempt.
+      const page = this.archive.loadPage(room, excluded, this.archiveCursor);
+      this.archiveDamagedCount =
+        (this.archiveCursor === null ? 0 : this.archiveDamagedCount) + page.damagedCount;
+      this.archiveCursor = page.hasMore ? page.nextCursor : null;
+      saved = page.items;
+    } else {
+      // Keep existing in-memory archive adapters compatible.
+      saved = this.archive.load(room, excluded);
+      this.archiveCursor = null;
+      this.archiveDamagedCount = 0;
+    }
     for (const item of saved) {
       item.status = "pending";
       item.attempt++;

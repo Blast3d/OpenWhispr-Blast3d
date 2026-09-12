@@ -1,10 +1,8 @@
 // Spoken-command parser for the hands-free dictation loop.
 // Kept Electron-free so the alias/target patterns can be unit-tested.
 
-const SPOKEN_VSCODE_PATTERN =
-  "(?:v\\s*s\\s*code|vs\\s*code|visual\\s+studio\\s+code|vscode|code)";
-const SPOKEN_CLAUDE_WORD_PATTERN =
-  "(?:claude|claud|cloud|clawed|clod|clode|clock|c\\s+clock)";
+const SPOKEN_VSCODE_PATTERN = "(?:v\\s*s\\s*code|vs\\s*code|visual\\s+studio\\s+code|vscode|code)";
+const SPOKEN_CLAUDE_WORD_PATTERN = "(?:claude|claud|cloud|clawed|clod|clode|clock|c\\s+clock)";
 const SPOKEN_CLAUDE_CODE_PATTERN =
   "(?:" +
   SPOKEN_CLAUDE_WORD_PATTERN +
@@ -45,6 +43,8 @@ const SPOKEN_UNPAUSE_COMMAND_PATTERN =
 const SPOKEN_AUDIO_PROFILE_COMMAND_PATTERN =
   "(?:(?:switch|set)\\s+(?:to\\s+)?(?:the\\s+)?(?:home|away)(?:\\s+(?:audio|setup|profile|mode))?|" +
   "(?:home|away)\\s+(?:audio|setup|profile|mode))";
+// The streaming recognizer has rendered the deliberate phrase as "answered question".
+const SPOKEN_ANSWER_QUESTION_COMMAND_PATTERN = "answer(?:ed)?\\s+(?:the\\s+)?question";
 // "where am I" / "what channel" — spoken status of the auto-send target.
 // Requires the command prefix so ordinary dictation of those words is kept.
 const SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN =
@@ -54,6 +54,9 @@ const SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN =
   "who\\s+am\\s+i\\s+(?:talking\\s+to|chatting\\s+with)|" +
   "current\\s+(?:target|channel)|" +
   "(?:channel\\s+)?status)";
+const SPOKEN_READBACK_CHANNEL_PATTERN = "(?:agent|discord|all)";
+const SPOKEN_READBACK_ACTION_TAIL_PATTERN =
+  "(?:(?:response\\s+)?read\\s*back|reading\\s+(?:back|responses?)|talking)";
 const SPOKEN_STOP_READBACK_COMMAND_PATTERN =
   "(?:(?:stop|disable|turn\\s+off)\\s+(?:response\\s+)?read\\s*back|" +
   "(?:stop|disable|turn\\s+off)\\s+reading\\s+(?:back|responses?)|" +
@@ -62,16 +65,35 @@ const SPOKEN_START_READBACK_COMMAND_PATTERN =
   "(?:(?:start|enable|turn\\s+on|resume)\\s+(?:response\\s+)?read\\s*back|" +
   "(?:start|enable|turn\\s+on|resume)\\s+reading\\s+(?:back|responses?)|" +
   "(?:start|enable|turn\\s+on|resume)\\s+talking)";
+const SPOKEN_SCOPED_STOP_READBACK_COMMAND_PATTERN =
+  "(?:(?:stop|disable|turn\\s+off)\\s+" +
+  SPOKEN_READBACK_CHANNEL_PATTERN +
+  "\\s+" +
+  SPOKEN_READBACK_ACTION_TAIL_PATTERN +
+  ")";
+const SPOKEN_SCOPED_START_READBACK_COMMAND_PATTERN =
+  "(?:(?:start|enable|turn\\s+on|resume)\\s+" +
+  SPOKEN_READBACK_CHANNEL_PATTERN +
+  "\\s+" +
+  SPOKEN_READBACK_ACTION_TAIL_PATTERN +
+  ")";
 const SPOKEN_READBACK_COMMAND_PATTERN =
-  "(?:" + SPOKEN_STOP_READBACK_COMMAND_PATTERN + "|" + SPOKEN_START_READBACK_COMMAND_PATTERN + ")";
+  "(?:" +
+  SPOKEN_SCOPED_STOP_READBACK_COMMAND_PATTERN +
+  "|" +
+  SPOKEN_SCOPED_START_READBACK_COMMAND_PATTERN +
+  "|" +
+  SPOKEN_STOP_READBACK_COMMAND_PATTERN +
+  "|" +
+  SPOKEN_START_READBACK_COMMAND_PATTERN +
+  ")";
 const SPOKEN_FINISH_COMMAND_PATTERN =
   "(?:(?:send|sent|sense|sentence|commands?)\\s+(?:and\\s+)?(?:now|it)|(?:i'?m\\s+)?done|finish)";
 // Short local-transcription fragments can append a polite sign-off after a
 // complete command (for example, "command where am I, thank you"). This is
 // considered only as a fallback after normal parsing fails, so actual dictated
 // text is never changed unless it reveals a valid trailing command.
-const SPOKEN_TRAILING_COURTESY_PATTERN =
-  /(?:[\s,.;:!?]+)(?:thank\s+you|thanks?|please)\s*[.!?]*$/i;
+const SPOKEN_TRAILING_COURTESY_PATTERN = /(?:[\s,.;:!?]+)(?:thank\s+you|thanks?|please)\s*[.!?]*$/i;
 const SPOKEN_ANY_COMMAND_PATTERN =
   "(?:" +
   SPOKEN_PAUSE_COMMAND_PATTERN +
@@ -79,6 +101,8 @@ const SPOKEN_ANY_COMMAND_PATTERN =
   SPOKEN_UNPAUSE_COMMAND_PATTERN +
   "|" +
   SPOKEN_AUDIO_PROFILE_COMMAND_PATTERN +
+  "|" +
+  SPOKEN_ANSWER_QUESTION_COMMAND_PATTERN +
   "|" +
   SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN +
   "|" +
@@ -129,6 +153,37 @@ const SPOKEN_DIRECT_CONTACT_AT_START = new RegExp(
     ")(?:[\\s,.;:!?]+([\\s\\S]+))?$",
   "i"
 );
+// A deliberate, trailing selection is also valid after a misheard fragment or
+// a repeated selection. Its preceding text is never a message to the contact.
+const SPOKEN_CONTACT_SELECTION_AT_END = new RegExp(
+  "(?:^|[\\s,.;:!?])command(?:\\s*[:;,.-]\\s*|\\s+)(" +
+    SPOKEN_CONTACT_ALIAS_PATTERN +
+    ")\\s*[.!?]*$",
+  "i"
+);
+const SPOKEN_COMMAND_FRAGMENT_AT_END =
+  /(?:^|[\s,.;:!?])command(?:\s*[:;,.-]\s*|\s+)((?:(?!\bcommand\b)[\s\S])+)$/i;
+// These are unfinished forms of supported controls, not fuzzy aliases. Without
+// this guard, `command switch to` becomes a message to a contact named "switch"
+// and a streaming preview can stop the microphone before the target is spoken.
+const SPOKEN_INCOMPLETE_CONTROL_PATTERNS = [
+  /^(?:switch(?: target)?|set(?: (?:auto send|autosend))?(?: target)?)(?: to(?: the)?)?$/,
+  /^(?:switch|set)(?: to)? the$/,
+  /^(?:auto send|autosend|send|sent) to(?: the)?$/,
+  /^(?:send|sent) the$/,
+  /^(?:stop taking|mute|continue|start taking)$/,
+  /^(?:stop|disable|start|enable|turn(?: off| on)?)(?: response(?: read)?| read| reading)?$/,
+  /^resume(?: response(?: read)?| read| reading)$/,
+  /^(?:stop|disable|start|enable|turn(?: off| on)?|resume)(?: (?:the )?(?:agent|discord|all))(?: (?:response(?: read)?|read|reading))?$/,
+  /^(?:stop|disable|turn off) auto$/,
+  /^(?:answer(?:ed)?(?: the)?|message|auto)$/,
+  /^where am$/,
+  /^(?:what(?:'?s|s)?(?: my)?|which)(?: channel am)?$/,
+  /^who(?: am(?: i(?: (?:talking|chatting))?)?)?$/,
+  /^(?:current|channel)$/,
+  /^(?:send|sent|sense|sentence|commands?)(?: and)?$/,
+  /^i'?m$/,
+];
 
 function normalizeSpokenCommandText(text) {
   return String(text || "")
@@ -162,6 +217,9 @@ function findSpokenCommandAtEnd(source, settings) {
 
 function classifySpokenCommand(commandText) {
   const normalized = normalizeSpokenCommandText(commandText);
+  if (new RegExp("^" + SPOKEN_ANSWER_QUESTION_COMMAND_PATTERN + "$", "i").test(normalized)) {
+    return { type: "answerQuestion", commandText: "answer question" };
+  }
   if (new RegExp("^" + SPOKEN_PAUSE_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "pause" };
   }
@@ -173,6 +231,20 @@ function classifySpokenCommand(commandText) {
   }
   if (new RegExp("^" + SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "channelStatus" };
+  }
+  const scopedStop = normalized.match(
+    new RegExp("^" + SPOKEN_SCOPED_STOP_READBACK_COMMAND_PATTERN + "$", "i")
+  );
+  if (scopedStop) {
+    const channel = normalized.match(/\b(agent|discord|all)\b/i)[1].toLowerCase();
+    return { type: "stopReadback", channel };
+  }
+  const scopedStart = normalized.match(
+    new RegExp("^" + SPOKEN_SCOPED_START_READBACK_COMMAND_PATTERN + "$", "i")
+  );
+  if (scopedStart) {
+    const channel = normalized.match(/\b(agent|discord|all)\b/i)[1].toLowerCase();
+    return { type: "startReadback", channel };
   }
   if (new RegExp("^" + SPOKEN_STOP_READBACK_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "stopReadback" };
@@ -209,6 +281,16 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
     };
   }
 
+  const fragment = source.match(SPOKEN_COMMAND_FRAGMENT_AT_END);
+  if (
+    fragment &&
+    SPOKEN_INCOMPLETE_CONTROL_PATTERNS.some((pattern) =>
+      pattern.test(normalizeSpokenCommandText(fragment[1]))
+    )
+  ) {
+    return { type: "incompleteCommand", commandText: fragment[1].trim(), body: "", prefixed: true };
+  }
+
   let resolved = findSpokenCommandAtEnd(source, settings);
   if (!resolved) {
     const withoutTrailingCourtesy = source.replace(SPOKEN_TRAILING_COURTESY_PATTERN, "").trim();
@@ -217,6 +299,16 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
     }
   }
   if (!resolved) {
+    const selectionMatch = source.match(SPOKEN_CONTACT_SELECTION_AT_END);
+    if (selectionMatch) {
+      return {
+        type: "autoSubmit",
+        commandText: `message ${selectionMatch[1].trim().toLowerCase()}`,
+        body: "",
+        prefixed: true,
+        contactMessage: true,
+      };
+    }
     const directContactMatch = source.match(SPOKEN_DIRECT_CONTACT_AT_START);
     if (!directContactMatch) return null;
     return {
@@ -248,16 +340,17 @@ function shouldStopForSpokenPreviewCommand(command, { handsFreePaused = false } 
 
   if (command.type === "pause") return !command.body;
   if (command.type === "unpause") return !command.body || handsFreePaused;
-  // `command dax` is the selection-only form. Keep recording until silence
-  // establishes that no message follows; a body makes it a complete message
-  // command and can stop immediately.
-  if (command.type === "autoSubmit" && command.contactMessage && !command.body) return false;
+  // Neither a selection nor the first message word proves that the utterance
+  // is finished. Wait for the existing silence timer or physical commit so
+  // `command dax are you free tonight` is not cut off after "are".
+  if (command.type === "autoSubmit" && command.contactMessage) return false;
 
   return [
     "autoSubmit",
     "finish",
     "audioProfile",
     "channelStatus",
+    "answerQuestion",
     "stopReadback",
     "startReadback",
   ].includes(command.type);

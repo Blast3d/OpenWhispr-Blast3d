@@ -5,6 +5,9 @@ export interface ReadbackItem {
   text: string;
   sessionId: string;
   conversationId: string;
+  speakerRole?: "helper";
+  speakerName?: string;
+  helperSessionId?: string;
   contactAlias?: string;
   contactUserId?: string;
   receivedAt: number;
@@ -14,7 +17,13 @@ export interface ReadbackItem {
 export interface HandsFreeState {
   version: number;
   targetKey?: string;
-  archive?: { pending: number; error: string; activeLimit: number };
+  archive?: {
+    pending: number;
+    error: string;
+    activeLimit: number;
+    warning?: string;
+    hasMore?: boolean;
+  };
   target: { kind: string; spoken: string; mode: string; exes: string; contactAlias: string };
   pipeline: {
     stage: string;

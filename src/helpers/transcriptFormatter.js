@@ -202,7 +202,40 @@ function formatMd(note, segments, speakerMappings) {
   return lines.join("\n");
 }
 
+function prepareTranscriptExport(note, format, speakerMappings = {}) {
+  if (!["txt", "md", "json", "srt"].includes(format)) {
+    throw new Error("Unsupported transcript export format");
+  }
+  const raw = typeof note.transcript === "string" ? note.transcript.trim() : "";
+  if (!raw) throw new Error("No transcript available");
+
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // Segment-less stops and older notes can contain plain transcript text.
+  }
+  if (!Array.isArray(parsed)) {
+    if (format === "srt") {
+      throw new Error("This transcript has no timestamps. Export it as text or Markdown.");
+    }
+    // Preserve raw text without inventing speakers, timestamps or summary data.
+    if (format === "json")
+      return JSON.stringify({ title: note.title || "Untitled", transcript: raw }, null, 2);
+    return format === "md" ? `# ${note.title || "Untitled"}\n\n${raw}\n` : raw;
+  }
+  if (!parsed.length) throw new Error("No transcript available");
+  if (parsed.some((segment) => !segment || typeof segment.text !== "string")) {
+    throw new Error("The stored transcript contains invalid segments");
+  }
+  if (format === "txt") return formatTxt(note, parsed, speakerMappings);
+  if (format === "md") return formatMd(note, parsed, speakerMappings);
+  if (format === "srt") return formatSrt(parsed, speakerMappings, note);
+  return formatJson(note, parsed, speakerMappings);
+}
+
 module.exports = {
+  prepareTranscriptExport,
   formatTxt,
   formatSrt,
   formatJson,

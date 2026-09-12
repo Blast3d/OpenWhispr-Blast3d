@@ -2,6 +2,7 @@ const { spawn } = require("child_process");
 const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { toSpokenText, humanizeHandle } = require("./speechTextSanitizer");
+const { boundReadbackText } = require("./readbackText");
 const { resolveApprovedContact } = require("./approvedContacts");
 
 const CODE_EXES = new Set(["code.exe", "code - insiders.exe", "codium.exe"]);
@@ -10,7 +11,6 @@ const DEFAULT_INTERVAL_MS = 1500;
 const DEFAULT_STABLE_MS = 1800;
 const CODEX_TIMEOUT_MS = 300000;
 const DISCORD_TIMEOUT_MS = 30000;
-const MAX_RESPONSE_CHARS = 2500;
 
 function normalizeText(text) {
   return String(text || "").replace(/\s+/g, " ").trim();
@@ -39,9 +39,9 @@ function truncateForSpeech(text) {
   // Strip markdown/punctuation noise before measuring, so the character budget
   // is spent on words the user actually hears rather than on markup that is
   // about to be thrown away anyway.
-  const normalized = normalizeText(toSpokenText(text));
-  if (normalized.length <= MAX_RESPONSE_CHARS) return normalized;
-  return normalized.slice(0, MAX_RESPONSE_CHARS).replace(/\s+\S*$/, "") + "...";
+  // Piper splits this into bounded chunks; preparation must not discard the
+  // ending of an ordinary long answer before it reaches the speech queue.
+  return boundReadbackText(normalizeText(toSpokenText(text)));
 }
 
 function getConfiguredTargetKind() {

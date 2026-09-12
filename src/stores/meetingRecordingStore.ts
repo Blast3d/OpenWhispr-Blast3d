@@ -11,7 +11,7 @@ import {
   resolveInitialSpeakerCountOverride,
   resolveParticipantSpeakerCountSync,
 } from "../utils/participants";
-import type { NoteItem, SystemAudioAccessResult, SystemAudioStrategy } from "../types/electron";
+import type { SystemAudioAccessResult, SystemAudioStrategy } from "../types/electron";
 import type { CalendarAttendee } from "../types/calendar";
 import {
   DEFAULT_SYSTEM_AUDIO_ACCESS,
@@ -45,7 +45,12 @@ import {
   createMeetingRecordingSessionId,
   teardownFailedMeetingRecordingSetup,
 } from "../helpers/meetingRecordingSession";
-import { persistFinalTranscriptAroundStop } from "../helpers/meetingTranscriptPersistence";
+import {
+  createMeetingTranscriptSaver,
+  persistFinalTranscriptAroundStop,
+  type MeetingTranscriptRecoveryEntry,
+  type MeetingTranscriptRecoveryIssue,
+} from "../helpers/meetingTranscriptPersistence";
 
 export interface TranscriptSegment {
   id: string;
@@ -99,6 +104,12 @@ interface MeetingRecordingState {
   error: string | null;
   /** Bumped on every error report so identical repeated errors still re-notify. */
   errorNonce: number;
+  pendingTranscriptSaveCount: number;
+  transcriptRecoveryInitialization: "idle" | "loading" | "ready" | "unavailable";
+  transcriptRecoveryEntries: MeetingTranscriptRecoveryEntry[];
+  transcriptRecoveryIssues: MeetingTranscriptRecoveryIssue[];
+  transcriptRecoveryWarnings: MeetingTranscriptRecoveryIssue[];
+  transcriptRecoveryBlockedNoteIds: number[];
   currentMicLevel: number;
   micCaptureStatus: "inactive" | "active" | "reconnecting" | "unavailable";
   windowWidth: number;
@@ -400,6 +411,7 @@ let systemStream: MediaStream | null = null;
 let isRecordingFlag = false;
 let isStartingFlag = false;
 let activeRecordingSessionId: string | null = null;
+let flushingRecordingSessionId: string | null = null;
 const meetingRecordingStartCoordinator = createMeetingRecordingStartCoordinator();
 const meetingRecordingStopBarrier = createMeetingRecordingStopBarrier();
 let isPrepared = false;
@@ -433,6 +445,12 @@ export const useMeetingRecordingStore = create<MeetingRecordingState>()(() => ({
   userTouchedStepper: false,
   error: null,
   errorNonce: 0,
+  pendingTranscriptSaveCount: 0,
+  transcriptRecoveryInitialization: "idle",
+  transcriptRecoveryEntries: [],
+  transcriptRecoveryIssues: [],
+  transcriptRecoveryWarnings: [],
+  transcriptRecoveryBlockedNoteIds: [],
   currentMicLevel: 0,
   micCaptureStatus: "inactive",
   windowWidth: typeof window !== "undefined" ? window.innerWidth : SIDE_PANEL_BREAKPOINT_PX,
@@ -444,6 +462,98 @@ function reportMeetingError(error: string, extra: Partial<MeetingRecordingState>
     error,
     errorNonce: state.errorNonce + 1,
   }));
+}
+
+const transcriptSaver = createMeetingTranscriptSaver({
+  persist: async (request) => {
+    await initializeMeetingTranscriptRecovery();
+    // Main still sees the exact snapshot when discovery is unavailable. It
+    // retains an unknown/original baseline rather than adopting a later edit.
+    return window.electronAPI?.saveMeetingTranscriptSnapshot?.(request);
+  },
+  retryRecovery: async (ref) => window.electronAPI?.retryMeetingTranscriptRecovery?.(ref),
+  onPendingChange: (noteIds) => {
+    useMeetingRecordingStore.setState({ pendingTranscriptSaveCount: noteIds.length });
+  },
+  onRecoveryChange: (entries, warnings) => {
+    useMeetingRecordingStore.setState({
+      transcriptRecoveryEntries: entries,
+      transcriptRecoveryWarnings: warnings,
+    });
+  },
+  onFailure: (noteId) => {
+    reportMeetingError("transcriptSaveFailed");
+    logger.error(
+      "Meeting transcript save was not confirmed; retained for explicit recovery",
+      { noteId },
+      "meeting"
+    );
+  },
+});
+
+let recoveryInitialized = false;
+let recoveryDiscovery: Promise<boolean> | null = null;
+
+// Both the mount and startRecording use this same promise. Discovery never
+// retries a note write and never treats an unreadable inventory as empty.
+export function initializeMeetingTranscriptRecovery(refresh = false): Promise<boolean> {
+  if (recoveryDiscovery) return recoveryDiscovery;
+  if (recoveryInitialized && !refresh) {
+    return Promise.resolve(
+      useMeetingRecordingStore.getState().transcriptRecoveryInitialization === "ready"
+    );
+  }
+  useMeetingRecordingStore.setState({ transcriptRecoveryInitialization: "loading" });
+  recoveryDiscovery = (async () => {
+    try {
+      const inventory = await window.electronAPI?.listMeetingTranscriptRecovery?.();
+      if (
+        !inventory ||
+        typeof inventory.available !== "boolean" ||
+        !Array.isArray(inventory.entries) ||
+        !Array.isArray(inventory.issues) ||
+        !Array.isArray(inventory.blockedNoteIds)
+      ) {
+        throw new Error("Recovery inventory was not confirmed.");
+      }
+      transcriptSaver.importRecovery(inventory.entries);
+      useMeetingRecordingStore.setState({
+        transcriptRecoveryInitialization: inventory.available ? "ready" : "unavailable",
+        transcriptRecoveryIssues: inventory.issues,
+        transcriptRecoveryBlockedNoteIds: inventory.blockedNoteIds,
+      });
+      return inventory.available;
+    } catch {
+      useMeetingRecordingStore.setState({
+        transcriptRecoveryInitialization: "unavailable",
+        transcriptRecoveryIssues: [
+          {
+            code: "inventory-unavailable",
+            message:
+              "Meeting recovery storage could not be checked. Check storage again before recording.",
+          },
+        ],
+      });
+      return false;
+    } finally {
+      recoveryInitialized = true;
+      recoveryDiscovery = null;
+    }
+  })();
+  return recoveryDiscovery;
+}
+
+export async function retryPendingMeetingTranscriptSaves(noteId?: number): Promise<boolean> {
+  await initializeMeetingTranscriptRecovery();
+  // A known memory-only failure can recover through primary note storage even
+  // while secondary recovery storage remains unavailable. Main verifies it.
+  return transcriptSaver.retry(noteId);
+}
+
+export async function saveCurrentMeetingTranscript(): Promise<void> {
+  const { recordingNoteId, segments, isTranscribing } = useMeetingRecordingStore.getState();
+  if (!isTranscribing || recordingNoteId == null || segments.length === 0) return;
+  await transcriptSaver.save(recordingNoteId, serializeTranscriptSegments(segments));
 }
 
 export const getMicAnalyser = (): AnalyserNode | null => micAnalyser;
@@ -641,7 +751,12 @@ function assignProvisionalSpeaker(segment: TranscriptSegment): TranscriptSegment
   });
 }
 
-async function cleanup(): Promise<void> {
+function cleanupTranscriptionListeners(): void {
+  ipcCleanups.forEach((fn) => fn());
+  ipcCleanups = [];
+}
+
+async function cleanup(keepTranscriptionListeners = false): Promise<void> {
   micRecovery?.stop();
   micRecovery = null;
   await flushAndDisconnectProcessor(micProcessor);
@@ -677,8 +792,7 @@ async function cleanup(): Promise<void> {
   } catch {}
   systemContext = null;
 
-  ipcCleanups.forEach((fn) => fn());
-  ipcCleanups = [];
+  if (!keepTranscriptionListeners) cleanupTranscriptionListeners();
   // A debounced config push firing after stop would repopulate the session
   // config main just cleared, leaking this session's count into the next one.
   if (pushConfigTimeout) {
@@ -691,7 +805,7 @@ async function cleanup(): Promise<void> {
 }
 
 export async function prepareTranscription(): Promise<void> {
-  if (isPrepared || isRecordingFlag || isStartingFlag) return;
+  if (isPrepared || isRecordingFlag || isStartingFlag || flushingRecordingSessionId != null) return;
   if (!isTranscriptionContextAllowed(usePolicyStore.getState(), getSettings(), "meeting")) return;
   if (preparePromise) return preparePromise;
 
@@ -739,8 +853,8 @@ export interface StartRecordingArgs {
   autoEndEligible: boolean;
 }
 
-// Resolves false only when workspace policy refuses the recording; every other
-// outcome (including setup failures, which are reported through the store) is
+// Resolves false when policy or an unsaved transcript refuses a recording.
+// Every other outcome (including setup failures reported through the store) is
 // "accepted" so callers don't roll back UI they didn't own.
 export async function startRecording(args: StartRecordingArgs): Promise<boolean> {
   if (isRecordingFlag || isStartingFlag) return true;
@@ -751,11 +865,28 @@ export async function startRecording(args: StartRecordingArgs): Promise<boolean>
   }
 
   const sessionId = createMeetingRecordingSessionId();
+  let accepted = true;
   await meetingRecordingStartCoordinator.runStart(sessionId, async (startOperation) => {
     if (isRecordingFlag || isStartingFlag) return;
 
     await meetingRecordingStopBarrier.waitForPendingStop();
     if (!startOperation.isCurrent() || isRecordingFlag || isStartingFlag) return;
+    const recoveryAvailable = await initializeMeetingTranscriptRecovery();
+    if (!startOperation.isCurrent() || isRecordingFlag || isStartingFlag) return;
+    if (
+      !recoveryAvailable ||
+      (args.noteId != null &&
+        useMeetingRecordingStore.getState().transcriptRecoveryBlockedNoteIds.includes(args.noteId))
+    ) {
+      reportMeetingError("transcriptRecoveryUnavailable");
+      accepted = false;
+      return;
+    }
+    if (args.noteId != null && transcriptSaver.hasPending(args.noteId)) {
+      reportMeetingError("transcriptSaveFailed");
+      accepted = false;
+      return;
+    }
     isStartingFlag = true;
     activeRecordingSessionId = sessionId;
     const isCurrentStart = () =>
@@ -1202,7 +1333,11 @@ export async function startRecording(args: StartRecordingArgs): Promise<boolean>
           stream: micResult,
           context: ctx,
           onChunk: (chunk) => {
-            if (!isRecordingFlag || activeRecordingSessionId !== sessionId) return;
+            if (
+              (!isRecordingFlag && flushingRecordingSessionId !== sessionId) ||
+              activeRecordingSessionId !== sessionId
+            )
+              return;
             if (socketReady) {
               window.electronAPI?.meetingTranscriptionSend?.(chunk, "mic");
               return;
@@ -1315,7 +1450,11 @@ export async function startRecording(args: StartRecordingArgs): Promise<boolean>
           stream,
           context: ctx,
           onChunk: (chunk) => {
-            if (!isRecordingFlag || activeRecordingSessionId !== sessionId) return;
+            if (
+              (!isRecordingFlag && flushingRecordingSessionId !== sessionId) ||
+              activeRecordingSessionId !== sessionId
+            )
+              return;
             if (socketReady) {
               window.electronAPI?.meetingTranscriptionSend?.(chunk, "system");
               return;
@@ -1419,7 +1558,7 @@ export async function startRecording(args: StartRecordingArgs): Promise<boolean>
       await teardownStart();
     }
   });
-  return true;
+  return accepted;
 }
 
 export interface StopRecordingResult {
@@ -1460,10 +1599,10 @@ export async function stopRecording(expectedSessionId?: string): Promise<StopRec
     }
 
     const sessionId = activeRecordingSessionId;
-    activeRecordingSessionId = null;
+    flushingRecordingSessionId = sessionId;
     isRecordingFlag = false;
     isStartingFlag = false;
-    useMeetingRecordingStore.setState({ isRecording: false, isTranscribing: false });
+    useMeetingRecordingStore.setState({ isRecording: false, isTranscribing: true });
 
     // Persist here, not in a notes-view effect: an auto-end stop can fire while
     // that view is unmounted, and any view-scoped saver dies with it. (Delayed
@@ -1471,26 +1610,26 @@ export async function stopRecording(expectedSessionId?: string): Promise<StopRec
     const { recordingNoteId, segments: finalSegments } = useMeetingRecordingStore.getState();
     const persistTranscript = async (transcript: string) => {
       if (recordingNoteId == null) return;
-      try {
-        await window.electronAPI?.updateNote?.(recordingNoteId, { transcript });
-      } catch (err) {
-        logger.error(
-          "Failed to persist final meeting transcript",
-          { error: (err as Error).message, noteId: recordingNoteId },
-          "meeting"
-        );
-      }
+      await transcriptSaver.save(recordingNoteId, transcript);
     };
 
     const diarizationSessionId = await persistFinalTranscriptAroundStop({
       segments: finalSegments,
+      finalSegments: () => useMeetingRecordingStore.getState().segments,
       serializeSegments: serializeTranscriptSegments,
       persist: persistTranscript,
       fallbackTranscript: () => useMeetingRecordingStore.getState().transcript,
       stop: async () => {
-        await cleanup();
-
         let stoppedDiarizationSessionId: string | null = null;
+        try {
+          await cleanup(true);
+        } catch (error) {
+          logger.error(
+            "Meeting audio cleanup failed",
+            { error: (error as Error).message },
+            "meeting"
+          );
+        }
         try {
           const result = await window.electronAPI?.meetingTranscriptionStop?.(
             sessionId ?? undefined
@@ -1513,12 +1652,17 @@ export async function stopRecording(expectedSessionId?: string): Promise<StopRec
             { error: (err as Error).message },
             "meeting"
           );
+        } finally {
+          cleanupTranscriptionListeners();
+          if (activeRecordingSessionId === sessionId) activeRecordingSessionId = null;
+          flushingRecordingSessionId = null;
         }
         return stoppedDiarizationSessionId;
       },
     });
 
     useMeetingRecordingStore.setState({
+      isTranscribing: false,
       micPartial: "",
       systemPartial: "",
       systemPartialSpeakerId: null,
@@ -1572,12 +1716,11 @@ if (typeof window !== "undefined") {
   const enqueueDiarizationCompletion = createSerialQueue();
   window.electronAPI?.onMeetingDiarizationComplete?.((data) => {
     enqueueDiarizationCompletion(async () => {
-      const {
-        diarizationSessionId,
-        recordingNoteId,
-        segments: liveSegments,
-      } = useMeetingRecordingStore.getState();
-      const { targetNoteId, isCurrentSession } = resolveDiarizationTarget({
+      // Main can send this event before its stop IPC resolves. The final raw
+      // write must settle before enrichment reads/updates the same transcript.
+      await meetingRecordingStopBarrier.waitForPendingStop();
+      const { diarizationSessionId } = useMeetingRecordingStore.getState();
+      const { targetNoteId } = resolveDiarizationTarget({
         payloadNoteId: data?.noteId,
         payloadSessionId: data?.sessionId,
         currentSessionId: diarizationSessionId,
@@ -1587,7 +1730,16 @@ if (typeof window !== "undefined") {
       // Publishing an empty result clears a waiting editor's spinner without
       // painting an overlay; anything non-empty is already persisted.
       const publish = (segments: TranscriptSegment[]) => {
-        if (isCurrentSession) {
+        const current = useMeetingRecordingStore.getState();
+        if (
+          current.recordingNoteId === targetNoteId &&
+          !current.isRecording &&
+          resolveDiarizationTarget({
+            payloadNoteId: targetNoteId,
+            payloadSessionId: data?.sessionId,
+            currentSessionId: current.diarizationSessionId,
+          }).isCurrentSession
+        ) {
           useMeetingRecordingStore.setState({
             completedDiarization: { noteId: targetNoteId, segments },
           });
@@ -1599,50 +1751,40 @@ if (typeof window !== "undefined") {
         return;
       }
 
-      let persisted: NoteItem | null | undefined;
-      try {
-        persisted = await window.electronAPI?.getNote?.(targetNoteId);
-      } catch (error) {
-        logger.error(
-          "Diarization completion could not read its note",
-          { noteId: targetNoteId, error: (error as Error).message },
-          "meeting"
-        );
-      }
-      // No note means no safe base to merge into, and writing to a deleted one
-      // would resurrect its tombstone in the sidebar, cloud mirror, and vector
-      // index.
-      if (!persisted || persisted.deleted_at) {
+      let enriched: TranscriptSegment[] = [];
+      // Read, merge and write share the periodic/final save queue. Otherwise
+      // a delayed DB read can overwrite a newer raw snapshot already in flight.
+      const saved = await transcriptSaver
+        .update(targetNoteId, async () => {
+          const persisted = await window.electronAPI?.getNote?.(targetNoteId);
+          return (latestTranscript) => {
+            // Never resurrect a deleted note to save speaker labels.
+            if (!persisted || persisted.deleted_at) return null;
+            const current = useMeetingRecordingStore.getState();
+            const baseTranscript = latestTranscript ?? persisted.transcript;
+            const existing = selectBaseSegments({
+              persistedSegments: baseTranscript ? parseTranscriptSegments(baseTranscript) : null,
+              liveSegments: current.segments,
+              recordingNoteId: current.recordingNoteId,
+              targetNoteId,
+            });
+            enriched = mergeTranscriptSegments(
+              existing,
+              data.segments.map((segment, index) => ({
+                ...segment,
+                id: segment.id || `diarized-${index}`,
+              }))
+            );
+            return serializeTranscriptSegments(enriched);
+          };
+        })
+        .catch((error) => {
+          publish([]);
+          throw error;
+        });
+      if (!saved) {
         publish([]);
         return;
-      }
-
-      const existing = selectBaseSegments({
-        persistedSegments: persisted.transcript
-          ? parseTranscriptSegments(persisted.transcript)
-          : null,
-        liveSegments,
-        recordingNoteId,
-        targetNoteId,
-      });
-      const enriched = mergeTranscriptSegments(
-        existing,
-        data.segments.map((segment, index) => ({
-          ...segment,
-          id: segment.id || `diarized-${index}`,
-        }))
-      );
-
-      try {
-        // Awaited so the next queued completion's getNote is guaranteed to
-        // read this write — without it the ordering depends on db-update-note
-        // staying synchronous ahead of its first await.
-        await window.electronAPI?.updateNote?.(targetNoteId, {
-          transcript: serializeTranscriptSegments(enriched),
-        });
-      } catch (error) {
-        publish([]);
-        throw error;
       }
       publish(enriched);
 

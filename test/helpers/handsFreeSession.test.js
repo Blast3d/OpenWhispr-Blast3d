@@ -14,6 +14,66 @@ test("conversation filtering never changes send configuration or replays history
   assert.throws(() => session.selectConversation("nonexistent"));
 });
 
+test("helper summaries follow their parent conversation and preserve identity on replay", () => {
+  const session = new HandsFreeSession();
+  const parent = session.receive("codex", { text: "Lead answer", sessionId: "parent" });
+  session.selectConversation(parent.conversationId);
+  const helper = session.receive("codex", {
+    text: "Echo: I checked the implementation.",
+    sessionId: "parent",
+    helperSessionId: "worker",
+    speakerRole: "helper",
+    speakerName: "Echo",
+  });
+  assert.equal(helper.conversationId, parent.conversationId);
+  assert.equal(helper.status, "pending");
+  assert.equal(session.canRead(helper), true);
+  assert.equal(session.snapshot().conversations.length, 1);
+  const unrelated = session.receive("codex", {
+    text: "Other helper result",
+    sessionId: "other-parent",
+    helperSessionId: "other-worker",
+    speakerRole: "helper",
+    speakerName: "Fern",
+  });
+  assert.equal(unrelated.status, "filtered");
+  assert.equal(session.canRead(unrelated), false);
+  assert.throws(() => session.replay(unrelated.id), /Select this conversation/);
+  const snapshot = session.snapshot();
+  assert.equal(snapshot.items.find((item) => item.id === helper.id).speakerName, "Echo");
+  snapshot.items.find((item) => item.id === helper.id).speakerName = "Changed";
+  session.ack(helper, "read");
+  let dispatched;
+  session.once("dispatch", (item) => { dispatched = item; });
+  const replay = session.replay(helper.id);
+  assert.equal(replay.speakerRole, "helper");
+  assert.equal(replay.speakerName, "Echo");
+  assert.equal(replay.helperSessionId, "worker");
+  assert.equal(replay.sessionId, "parent");
+  assert.deepEqual(dispatched, replay);
+  assert.equal(session.canRead(helper), false, "old attempts stay invalid");
+});
+
+test("invalid helper metadata cannot enter the inbox as a lead reply", () => {
+  const session = new HandsFreeSession();
+  const valid = {
+    text: "Helper result", sessionId: "parent", helperSessionId: "worker",
+    speakerRole: "helper", speakerName: "Echo",
+  };
+  for (const patch of [
+    { speakerRole: undefined }, { speakerRole: "lead" }, { speakerRole: null },
+    { speakerName: undefined }, { speakerName: " " }, { speakerName: "x".repeat(81) },
+    { helperSessionId: undefined }, { helperSessionId: 1 }, { helperSessionId: "x".repeat(513) },
+    { helperSessionId: "parent" }, { sessionId: undefined }, { sessionId: "x".repeat(513) },
+  ])
+    assert.equal(session.receive("codex", { ...valid, ...patch }), null);
+  assert.equal(session.receive("claude-code", valid), null);
+  assert.equal(session.snapshot().items.length, 0);
+  assert.equal(session.snapshot().conversations.length, 0);
+  const root = session.receive("codex", { text: "Ordinary answer", sessionId: "parent" });
+  assert.equal(Object.hasOwn(root, "speakerRole"), false);
+});
+
 test("skip and replay reject stale acknowledgements and duplicate replay", () => {
   const session = new HandsFreeSession();
   const first = session.receive("codex", { text: "Answer", sessionId: "a" });

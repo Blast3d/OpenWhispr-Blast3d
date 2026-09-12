@@ -839,6 +839,11 @@
         "failedTitle": "翻訳に失敗しました",
         "failedDescription": "元のテキストが貼り付けられました。履歴から再試行できます。"
       },
+      "pushForceStopped": {
+        "title": "文字起こしは貼り付けられませんでした",
+        "description": "ホットキーが押されたままディクテーションが終了したため、テキストは貼り付けられませんでした。文字起こしはクリップボードにあります。",
+        "descriptionClipboardFailed": "ホットキーが押されたままディクテーションが終了したため、テキストは貼り付けられず、クリップボードにもコピーできませんでした。"
+      },
       "selectionEditing": {
         "notAppliedTitle": "選択範囲の編集を適用できませんでした",
         "changed": "処理中に選択したテキストまたは対象アプリが変更されました。置換は行われていません。",
@@ -1836,6 +1841,8 @@
         "title": "ハンズフリーと読み上げのオプション"
       },
       "clipboard": {
+        "discordReadback": "Discordのメッセージを読み上げる",
+        "discordReadbackDescription": "現在選択されている承認済みDiscord連絡先からの新しいメッセージをすべて読み上げます",
         "title": "クリップボード",
         "autoPaste": "自動貼り付け",
         "autoPasteDescription": "ディクテーション完了後、文字起こしテキストをアクティブなアプリに自動的に貼り付けます",
@@ -1852,7 +1859,12 @@
         "spokenCommandPrefixRequired": "末尾コマンドの前に command を必須にする",
         "spokenCommandPrefixRequiredDescription": "command send to VS Code のように command で始まる場合だけ、末尾のターゲット語句をコマンドとして扱います",
         "keepInClipboard": "文字起こしをクリップボードに保持",
-        "keepInClipboardDescription": "必要に応じて手動で貼り付けできるよう、音声入力テキストをクリップボードに保持します"
+        "keepInClipboardDescription": "必要に応じて手動で貼り付けできるよう、音声入力テキストをクリップボードに保持します",
+        "helperReadback": "ヘルパーの短い要約",
+        "helperReadbackDescription": "ヘルパーの名前と、完了した回答から1～2文を別の音声で読み上げます。Codexのヘルパーに対応しています。メインエージェントの回答は通常の音声で読み上げます。",
+        "helperReadbackUnavailable": "ヘルパーの要約を再生するには、別のPiper音声を設定する必要があります。",
+        "helperReadbackLoadError": "ヘルパーの要約設定を読み込めませんでした。",
+        "helperReadbackSaveError": "ヘルパーの要約設定を保存できませんでした。別の音声が利用できることを確認してください。"
       },
       "startup": {
         "launchAtLogin": "ログイン時に起動",
@@ -2853,7 +2865,25 @@
       "description": "文字起こしと構造化されたサマリー",
       "back": "戻る",
       "restrictedByOrg": "会議の文字起こしは組織によって制限されています。",
-      "autoEnded": "会議の終了後、録音は自動的に停止しました。"
+      "autoEnded": "会議の終了後、録音は自動的に停止しました。",
+      "transcriptSaveFailed": "会議の文字起こしを保存できませんでした。再試行できるよう、このウィンドウに保持されています。保存が完了するまでOpenWhisprを開いたままにしてください。",
+      "transcriptSaved": "会議の文字起こしを保存しました。",
+      "recoveryMemoryOnly": "The latest meeting transcript is only kept in this window. Keep OpenWhispr open until saving succeeds.",
+      "recoveryConflict": "This note changed or was removed. The recovered transcript was kept and has not replaced the note.",
+      "recoveryStale": "The recovery version changed. Your retained transcript has not replaced the note. Review it and check storage again.",
+      "recoveryFound": "An unsaved meeting transcript was recovered on this computer. Retry saving it.",
+      "recoverySavedWarning": "The meeting transcript is saved, but recovery cleanup or a follow-up action needs attention.",
+      "recoveryStorageWarning": "Meeting recovery storage needs attention. Existing recovery copies have been kept.",
+      "recoveryTitle": "Meeting transcript recovery",
+      "recoveryReview": "Review recovery",
+      "recoveryCopied": "Transcript text copied.",
+      "recoveryCopyFailed": "Copy failed. Select the transcript text and copy it manually.",
+      "recoveryCheckStorage": "Check storage again",
+      "recoveryNote": "Meeting note {{noteId}}",
+      "recoveryLocalCopy": "A recovery copy is saved on this computer. The note save is still unresolved.",
+      "recoveryTranscriptLabel": "Recovered transcript, read only",
+      "recoveryCopy": "Copy transcript text",
+      "recoveryClear": "No unsaved meeting transcripts need recovery."
     },
     "meetingPill": {
       "returnToNote": "録音に戻る",

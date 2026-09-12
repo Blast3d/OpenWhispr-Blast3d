@@ -20,6 +20,7 @@ require.cache[require.resolve("../../src/helpers/safeTempDir.js")] = {
 };
 
 // Pin to linux-x64 so asset-config resolution behaves identically on any host
+const hostPlatform = process.platform;
 Object.defineProperty(process, "platform", { value: "linux" });
 Object.defineProperty(process, "arch", { value: "x64" });
 
@@ -122,7 +123,8 @@ test.afterEach(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-test("CUDA: resolves its exact asset from the pinned tag and installs binary + companion libs", async () => {
+test("CUDA: resolves its exact asset from the pinned tag and installs binary + companion libs", async (t) => {
+  const chmod = t.mock.method(fs.promises, "chmod", fs.promises.chmod);
   state.release = makeRelease("whisper-server-linux-x64-cuda.zip");
   state.extractedFiles = {
     "whisper-server-linux-x64-cuda": "binary",
@@ -139,7 +141,16 @@ test("CUDA: resolves its exact asset from the pinned tag and installs binary + c
   const binDir = path.join(userDataDir, "bin", "whisper-cuda");
   const binaryPath = path.join(binDir, "whisper-server-linux-x64-cuda");
   assert.ok(fs.existsSync(binaryPath));
-  assert.ok(fs.statSync(binaryPath).mode & 0o100, "binary is executable");
+  assert.ok(
+    chmod.mock.calls.some(({ arguments: [file, mode] }) =>
+      path.basename(file) === "whisper-server-linux-x64-cuda" &&
+      path.dirname(file).startsWith(path.join(userDataDir, "bin", "temp-extract-stage-")) &&
+      mode === 0o755
+    ),
+    "Linux installation requests executable permissions on its staged binary"
+  );
+  if (hostPlatform !== "win32")
+    assert.ok(fs.statSync(binaryPath).mode & 0o100, "binary is executable on a POSIX filesystem");
   assert.ok(fs.existsSync(path.join(binDir, "libggml-cuda.so")), "companion lib copied");
   assert.ok(!fs.existsSync(path.join(binDir, "README.md")), "unrelated files not copied");
   assert.equal(manager.getCudaBinaryPath(), binaryPath);

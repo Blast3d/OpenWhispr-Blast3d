@@ -11,6 +11,7 @@ For the original-versus-fork comparison, see [Collaborator features](../COLLABOR
 ## Find what you need
 
 - [Start and use dictation](#start-and-use-dictation)
+- [Record the development terminal](#record-the-development-terminal)
 - [Choose speech, cleanup, and readback models](#choose-speech-cleanup-and-readback-models)
 - [Spoken commands](#spoken-commands)
 - [Home and Away audio](#home-and-away-audio)
@@ -56,6 +57,34 @@ Always-listening retries temporary failed starts. If it stays inactive, check th
 microphone, onboarding, and any safety-pause notice before using the normal
 dictation hotkey shown in your settings. Do not assume that key is always Windows;
 it is configurable.
+
+### Record the development terminal
+
+For a screen recording with filtered logs, quit the current app from its tray and
+stop its development runner before starting this command in the project terminal:
+
+```powershell
+npm.cmd run dev:record
+```
+
+This runs the usual `dev` command with a display filter on both stdout and stderr.
+It shows recognized event names, log levels and audio byte/chunk counters. Other
+details and unrecognized output become placeholders. Addresses, ports, usernames,
+paths, credentials, clipboard previews and transcript text are not passed through.
+Free-form errors are hidden too; use the normal command or private logs to diagnose
+them. Ctrl+C stops this launcher's development process tree. Vite's interactive
+terminal shortcuts are unavailable in this mode.
+
+Before recording, use VS Code's **Terminal: Clear** command to remove old output and
+the initial shell prompt. The filter does not change existing scrollback, the shell
+prompt that returns after exit, VS Code titles/sidebar, app screens, spoken readback,
+or saved diagnostic logs. Frame the terminal area and use demonstration content in
+the app. A whole-window capture can still show your Windows username elsewhere.
+
+`npm.cmd run dev` starts Vite plus Electron with the development interface and live
+reload. `npm.cmd start` launches Electron against `src/dist`, which needs an existing
+renderer build. Both commands currently run native-helper and asset preparation.
+Starting through an agent does not itself filter any output.
 
 ### Mouse button and headset mute
 
@@ -132,6 +161,28 @@ some recognition aliases are accepted, but these are easier to troubleshoot.
 | `command away audio`                               | Select the Away audio preset.                                                                               |
 | `command stop readback`                            | Disable agent-response readback and stop current speech. The separate Discord toggle is unchanged.          |
 | `command start readback`                           | Enable agent-response readback; it does not enable Discord readback.                                        |
+| `command start agent readback` / `command stop agent readback` | Enable or disable agent readback, leaving Discord unchanged. |
+| `command start discord readback` / `command stop discord readback` | Enable or disable Discord readback, leaving agents unchanged. Approved-contact permission still applies. |
+| `command start all readback` / `command stop all readback` | Change both readback settings. Spoken feedback and hands-free controls must already be enabled. |
+
+The explicit readback commands also accept `enable`, `disable`, `turn on`, and
+`turn off`, and the existing `cue`/`queue` readback prefix. Generic `command stop
+readback` remains agent-only. If speech is playing, interrupt it with Page Down
+or the Back mouse button before speaking; the microphone does not listen for a
+stop command during readback. Turning a channel off keeps its unread replies
+pending for later Replay.
+
+If a held push-to-talk key reaches its safety limit or its hotkey settings are
+reset mid-hold, OpenWhispr keeps the resulting transcript for recovery instead
+of running a command, replacing selected text, or auto-sending while keys may
+still be pressed. Release the keys and use the transcript recovery action. The
+app reports whether the clipboard copy succeeded; history persistence follows
+your existing retention setting and is attempted independently of delivery.
+
+For chat auto-send, Enter now checks the same composer selected before paste.
+If focus changed or the helper cannot confirm completion, inspect the composer
+before sending again: text may already be pasted or sent. The app does not
+automatically retry an uncertain submission.
 
 `buddy` is an example alias, not a bundled contact. You can also use
 `command buddy <message>` or `command switch to buddy` after adding the contact.
@@ -147,11 +198,48 @@ separately installed/configured runtime and is not required for this setup.
 Terminal targets can execute pasted text when Enter is enabled; do not use them
 for a routine messaging test.
 
+With Codex or Claude Code selected, Windows routing prefers the editor window
+you were using when dictation started. Additional VS Code windows, including
+the separate Agents window, can stay open. If the first window has no matching
+extension composer, OpenWhispr checks other editor windows for the selected
+provider. Keep the intended editor active at capture start when several projects
+are open. Terminal, source-editor, and generic Agents inputs are excluded from
+Codex/Claude composer matching. If no matching composer can be focused, nothing
+is pasted or submitted; the dictated text remains on the clipboard.
+
+Voice targeting preserves an open editor's maximized or snapped layout. It only
+restores the window when it is actually minimized. This main-process fix requires
+an app restart after updating the checkout.
+
 Immediate commands still depend on the speech engine producing a recognized
 phrase. A contact-name-only prefix waits for the utterance boundary so it can
 distinguish opening a DM from a message with a body. For a long first message,
 select the person first, then dictate normally; inspect any one-utterance
 contact-plus-message test before enabling automatic send.
+
+### Answer a pending Codex question
+
+On Windows, select Codex and keep the editor containing one open **Question**
+card active. Say **`command answer question`**. OpenWhispr verifies and focuses
+that question's answer field. Your next dictation fills it **without pressing
+Enter**; review and submit the answer yourself.
+
+The selection is for one dictation and expires after two minutes. Repeat the
+command to add another dictated part. If the question is missing, ambiguous,
+changed, or expired, your dictated text stays on the clipboard. Repeat the
+command after opening the intended question, or say **`command switch to Codex`**
+to resume ordinary chat dictation. A failed question attempt never falls back to
+the chat composer.
+
+If a paste error says question routing needs to be selected again, use that same
+switch command to leave answer mode. This is a held question route, not a reason
+to change Windows accessibility permissions. The observed transcription
+`command answered question` is also recognized as `command answer question`.
+
+This currently supports the installed Codex extension's visible async Question
+card. Hidden/collapsed cards and other approval or question layouts are refused.
+The main-process helper requires an app restart after updating; automated
+verification does not yet establish live voice/UI success.
 
 ## Home and Away audio
 
@@ -261,6 +349,11 @@ or a guarantee that future Discord UI changes will remain compatible.
    Add a primary single-word alias such as `buddy`, optional alternate aliases,
    the real Discord user ID, and their display name or handle. Supplying both
    display name and handle helps match the author labels Discord exposes.
+   Discord user ID and DM channel ID fields display password-style dots. Click
+   the eye beside either field to reveal it; click again to hide it. Each field
+   toggles independently, and saving, reloading or adding/removing a contact hides
+   revealed IDs again. The real IDs and extra aliases are preserved when saving.
+   Display names and aliases remain visible.
 4. Optionally enter the DM channel ID if you have verified it. Leave it blank
    rather than guessing. Choose whether that contact may have messages read aloud.
 5. Save. The form rejects invalid/conflicting aliases and IDs. If the file changed
@@ -286,7 +379,45 @@ Missing, ambiguous, or unapproved contacts are refused instead of being guessed.
 An app-switch command by itself is not proof of a selected person. Use
 `command where am I` and the visible DM before the first send.
 
+Say `command buddy` as one phrase, then pause, to open an approved contact without
+a message. A repeated selection such as `command buddy command buddy` still only
+selects that person. For `command buddy Are you free tonight?`, recording waits
+for the existing quiet period or Page Down/mouse Back, keeping the entire message.
+Incomplete controls such as `command switch to` keep listening; if the recording
+ends there, OpenWhispr asks for the rest instead of treating it as a contact.
+
 ## Read agent replies and Discord messages
+
+Long agent replies play in consecutive chunks. Listening resumes after the full
+reply and any other queued replies finish. Page Down/mouse Back still interrupts
+the readback and discards the remaining chunks. Codex helper-agent completions
+are silent unless **Short helper summaries** is enabled.
+
+**Short helper summaries** reads the helper's name and one or two complete
+sentences from its completed written reply, up to 60 words/450 characters, in
+an alternate Piper voice. It uses a brief extract without sending the reply to
+another model. The full report remains in the source conversation. If there is
+no suitable short prose, the helper directs you to its written reply instead.
+Lead replies keep their usual voice. On this setup, Cori is the lead voice and
+Lessac is the helper voice. Helpers share the readback queue, so they take turns.
+Page Down/mouse Back still stops all readback. Turning the helper option off
+cancels helper updates alone; the main response remains queued.
+
+This option currently supports Codex helpers. Selecting a conversation also
+includes its direct helpers. Copied history and uncertain helper identity are
+excluded. Saved helper replies retain the alternate voice when replayed, and
+the helper option must be on to play them.
+
+Helper summaries were enabled on this installation and loaded at 19:15 MDT on
+September 10. A real helper completion passed through Piper playback and
+microphone re-arm; hearing it through the user's selected speakers remains a
+listening check.
+
+The inbox retains its 12,000-character per-reply limit. Replies beyond that limit
+say that the remaining answer is available in the source app, rather than
+silently cutting off. Internal memory-citation trailers are not spoken. These
+September 10 local changes were loaded by the approved 18:55 MDT restart;
+microphone capture resumed. A long-answer listening check remains outstanding.
 
 In **Settings > General > Hands free and Read back**:
 
@@ -319,6 +450,8 @@ started by your voice. Use the inbox conversation selector to narrow that down.
 Open **Hands Free**:
 
 - Pending replies wait until your active speech, cleanup, and send finish.
+- Soft pause or turning readback off keeps unread replies pending. After resuming
+  or enabling the appropriate toggle, use **Replay** for those retained replies.
 - **Replay** reads a retained entry again, subject to the same permissions.
 - **Skip** cancels one entry, including one currently playing.
 - **Stop readback** stops the current inbox queue. Unlike the spoken agent toggle,
@@ -332,7 +465,14 @@ Hooks without a session ID cannot distinguish separate conversations.
 When the live inbox reaches its limit, additional replies are saved locally.
 **Load saved replies** loads up to 50 for review without speaking them; use
 **Replay** explicitly. Saved overflow survives restart until read or skipped;
-ordinary in-memory history does not. Storage warnings need attention.
+ordinary in-memory history does not. If a saved entry is damaged, the app preserves
+it and loads healthy replies around it. **Continue loading saved replies** checks
+the next group. A warning tells you when entries could not be loaded; no damaged
+copy is automatically deleted. Storage warnings need attention.
+
+If audio temporarily becomes unavailable, an unread reply stays pending. After
+audio is working again, use **Replay** to hear it; this does not automatically
+restart old replies.
 
 ### What Discord readback can and cannot read
 
@@ -375,6 +515,36 @@ deliberately.
 5. After the meeting ends, use **Enhanced** and **Generate Notes**. The existing
    meeting prompt requests a short recap, key discussion points, decisions, action
    items with owners where known, and follow-ups. Empty sections may be omitted.
+
+If saving fails, a persistent, silent recovery notice offers **Retry** and
+**Review recovery**. When the app confirms a recovery copy was saved on this
+computer, it can offer that copy again after reopening. Loading recovery does
+not save, speak, or generate notes automatically. A different meeting note does
+not replace the retained copy.
+
+If the notice says the latest text is **only kept in this window**, keep
+OpenWhispr open and copy the text through **Review recovery** until saving
+succeeds. A storage failure can prevent both the normal note and recovery copy
+from being saved; text before a confirmed recovery write is not protected from
+a crash.
+
+Recovery checks the original note before writing. If the note was edited,
+removed, or replaced, it keeps the recovered text without overwriting the note.
+Use **Review recovery** to read/copy it and reconcile it manually. Starting
+another recording for an unresolved note is blocked; unavailable recovery
+storage also blocks new recordings until **Check storage again** succeeds.
+
+If the note is saved but cleanup needs attention, use **Review recovery**, then
+**Check storage again**. Retry of an identical already-saved copy clears its
+recovery record without rewriting the note. Recovery files stay local; a restored
+note follows your existing note-sync settings. New recovery labels currently use
+English fallback text in other interface languages.
+
+Stopping now keeps the final audio/transcript flush before saving, and late
+speaker identification cannot overwrite newer transcript text. A transcript
+available only as plain text can still export as TXT, Markdown, or JSON; SRT
+requires timestamped segments and reports when they are missing. Export errors
+appear in the app. These fixes do not automatically generate or read aloud notes.
 
 **Risks are not a mandatory section in the current built-in prompt.** To request
 the desired five-part format, create a custom note action with a prompt such as:

@@ -3,6 +3,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const { StringDecoder } = require("node:string_decoder");
 const debugLogger = require("./debugLogger");
 const { isPortAvailable } = require("../utils/serverUtils");
 const { broadcastToWindows } = require("./windowBroadcast");
@@ -32,15 +33,29 @@ async function findAvailablePort() {
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
+    const decoder = new StringDecoder("utf8");
     let raw = "";
+    let bytes = 0;
+    let failed = false;
+    const fail = (error) => {
+      failed = true;
+      raw = "";
+      reject(error);
+    };
     req.on("data", (chunk) => {
-      raw += chunk;
-      if (raw.length > MAX_REQUEST_BODY_BYTES) {
-        reject(new Error("Request body too large"));
+      if (failed) return;
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      bytes += buffer.length;
+      if (bytes > MAX_REQUEST_BODY_BYTES) {
+        fail(new Error("Request body too large"));
         req.destroy();
+        return;
       }
+      raw += decoder.write(buffer);
     });
     req.on("end", () => {
+      if (failed) return;
+      raw += decoder.end();
       if (!raw) return resolve({});
       try {
         resolve(JSON.parse(raw));
@@ -48,7 +63,8 @@ function readJsonBody(req) {
         reject(new Error("Invalid JSON payload"));
       }
     });
-    req.on("error", reject);
+    req.on("error", fail);
+    req.on("aborted", () => fail(new Error("Request aborted")));
   });
 }
 
@@ -177,12 +193,10 @@ class CliBridge {
       return;
     }
 
-    const auth = req.headers["authorization"] || "";
-    const expected = `Bearer ${this.token}`;
-    if (
-      auth.length !== expected.length ||
-      !crypto.timingSafeEqual(Buffer.from(auth), Buffer.from(expected))
-    ) {
+    const authorization = req.headers["authorization"];
+    const auth = Buffer.from(typeof authorization === "string" ? authorization : "");
+    const expected = Buffer.from(`Bearer ${this.token}`);
+    if (!this.token || auth.length !== expected.length || !crypto.timingSafeEqual(auth, expected)) {
       sendV1Error(res, 401, "unauthorized", "Unauthorized");
       return;
     }

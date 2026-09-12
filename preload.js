@@ -78,6 +78,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   saveRecordingRecovery: (parts) => ipcRenderer.invoke("save-recording-recovery", parts),
   getChannelStatus: () => ipcRenderer.invoke("get-channel-status"),
   getHandsFreeState: (since) => ipcRenderer.invoke("hands-free-state", since),
+  getHelperReadbackSettings: () => ipcRenderer.invoke("helper-readback-settings"),
+  setHelperReadbackEnabled: (enabled) => ipcRenderer.invoke("helper-readback-set-enabled", enabled),
+  onHelperReadbackSettingsChanged: registerListener("helper-readback-settings-changed", (cb) => (_event, settings) => cb(settings)),
   handsFreeAction: (action) => ipcRenderer.invoke("hands-free-action", action),
   canReadHandsFreeMessage: (ref) => ipcRenderer.invoke("hands-free-can-read", ref),
   reportHandsFreeReadback: (ref, status) => ipcRenderer.send("hands-free-readback-state", ref, status),
@@ -141,6 +144,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
   onStartDictation: registerListener("start-dictation", (callback) => () => callback()),
   onStopDictation: registerListener("stop-dictation", (callback) => () => callback()),
+  onDictationForceStopped: registerListener(
+    "dictation-force-stopped",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   onPrepareDictation: registerListener("prepare-dictation", (callback) => () => callback()),
   onCancelDictationPreparation: registerListener(
     "cancel-dictation-preparation",
@@ -215,6 +222,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("db-get-notes", noteType, limit, folderId, spaceId),
   getSpaceNotes: (spaceId, limit) => ipcRenderer.invoke("db-get-space-notes", spaceId, limit),
   updateNote: (id, updates) => ipcRenderer.invoke("db-update-note", id, updates),
+  saveMeetingTranscriptSnapshot: (request) => ipcRenderer.invoke("meeting-transcript-save", request),
+  listMeetingTranscriptRecovery: () => ipcRenderer.invoke("meeting-transcript-recovery-list"),
+  retryMeetingTranscriptRecovery: (ref) => ipcRenderer.invoke("meeting-transcript-recovery-retry", ref),
   deleteNote: (id) => ipcRenderer.invoke("db-delete-note", id),
   exportNote: (noteId, format) => ipcRenderer.invoke("export-note", noteId, format),
   exportTranscript: (noteId, format) => ipcRenderer.invoke("export-transcript", noteId, format),

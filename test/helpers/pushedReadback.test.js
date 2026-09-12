@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
 
 // Run the actual hook callbacks with controlled audio/IPC boundaries. No mic,
 // Electron window, model, or user settings are accessed by these regressions.
@@ -14,6 +15,21 @@ const start = source.indexOf("  const speakTargetResponseText =");
 const end = source.indexOf("  const startHandsFreeAutoStop =", start);
 assert.ok(start >= 0 && end > start, "readback callback test seam exists");
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test("renderer carries helper voice role through FIFO without tagging the main reply", async () => {
+  const requests = [];
+  const h = harness({}, { speakFeedback: async (text, _settings, options) => requests.push({ text, options }) });
+  h.push("Echo: Checks passed.", "codex", { speakerRole: "helper", speakerName: "Echo", helperSessionId: "child" });
+  h.push("Main conclusion.", "codex", {});
+  await flush();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].options.speakerRole, "helper");
+  assert.equal(requests[1].options.speakerRole, undefined);
+  for (const { options } of requests) {
+    assert.equal(options.queue, true);
+    assert.equal(options.interrupt, false);
+  }
+});
 
 function harness(initialState = {}, overrides = {}) {
   const state = { isRecording: false, isProcessing: false, ...initialState };
@@ -27,6 +43,7 @@ function harness(initialState = {}, overrides = {}) {
   const spoken = [];
   const sleeps = [];
   const restarts = [];
+  const settingsSubscribers = [];
   let cancelled = 0;
   let streamingCancelled = 0;
   let now = 0;
@@ -37,6 +54,7 @@ function harness(initialState = {}, overrides = {}) {
     startLockRef: { current: false },
     stopLockRef: { current: false },
     responseReadbackGenerationRef: { current: 0 },
+    responseReadbackTokensRef: { current: { response: {}, discord: {} } },
     responseReadbackWaitingRef: { current: false },
     responseReadbackQueueRef: { current: [] },
     responseReadbackDrainingRef: { current: false },
@@ -66,6 +84,16 @@ function harness(initialState = {}, overrides = {}) {
     logger: { debug() {}, info() {}, warn() {} },
     getSettings: () => settings,
     clearAlwaysListeningRestart() {},
+    clearHandsFreeAutoStop() {},
+    setIsHandsFreePaused() {},
+    syncDiscordContactReadback: async () => {},
+    useEffect: (effect) => effect(),
+    useSettingsStore: {
+      subscribe: (listener) => {
+        settingsSubscribers.push(listener);
+        return () => {};
+      },
+    },
     scheduleAlwaysListeningRestart: (reason) => restarts.push(reason),
     speakFeedback: async (text) => {
       spoken.push(text);
@@ -76,6 +104,26 @@ function harness(initialState = {}, overrides = {}) {
     Date: { now: () => now },
     ...overrides,
   };
+  const pauseStart = source.indexOf("  const setHandsFreePaused =");
+  const pauseEnd = source.indexOf("  const syncDiscordContactReadback =", pauseStart);
+  const settingsStart = source.lastIndexOf(
+    "  useEffect(() => {",
+    source.indexOf("    const sync = (settings)")
+  );
+  const settingsEnd = source.indexOf("  const setResponseReadbackActive =", settingsStart);
+  const invalidateStart = source.indexOf("  const invalidateResponseReadback =");
+  assert.ok(invalidateStart >= 0 && invalidateStart < pauseStart);
+  vm.runInNewContext(
+    source.slice(invalidateStart, pauseStart) +
+      "\nglobalThis.invalidate = invalidateResponseReadback;",
+    context
+  );
+  vm.runInNewContext(
+    source.slice(pauseStart, pauseEnd) +
+      source.slice(settingsStart, settingsEnd) +
+      "\nglobalThis.pause = setHandsFreePaused;",
+    context
+  );
   vm.runInNewContext(
     source.slice(start, end) + "\nglobalThis.push = speakPushedTargetResponse;",
     context
@@ -87,6 +135,13 @@ function harness(initialState = {}, overrides = {}) {
     context,
     restarts,
     push: context.push,
+    pause: context.pause,
+    interrupt: () => context.invalidate(),
+    setSettings(update) {
+      const previous = { ...settings };
+      Object.assign(settings, update);
+      for (const listener of settingsSubscribers) listener(settings, previous);
+    },
     cancelled: () => cancelled,
     streamingCancelled: () => streamingCancelled,
     async tick(ms = 250) {
@@ -109,11 +164,162 @@ test("incoming readback preserves an utterance that already heard speech", async
   assert.deepEqual(h.spoken, ["Reply"]);
 });
 
+test("soft pause preserves queued saved replies for manual replay, even after immediate resume", async () => {
+  const removed = [];
+  const session = new HandsFreeSession({ archive: { remove: (key) => removed.push(key) } });
+  const first = session.receive("codex", { text: "First saved reply" });
+  const second = session.receive("codex", { text: "Second saved reply" });
+  session.items.forEach((item) => {
+    item.archiveKey = item.id;
+  });
+  const h = harness(
+    { isProcessing: true },
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async (entry) => session.canRead(entry),
+          reportHandsFreeReadback: (entry, status) => session.ack(entry, status),
+        },
+      },
+    }
+  );
+  h.push(first.text, first.kind, first);
+  h.push(second.text, second.kind, second);
+  await flush();
+  h.pause(true);
+  h.pause(false);
+  h.state.isProcessing = false;
+  await h.tick();
+  assert.deepEqual(h.spoken, []);
+  assert.deepEqual(
+    session.items.map((item) => item.status),
+    ["pending", "pending"]
+  );
+  assert.deepEqual(removed, [], "soft pause must never acknowledge or delete saved replies");
+  const replay = session.replay(first.id);
+  h.push(replay.text, replay.kind, replay);
+  await flush();
+  assert.deepEqual(h.spoken, [first.text]);
+  assert.deepEqual(removed, [first.id], "only the explicitly replayed reply is acknowledged");
+});
+
+test("turning response readback off and on preserves its queue without dropping Discord replies", async () => {
+  const statuses = [];
+  const h = harness(
+    { isProcessing: true },
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async () => true,
+          reportHandsFreeReadback: (entry, status) => statuses.push([entry.id, status]),
+        },
+      },
+    }
+  );
+  h.push("Agent reply", "codex", { id: "agent", attempt: 1, kind: "codex" });
+  h.push("Contact reply", "discord", { id: "contact", attempt: 1, kind: "discord" });
+  await flush();
+  h.setSettings({ responseReadbackEnabled: false });
+  h.setSettings({ responseReadbackEnabled: true });
+  h.state.isProcessing = false;
+  await h.tick();
+  assert.deepEqual(h.spoken, ["Contact reply"]);
+  assert.ok(statuses.some(([id, status]) => id === "agent" && status === "pending"));
+  assert.ok(!statuses.some(([id, status]) => id === "agent" && status === "skipped"));
+});
+
+test("disabling readback during speech stops playback but retains the unread inbox item", async () => {
+  const session = new HandsFreeSession();
+  const entry = session.receive("codex", { text: "Long reply" });
+  let finishSpeech;
+  let stops = 0;
+  const h = harness(
+    {},
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async (ref) => session.canRead(ref),
+          reportHandsFreeReadback: (ref, status) => session.ack(ref, status),
+          handsFreeAction: async (action) => session.skip(action.id),
+          stopSpeech: async () => {
+            stops++;
+            finishSpeech({ success: true, skipped: true });
+          },
+        },
+      },
+      speakFeedback: () =>
+        new Promise((resolve) => {
+          finishSpeech = resolve;
+        }),
+    }
+  );
+  h.push(entry.text, entry.kind, entry);
+  await flush();
+  h.setSettings({ responseReadbackEnabled: false });
+  await flush();
+  assert.equal(stops, 1);
+  assert.equal(session.items[0].status, "pending");
+  assert.equal(h.context.alwaysListeningOutputInFlightRef.current, false);
+});
+
+test("disabling spoken feedback preserves all queued replies and rearms normal dictation", async () => {
+  const statuses = [];
+  const h = harness(
+    { isProcessing: true },
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async () => true,
+          reportHandsFreeReadback: (entry, status) => statuses.push([entry.id, status]),
+        },
+      },
+    }
+  );
+  h.push("Agent reply", "codex", { id: "agent", attempt: 1 });
+  h.push("Contact reply", "discord", { id: "contact", attempt: 1 });
+  await flush();
+  h.setSettings({ spokenFeedbackEnabled: false });
+  h.state.isProcessing = false;
+  await h.tick();
+  assert.deepEqual(h.spoken, []);
+  assert.ok(statuses.some(([id, status]) => id === "agent" && status === "pending"));
+  assert.ok(statuses.some(([id, status]) => id === "contact" && status === "pending"));
+  assert.equal(h.restarts.length, 1, "disabling feedback must not strand hands-free dictation");
+});
+
+test("a later explicit interruption does not change a paused reply into an archive deletion", async () => {
+  const statuses = [];
+  const h = harness(
+    { isProcessing: true },
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async () => true,
+          reportHandsFreeReadback: (entry, status) => statuses.push([entry.id, status]),
+        },
+      },
+    }
+  );
+  h.push("Paused reply", "codex", { id: "paused", attempt: 1 });
+  await flush();
+  h.pause(true);
+  h.pause(false);
+  h.push("Later reply", "codex", { id: "later", attempt: 1 });
+  h.interrupt();
+  await h.tick();
+  assert.deepEqual(h.spoken, []);
+  assert.ok(statuses.some(([id, status]) => id === "paused" && status === "pending"));
+  assert.ok(statuses.some(([id, status]) => id === "later" && status === "skipped"));
+});
+
 test("an inbox item skipped while waiting never reaches speech output", async () => {
   let allowed = true;
-  const h = harness({ isProcessing: true }, {
-    window: { electronAPI: { canReadHandsFreeMessage: async () => allowed } },
-  });
+  const h = harness(
+    { isProcessing: true },
+    {
+      window: { electronAPI: { canReadHandsFreeMessage: async () => allowed } },
+    }
+  );
   h.push("Skip me", "codex", { id: "message", attempt: 1 });
   await flush();
   allowed = false;
@@ -124,13 +330,18 @@ test("an inbox item skipped while waiting never reaches speech output", async ()
 
 test("failed speech is not acknowledged as successfully read", async () => {
   const acknowledgements = [];
-  const h = harness({}, {
-    window: { electronAPI: {
-      canReadHandsFreeMessage: async () => true,
-      reportHandsFreeReadback: (_ref, status) => acknowledgements.push(status),
-    } },
-    speakFeedback: async () => ({ success: false }),
-  });
+  const h = harness(
+    {},
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async () => true,
+          reportHandsFreeReadback: (_ref, status) => acknowledgements.push(status),
+        },
+      },
+      speakFeedback: async () => ({ success: false }),
+    }
+  );
   h.push("Reply", "codex", { id: "message", attempt: 1 });
   await flush();
   assert.ok(acknowledgements.includes("error"));
@@ -139,12 +350,17 @@ test("failed speech is not acknowledged as successfully read", async () => {
 
 test("inbox replay cannot bypass the global readback-off setting", async () => {
   const acknowledgements = [];
-  const h = harness({}, {
-    window: { electronAPI: {
-      canReadHandsFreeMessage: async () => true,
-      reportHandsFreeReadback: (_ref, status) => acknowledgements.push(status),
-    } },
-  });
+  const h = harness(
+    {},
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async () => true,
+          reportHandsFreeReadback: (_ref, status) => acknowledgements.push(status),
+        },
+      },
+    }
+  );
   h.settings.responseReadbackEnabled = false;
   h.push("Do not read", "codex", { id: "replay", attempt: 2 });
   await flush();
@@ -221,8 +437,7 @@ test("interrupt generation discards every pending reply and accepts later replie
   h.push("Old first", "discord");
   h.push("Old second", "discord");
   await flush();
-  h.context.responseReadbackGenerationRef.current++;
-  h.context.responseReadbackWaitingRef.current = false;
+  h.interrupt();
   await h.tick();
   assert.deepEqual(h.spoken, []);
   h.state.isProcessing = false;
@@ -311,4 +526,119 @@ test("invalidating the hook lifecycle cannot restart listening after cleanup", a
   await h.tick();
   assert.deepEqual(h.restarts, []);
   assert.deepEqual(h.spoken, []);
+});
+
+// --- P05 regression: unread replies must stay pending when audio-manager state
+// is unavailable. The drain reports `status || "skipped"`, so a bare `return;`
+// (undefined) silently acknowledges an untouched reply as skipped and lets the
+// FIFO move on. The retained inbox/archive copy must survive, nothing may speak
+// or acknowledge skipped/read, and only an explicit Replay after a working
+// manager is restored may re-speak it. No automatic re-delivery is expected.
+
+test("an unread reply stays pending when audio-manager state is unavailable on the first check", async () => {
+  const removed = [];
+  const session = new HandsFreeSession({ archive: { remove: (key) => removed.push(key) } });
+  const entry = session.receive("codex", { text: "State-less reply" });
+  session.items.forEach((item) => {
+    item.archiveKey = item.id;
+  });
+  const statuses = [];
+  const h = harness(
+    {},
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async (ref) => session.canRead(ref),
+          reportHandsFreeReadback: (ref, status) => {
+            statuses.push([ref.id, status]);
+            session.ack(ref, status);
+          },
+        },
+      },
+    }
+  );
+  h.context.audioManagerRef.current.getState = () => undefined;
+  h.push(entry.text, entry.kind, entry);
+  await flush();
+  await h.tick();
+  assert.deepEqual(h.spoken, [], "a missing audio manager must never speak the reply");
+  assert.equal(session.items[0].status, "pending");
+  assert.ok(session.items[0].archiveKey, "the saved inbox copy is retained");
+  assert.deepEqual(
+    removed,
+    [],
+    "no saved reply is acknowledged or deleted while state is unavailable"
+  );
+  assert.ok(
+    !statuses.some(([, status]) => status === "skipped" || status === "read"),
+    "an unavailable audio manager must not acknowledge the reply as skipped or read"
+  );
+
+  // Manual recovery only: restore a working manager and explicitly Replay.
+  h.context.audioManagerRef.current.getState = () => h.state;
+  const replay = session.replay(entry.id);
+  h.push(replay.text, replay.kind, replay);
+  await flush();
+  await h.tick();
+  assert.deepEqual(
+    h.spoken,
+    ["State-less reply"],
+    "the retained reply speaks after explicit replay"
+  );
+});
+
+test("an unread reply stays pending when state disappears right after cancelling a proven-silent capture", async () => {
+  const removed = [];
+  const session = new HandsFreeSession({ archive: { remove: (key) => removed.push(key) } });
+  const entry = session.receive("discord", { text: "Silent-capture reply", contactAlias: "sam" });
+  session.items.forEach((item) => {
+    item.archiveKey = item.id;
+  });
+  const statuses = [];
+  const h = harness(
+    { isRecording: true },
+    {
+      window: {
+        electronAPI: {
+          canReadHandsFreeMessage: async (ref) => session.canRead(ref),
+          reportHandsFreeReadback: (ref, status) => {
+            statuses.push([ref.id, status]);
+            session.ack(ref, status);
+          },
+        },
+      },
+    }
+  );
+  let stateGone = false;
+  h.context.audioManagerRef.current.getState = () => (stateGone ? undefined : h.state);
+  h.context.audioManagerRef.current.cancelRecording = () => {
+    h.state.isRecording = false;
+    stateGone = true;
+  };
+  h.push(entry.text, entry.kind, entry);
+  await flush();
+  await h.tick();
+  assert.deepEqual(h.spoken, [], "losing state after cancelRecording must not speak the reply");
+  assert.equal(session.items[0].status, "pending");
+  assert.ok(session.items[0].archiveKey, "the saved inbox copy is retained");
+  assert.deepEqual(
+    removed,
+    [],
+    "the silent-capture cancellation path must not delete the saved reply"
+  );
+  assert.ok(
+    !statuses.some(([, status]) => status === "skipped" || status === "read"),
+    "cancelling a silent capture then losing state must not acknowledge the reply"
+  );
+
+  // Restoring a working manager plus an explicit Replay speaks the same retained reply.
+  stateGone = false;
+  h.context.audioManagerRef.current.cancelRecording = () => {
+    h.state.isRecording = false;
+  };
+  const replay = session.replay(entry.id);
+  h.push(replay.text, replay.kind, replay);
+  await flush();
+  await h.tick();
+  assert.deepEqual(h.spoken, ["Silent-capture reply"]);
 });

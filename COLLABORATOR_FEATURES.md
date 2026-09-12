@@ -1,8 +1,36 @@
 # What this OpenWhispr fork adds
 
-Updated September 4, 2026. For operating instructions, start with the
+Updated September 6, 2026. For operating instructions, start with the
 [user manual](docs/USER_MANUAL.md). For the next development session, use the
 [current handoff](CLAUDE_HANDOFF.md).
+
+## Local audit additions, September 6, 2026
+
+- **Contact-command reliability:** repeated/trailing contact selections open the
+  final approved contact without a message; contact message bodies finish before
+  capture commits. Incomplete control phrases cannot become contact sends.
+- **Paste recovery guidance:** held question routes explain how to return to chat;
+  paste failures report their actual reason instead of assuming a permissions
+  problem. The question-heading matcher supports its surrounding heading element.
+- **Codex question answers:** `command answer question` selects one verified,
+  visible Codex Question field; the next dictation fills it without Enter.
+  Ambiguous/changed/expired fields refuse ordinary-chat fallback. Selection
+  expires after two minutes. This Windows integration still needs a live check.
+- **Meeting-save Retry:** failed raw transcripts remain in memory per note with
+  a persistent, silent Retry button. Keep the window open until saving succeeds.
+- **Readback retention:** soft pause and readback-off keep unread replies pending
+  for manual Replay. Explicit Skip/physical interruption retain their behavior.
+- **Meeting reliability:** final audio/transcript flush is retained, concurrent
+  saves and speaker enrichment preserve new text, and plain-text fallback exports
+  work with visible error reporting.
+- **Hardening and maintenance:** scoped contacts/inbox IPC, restricted privileged
+  navigation, Unicode-safe bounded local API requests, patched editor/XML/build
+  dependencies, complete new locale keys, and isolated Windows test fixtures.
+
+These extend the existing terminal recording filter, contact-ID masking, and
+multi-window/maximized-editor targeting fixes already present locally. The
+[audit report](docs/AUDIT_2026-09-06.md) records evidence and limits. None of these
+local additions has been committed or published in this audit session.
 
 ## Comparison scope
 
@@ -17,20 +45,20 @@ The dashboard and safety additions below are now committed in **`7597a0b9`**;
 the manual and handoff accompany them in a documentation commit. “Implemented”
 means code exists; live verification status is documented separately.
 
-| Area                     | Existing upstream foundation at that reference                              | This fork adds                                                                                                        |
-| ------------------------ | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Dictation                | Hotkey capture, transcription, paste, history, local/cloud models           | Always-listening re-arm; headset-mute/quiet completion; Windows Page Down/Back-button commit                          |
-| Voice commands           | Standard dictation/input controls                                           | Deliberate `command` parser, stripped trailing commands, selected targets, status, pause/resume, finish-now           |
-| External agent targeting | Built-in app AI features are separate                                       | Codex/Claude Code composer selection, Cursor/Windsurf routing, optional legacy direct Hermes path                     |
-| Discord contacts         | No equivalent private voice-contact workflow found in the cached comparison | Approved aliases/IDs, exact DM routing, direct alias-plus-message, pinned person for later utterances                 |
-| Spoken output            | Not this fork's external-target final-answer pipeline                       | Piper confirmations and final agent replies; spoken-text cleanup; physical interruption                               |
-| Discord readback         | Not this selected-approved-DM watcher                                       | Independent off-by-default toggle; new messages from the selected approved author; outgoing-message filtering         |
-| Home/Away                | General microphone/device controls                                          | Paired microphone/Piper presets and voice switching for the home headset or remote Discord audio route                |
-| Hands Free dashboard     | No equivalent combined fork dashboard                                       | **7597a0b9:** exact configured target/contact, stages, transcription/cleanup/send timings                             |
-| Readback inbox           | No equivalent external-reply inbox                                          | **7597a0b9:** pending/replay/skip/stop, agent-conversation selection, durable overflow                                |
-| Contact editor           | No equivalent fork-registry editor                                          | **7597a0b9:** in-app aliases, platform identities, per-contact readback, validated backed-up saves                    |
-| Long-session safety      | General application lifecycle                                               | **7597a0b9:** bounded transcript reads/inbox state, failed-start retries, no-send recording safety pause and recovery |
-| Agent handoffs           | General upstream development documentation                                  | Shared Codex/Claude project skills, maintained lessons, fork manual and explicit validation handoff                   |
+| Area                     | Existing upstream foundation at that reference                              | This fork adds                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dictation                | Hotkey capture, transcription, paste, history, local/cloud models           | Always-listening re-arm; headset-mute/quiet completion; Windows Page Down/Back-button commit                                                        |
+| Voice commands           | Standard dictation/input controls                                           | Deliberate `command` parser, stripped trailing commands, selected targets, status, pause/resume, finish-now                                         |
+| External agent targeting | Built-in app AI features are separate                                       | Codex/Claude Code composer selection across editor windows, captured-window preference, Cursor/Windsurf routing, optional legacy direct Hermes path |
+| Discord contacts         | No equivalent private voice-contact workflow found in the cached comparison | Approved aliases/IDs, exact DM routing, direct alias-plus-message, pinned person for later utterances                                               |
+| Spoken output            | Not this fork's external-target final-answer pipeline                       | Piper confirmations and final agent replies; spoken-text cleanup; physical interruption                                                             |
+| Discord readback         | Not this selected-approved-DM watcher                                       | Independent off-by-default toggle; new messages from the selected approved author; outgoing-message filtering                                       |
+| Home/Away                | General microphone/device controls                                          | Paired microphone/Piper presets and voice switching for the home headset or remote Discord audio route                                              |
+| Hands Free dashboard     | No equivalent combined fork dashboard                                       | **7597a0b9:** exact configured target/contact, stages, transcription/cleanup/send timings                                                           |
+| Readback inbox           | No equivalent external-reply inbox                                          | **7597a0b9:** pending/replay/skip/stop, agent-conversation selection, durable overflow                                                              |
+| Contact editor           | No equivalent fork-registry editor                                          | **7597a0b9:** in-app aliases, platform identities, per-contact readback, validated backed-up saves                                                  |
+| Long-session safety      | General application lifecycle                                               | **7597a0b9:** bounded transcript reads/inbox state, failed-start retries, no-send recording safety pause and recovery                               |
+| Agent handoffs           | General upstream development documentation                                  | Shared Codex/Claude project skills, maintained lessons, fork manual and explicit validation handoff                                                 |
 
 ## Already committed capabilities
 
@@ -64,6 +92,25 @@ filters to approved display-name/handle forms. It uses desktop UI capture, not a
 bot or full unread-message API; unloaded messages and UI changes remain limits.
 
 ### Final-answer readback
+
+September 10 local fix: preserve normal long answers through preparation and
+speak them in sequential chunks. Codex session metadata filters helper-agent
+finals by default, including copied parent history inside a helper's
+rollout. The existing 12,000-character inbox limit now has an explicit spoken
+notice; internal memory-citation trailers stay silent. The approved September 10
+18:55 MDT restart loaded the changes; the watcher, authenticated local API, and
+microphone startup were verified. Long-answer audio remains to be heard live.
+
+Optional helper summaries now select one or two complete sentences from a
+genuine Codex helper final and speak them in a separately configured Piper voice.
+The helper nickname is announced; the total is bounded to 60 words/450 characters.
+There is no summarization provider call. Parent conversation selection, inbox
+labels, saved overflow, replay, and per-request voice snapshots preserve helper
+identity. An app setting persists the opt-in and cancels only helper items when
+disabled. Other providers' helper identities are not integrated yet.
+The option was enabled locally at the September 10 19:15 MDT restart. One real
+helper completion reached Piper playback and normal microphone re-arm. The
+combined affected suite passed 209 tests; typecheck and renderer build passed.
 
 Codex uses local transcript completion events; Claude Code uses a Stop hook;
 Cursor has local transcript watching and an optional Stop hook. Legacy direct
@@ -143,7 +190,35 @@ presented as finished functionality.
 
 ## Keep this inventory accurate
 
+Local addition, September 6, 2026: `npm.cmd run dev:record` wraps the normal paired
+development launch with a conservative terminal filter. It displays recognized
+event names and audio counters, hides other stdout/stderr details, and stops its
+own process tree on Ctrl+C. Existing app logs, speech and UI remain unchanged.
+See [recording instructions](docs/USER_MANUAL.md#record-the-development-terminal).
+Automated output/launcher checks are separate from a live app recording.
+
+The approved-contact editor masks Discord user ID and DM channel ID inputs with
+password-style dots and individual eye buttons to reveal/hide them. Display names
+and aliases remain visible. Values and extra aliases survive saving and reloading.
+The Windows editor focus path also preserves maximized/snapped layouts, restoring
+only minimized target windows; that main-process change requires an app restart.
+
 Check the actual source and `git status` before changing status labels. Move an
 item from local to committed only after recording the real commit; keep automated
 and live verification separate. Refresh the upstream comparison explicitly before
 answering whether a newer upstream feature duplicates or conflicts with this fork.
+
+
+### September 8, 2026 panel recovery additions (local working tree)
+
+- Saved overflow loads healthy entries around damaged files with bounded reads
+  and explicit page continuation. Damaged bytes remain available for recovery.
+- Missing audio-manager state leaves unread replies pending for manual Replay;
+  it does not acknowledge or remove their saved copies.
+- Failed meeting snapshots can be journaled locally and rediscovered silently.
+  Explicit Retry uses the original note identity/revision in one transaction;
+  changed, deleted or replaced notes are preserved. Read-only recovery review/copy
+  and distinct memory-only/cleanup warnings retain the existing silent workflow.
+
+These changes add no automatic note generation, recording, playback, or network
+request. Restored notes follow the existing configured note-sync behavior.

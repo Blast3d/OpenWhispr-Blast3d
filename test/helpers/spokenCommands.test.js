@@ -3,6 +3,41 @@ const assert = require("node:assert/strict");
 
 const load = () => import("../../src/helpers/spokenCommands.js");
 
+test("answer question requires a deliberate command prefix and stops preview", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const text of [
+    "command answer question",
+    "Command: answer the question.",
+    "command answer question, thanks",
+    "command answered question",
+    "Command question Command answered question",
+  ]) {
+    const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false });
+    assert.equal(command.type, "answerQuestion");
+    assert.equal(command.commandText, "answer question");
+    assert.equal(command.body, text.startsWith("Command question ") ? "Command question" : "");
+    assert.equal(shouldStopForSpokenPreviewCommand(command), true);
+  }
+  for (const text of [
+    "answer question",
+    "answer the question",
+    "please answer the question",
+    "answered question",
+  ]) {
+    assert.equal(
+      resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false }),
+      null
+    );
+  }
+});
+
+test("answer question preserves preceding text as a body for the focus-only handler to discard", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const command = resolveSpokenTranscriptCommand("This is an answer command answer question");
+  assert.equal(command.type, "answerQuestion");
+  assert.equal(command.body, "This is an answer");
+});
+
 test("recognizes command switch to Discord", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand("command switch to Discord", {
@@ -24,10 +59,9 @@ test("recognizes command switch to an approved-contact alias", async () => {
 
 test("keeps multi-word VS Code targets instead of eating the first word as an alias", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand(
-    "check this command send to visual studio code",
-    { spokenCommandPrefixRequired: true }
-  );
+  const result = resolveSpokenTranscriptCommand("check this command send to visual studio code", {
+    spokenCommandPrefixRequired: true,
+  });
   assert.equal(result?.type, "autoSubmit");
   assert.equal(result.commandText, "send to visual studio code");
   assert.equal(result.body, "check this");
@@ -35,10 +69,9 @@ test("keeps multi-word VS Code targets instead of eating the first word as an al
 
 test("splits command message alias and body", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand(
-    "command message manny hey are you free tonight",
-    { spokenCommandPrefixRequired: true }
-  );
+  const result = resolveSpokenTranscriptCommand("command message manny hey are you free tonight", {
+    spokenCommandPrefixRequired: true,
+  });
   assert.equal(result?.type, "autoSubmit");
   assert.equal(result.commandText, "message manny");
   assert.equal(result.body, "hey are you free tonight");
@@ -55,7 +88,7 @@ test("allows command message alias with no body", async () => {
   assert.equal(result.contactMessage, true);
 });
 
-test("recognizes the short approved-contact command with an immediate message", async () => {
+test("recognizes a short approved-contact message without truncating its streaming body", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   const result = resolveSpokenTranscriptCommand("command dax are you free tonight", {
     spokenCommandPrefixRequired: true,
@@ -65,7 +98,7 @@ test("recognizes the short approved-contact command with an immediate message", 
   assert.equal(result?.commandText, "message dax");
   assert.equal(result?.body, "are you free tonight");
   assert.equal(result?.contactMessage, true);
-  assert.equal(shouldStopForSpokenPreviewCommand(result), true);
+  assert.equal(shouldStopForSpokenPreviewCommand(result), false);
 });
 
 test("keeps the short approved-contact selection command open for a possible message", async () => {
@@ -77,6 +110,121 @@ test("keeps the short approved-contact selection command open for a possible mes
   assert.equal(result?.commandText, "message dax");
   assert.equal(result?.body, "");
   assert.equal(shouldStopForSpokenPreviewCommand(result), false);
+});
+
+test("unfinished control phrases neither become contact messages nor stop preview", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const fragment of [
+    "switch",
+    "switch to",
+    "switch to the",
+    "switch target to",
+    "set to",
+    "set target to",
+    "set auto send to",
+    "set autosend target to",
+    "send",
+    "send to",
+    "send to the",
+    "sent to",
+    "auto send to",
+    "autosend to",
+    "answer",
+    "answer the",
+    "stop",
+    "stop taking",
+    "mute",
+    "continue",
+    "start",
+    "start taking",
+    "turn",
+    "turn off",
+    "turn off response",
+    "turn off read",
+    "turn on reading",
+    "resume response",
+    "stop auto",
+    "message",
+    "where am",
+    "what channel am",
+    "who am i talking",
+    "current",
+    "channel",
+    "send and",
+    "I'm",
+  ]) {
+    const command = resolveSpokenTranscriptCommand(`command ${fragment}`, {
+      spokenCommandPrefixRequired: true,
+    });
+    assert.equal(command?.type, "incompleteCommand", fragment);
+    assert.equal(shouldStopForSpokenPreviewCommand(command), false, fragment);
+  }
+});
+
+test("complete controls still resolve after their incomplete streaming fragments", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const [text, type] of [
+    ["command switch to codex", "autoSubmit"],
+    ["command send to dax", "autoSubmit"],
+    ["command answer the question", "answerQuestion"],
+    ["command turn off readback", "stopReadback"],
+    ["command turn on response read back", "startReadback"],
+    ["command stop taking dictation", "pause"],
+    ["command continue dictation", "unpause"],
+    ["command resume", "unpause"],
+    ["command who am i talking to", "channelStatus"],
+    ["command auto send", "autoSubmit"],
+    ["command send now", "finish"],
+    ["command switch home", "audioProfile"],
+  ]) {
+    const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
+    assert.equal(command?.type, type, text);
+    assert.equal(shouldStopForSpokenPreviewCommand(command), true, text);
+  }
+});
+
+test("trailing and repeated contact selections never turn preceding fragments into a message", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const text of [
+    "Preach Preacher Command Preacher Command Preacher",
+    "command preacher command preacher",
+    "a misheard fragment, Command: manny.",
+    "command dax command manny",
+  ]) {
+    const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
+    assert.equal(command?.type, "autoSubmit", text);
+    assert.match(command.commandText, /^message (?:preacher|manny)$/);
+    assert.equal(command.body, "", text);
+    assert.equal(command.contactMessage, true, text);
+    assert.equal(shouldStopForSpokenPreviewCommand(command), false, text);
+  }
+  assert.equal(
+    resolveSpokenTranscriptCommand("Preach Preacher", { spokenCommandPrefixRequired: true }),
+    null
+  );
+});
+
+test("contact message previews keep accumulating a real multiword message", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const prefix of ["command dax", "command message dax"]) {
+    for (const body of ["", "are", "are you", "are you free", "are you free tonight"]) {
+      const command = resolveSpokenTranscriptCommand(`${prefix} ${body}`, {
+        spokenCommandPrefixRequired: true,
+      });
+      assert.equal(command?.commandText, "message dax");
+      assert.equal(command.body, body);
+      assert.equal(shouldStopForSpokenPreviewCommand(command), false);
+    }
+  }
+});
+
+test("explicit contact messages can use a reserved control word as a contact alias", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const command = resolveSpokenTranscriptCommand("command message switch please check this", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(command?.commandText, "message switch");
+  assert.equal(command.body, "please check this");
 });
 
 test("does not treat unprefixed contact switches as commands when a prefix is required", async () => {
@@ -174,7 +322,6 @@ test("does not treat unprefixed where am I as a command when a prefix is require
   assert.equal(result, null);
 });
 
-
 test("recognizes command stop readback", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand("command stop readback", {
@@ -197,11 +344,15 @@ test("recognizes explicit send even when send now is mistranscribed", async () =
 test("recognizes deliberate home and away audio profile commands", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   assert.equal(
-    resolveSpokenTranscriptCommand("command switch to away audio", { spokenCommandPrefixRequired: true })?.profile,
+    resolveSpokenTranscriptCommand("command switch to away audio", {
+      spokenCommandPrefixRequired: true,
+    })?.profile,
     "away"
   );
   assert.equal(
-    resolveSpokenTranscriptCommand("command switch to home audio", { spokenCommandPrefixRequired: true })?.profile,
+    resolveSpokenTranscriptCommand("command switch to home audio", {
+      spokenCommandPrefixRequired: true,
+    })?.profile,
     "home"
   );
 });

@@ -2,6 +2,11 @@ const { handsFreeSession: session } = require("./handsFreeSession");
 const { describeCurrentChannelFromEnv } = require("./channelStatus");
 const { getContactRegistryCandidatePaths, resolveApprovedContact } = require("./approvedContacts");
 const { readContactDocument, saveContactDocument } = require("./approvedContactEditor");
+const {
+  isHelperReadbackEnabled,
+  getHelperReadbackSettings,
+  setHelperReadbackEnabled,
+} = require("./helperReadbackSettings");
 
 function canReadContact(item) {
   if (describeCurrentChannelFromEnv().kind !== "discord") return false;
@@ -25,7 +30,7 @@ function reconcileDiscordReadback() {
   }
 }
 
-function registerHandsFreeIpc({ ipcMain, windowManager, broadcast, stopSpeech, archiveDirectory }) {
+function registerHandsFreeIpc({ ipcMain, windowManager, broadcast, stopSpeech, archiveDirectory, persistHelperReadbackEnabled }) {
   if (archiveDirectory) {
     try {
       const { ReadbackArchive } = require("./readbackArchive");
@@ -59,9 +64,16 @@ function registerHandsFreeIpc({ ipcMain, windowManager, broadcast, stopSpeech, a
     if (since?.version === session.version && since?.targetKey === targetKey) return null;
     return { ...session.snapshot(), target, targetKey };
   };
-  const isDictation = (event) => {
-    const win = windowManager.mainWindow;
-    return win && !win.isDestroyed() && event.sender === win.webContents;
+  const isWindowFrame = (event, win) =>
+    !!win &&
+    !win.isDestroyed() &&
+    event.sender === win.webContents &&
+    !!event.senderFrame &&
+    event.senderFrame === win.webContents.mainFrame;
+  const isDictation = (event) => isWindowFrame(event, windowManager.mainWindow);
+  const requireAppFrame = (event) => {
+    if (!isDictation(event) && !isWindowFrame(event, windowManager.controlPanelWindow))
+      throw new Error("Unauthorized hands-free request.");
   };
   const contactPath = () => {
     const fs = require("node:fs");
@@ -70,14 +82,38 @@ function registerHandsFreeIpc({ ipcMain, windowManager, broadcast, stopSpeech, a
   };
   const allowed = (item) => {
     if (!session.canRead(item)) return false;
+    if (item.speakerRole === "helper" && !isHelperReadbackEnabled()) return false;
     if (item.kind !== "discord") return true;
     return canReadContact(item);
   };
   session.on("changed", () => broadcast("hands-free-state", snapshot()));
   session.on("cancel", (item) => broadcast("hands-free-readback-cancel", item));
   session.on("dispatch", (item) => broadcast("hands-free-readback-ready", item));
-  ipcMain.handle("hands-free-state", (_event, since) => snapshot(since));
-  ipcMain.handle("hands-free-action", (_event, action = {}) => {
+  ipcMain.handle("helper-readback-settings", (event) => {
+    requireAppFrame(event);
+    return getHelperReadbackSettings();
+  });
+  ipcMain.handle("helper-readback-set-enabled", async (event, enabled) => {
+    requireAppFrame(event);
+    const settings = await setHelperReadbackEnabled(enabled, persistHelperReadbackEnabled);
+    if (!enabled) {
+      // Stop only helper attempts. Main replies and contact messages keep their
+      // own queue entries; the renderer stops audio only for a matching item.
+      for (const item of session.items) {
+        if (item.speakerRole === "helper" && ["pending", "queued", "reading"].includes(item.status)) {
+          session.skip(item.id);
+        }
+      }
+    }
+    broadcast("helper-readback-settings-changed", settings);
+    return settings;
+  });
+  ipcMain.handle("hands-free-state", (event, since) => {
+    requireAppFrame(event);
+    return snapshot(since);
+  });
+  ipcMain.handle("hands-free-action", (event, action = {}) => {
+    requireAppFrame(event);
     if (action.type === "select") session.selectConversation(action.id);
     else if (action.type === "skip") session.skip(action.id);
     else if (action.type === "stop") session.stop();
@@ -87,8 +123,9 @@ function registerHandsFreeIpc({ ipcMain, windowManager, broadcast, stopSpeech, a
     return snapshot();
   });
   ipcMain.handle("hands-free-can-read", (event, ref) => {
+    if (!isDictation(event)) return false;
     const item = session.find(ref);
-    return !!isDictation(event) && !!item && allowed(item);
+    return !!item && allowed(item);
   });
   ipcMain.on("hands-free-readback-state", (event, ref, status) => {
     if (isDictation(event)) session.ack(ref, status);
@@ -100,8 +137,12 @@ function registerHandsFreeIpc({ ipcMain, windowManager, broadcast, stopSpeech, a
       session.pipeline(update);
     }
   });
-  ipcMain.handle("approved-contacts-read", () => readContactDocument(contactPath()));
-  ipcMain.handle("approved-contacts-save", (_event, input) => {
+  ipcMain.handle("approved-contacts-read", (event) => {
+    requireAppFrame(event);
+    return readContactDocument(contactPath());
+  });
+  ipcMain.handle("approved-contacts-save", (event, input) => {
+    requireAppFrame(event);
     const result = saveContactDocument(contactPath(), input);
     // An edit can revoke consent while speech is waiting or in progress.
     reconcileDiscordReadback();

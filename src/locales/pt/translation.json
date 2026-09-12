@@ -818,6 +818,11 @@
         "failedTitle": "Falha na tradução",
         "failedDescription": "O texto original foi colado. Você pode tentar novamente pelo Histórico."
       },
+      "pushForceStopped": {
+        "title": "Transcrição não colada",
+        "description": "O ditado parou enquanto a tecla ainda estava pressionada, por isso o texto não foi colado. Sua transcrição está na área de transferência.",
+        "descriptionClipboardFailed": "O ditado parou enquanto a tecla ainda estava pressionada, por isso o texto não foi colado e também não foi possível copiá-lo para a área de transferência."
+      },
       "selectionEditing": {
         "notAppliedTitle": "Edição da seleção não aplicada",
         "changed": "O texto selecionado ou o aplicativo de destino mudou durante o processamento. Nada foi substituído.",
@@ -1815,6 +1820,8 @@
         "title": "Opções de mãos livres e leitura em voz alta"
       },
       "clipboard": {
+        "discordReadback": "Ler mensagens do Discord",
+        "discordReadbackDescription": "Ler em voz alta cada nova mensagem do contato aprovado do Discord selecionado",
         "title": "Área de transferência",
         "autoPaste": "Colagem automática",
         "autoPasteDescription": "Colar automaticamente o texto transcrito no aplicativo ativo ao finalizar o ditado",
@@ -1831,7 +1838,12 @@
         "spokenCommandPrefixRequired": "Exigir comando antes de comandos finais",
         "spokenCommandPrefixRequiredDescription": "Tratar frases finais de destino como comandos somente quando começarem com comando, como comando enviar para VS Code",
         "keepInClipboard": "Manter transcrição na área de transferência",
-        "keepInClipboardDescription": "Manter o texto ditado na área de transferência para poder colar manualmente se necessário"
+        "keepInClipboardDescription": "Manter o texto ditado na área de transferência para poder colar manualmente se necessário",
+        "helperReadback": "Resumos curtos dos auxiliares",
+        "helperReadbackDescription": "Ouça o nome de um auxiliar e uma ou duas frases da resposta concluída com uma voz diferente. Compatível com auxiliares do Codex; as respostas do agente principal mantêm a voz habitual.",
+        "helperReadbackUnavailable": "É necessário configurar outra voz do Piper para reproduzir os resumos dos auxiliares.",
+        "helperReadbackLoadError": "Não foi possível carregar as configurações dos resumos dos auxiliares.",
+        "helperReadbackSaveError": "Não foi possível salvar as configurações dos resumos dos auxiliares. Verifique se a outra voz está disponível."
       },
       "startup": {
         "launchAtLogin": "Iniciar ao fazer login",
@@ -2869,7 +2881,25 @@
       "description": "Transcrições e resumos estruturados",
       "back": "Voltar",
       "restrictedByOrg": "A transcrição de reuniões está restrita pela sua organização.",
-      "autoEnded": "A gravação parou automaticamente após o fim da reunião."
+      "autoEnded": "A gravação parou automaticamente após o fim da reunião.",
+      "transcriptSaveFailed": "Não foi possível salvar a transcrição da reunião. Ela é mantida nesta janela para tentar novamente. Mantenha o OpenWhispr aberto até que seja salva com sucesso.",
+      "transcriptSaved": "Transcrição da reunião salva.",
+      "recoveryMemoryOnly": "The latest meeting transcript is only kept in this window. Keep OpenWhispr open until saving succeeds.",
+      "recoveryConflict": "This note changed or was removed. The recovered transcript was kept and has not replaced the note.",
+      "recoveryStale": "The recovery version changed. Your retained transcript has not replaced the note. Review it and check storage again.",
+      "recoveryFound": "An unsaved meeting transcript was recovered on this computer. Retry saving it.",
+      "recoverySavedWarning": "The meeting transcript is saved, but recovery cleanup or a follow-up action needs attention.",
+      "recoveryStorageWarning": "Meeting recovery storage needs attention. Existing recovery copies have been kept.",
+      "recoveryTitle": "Meeting transcript recovery",
+      "recoveryReview": "Review recovery",
+      "recoveryCopied": "Transcript text copied.",
+      "recoveryCopyFailed": "Copy failed. Select the transcript text and copy it manually.",
+      "recoveryCheckStorage": "Check storage again",
+      "recoveryNote": "Meeting note {{noteId}}",
+      "recoveryLocalCopy": "A recovery copy is saved on this computer. The note save is still unresolved.",
+      "recoveryTranscriptLabel": "Recovered transcript, read only",
+      "recoveryCopy": "Copy transcript text",
+      "recoveryClear": "No unsaved meeting transcripts need recovery."
     },
     "meetingPill": {
       "returnToNote": "Voltar à gravação",

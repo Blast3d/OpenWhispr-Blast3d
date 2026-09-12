@@ -59,7 +59,25 @@ test("dashboard renders exact contact, measured zero, queue controls and source 
     "session-a",
     "Approved contacts",
     "Load saved replies",
-    "42 overflow replies saved locally",
+    "42 saved replies await review",
   ])
     assert.ok(page.includes(text), text);
+
+  const helperPage = renderToStaticMarkup(
+    React.createElement(Dashboard, {
+      state: {
+        ...state,
+        items: [{
+          ...state.items[0],
+          speakerRole: "helper", speakerName: "Echo", helperSessionId: "worker-private-id",
+          text: "Echo: I checked the implementation.",
+        }],
+      },
+      onAction: async () => {}, onOpenSettings() {},
+    })
+  );
+  assert.match(helperPage, /Echo · helper · codex/);
+  assert.match(helperPage, /session-a/);
+  assert.doesNotMatch(helperPage, /worker-private-id/);
+  assert.doesNotMatch(page, /· helper ·/);
 });

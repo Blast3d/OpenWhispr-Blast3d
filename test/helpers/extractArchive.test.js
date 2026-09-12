@@ -26,12 +26,12 @@ function writeZip(dir, name, buf) {
 const downloadUtilsPath = require.resolve("../../src/helpers/downloadUtils.js");
 const originalLoad = Module._load;
 
-function freshRequire({ runSystemTar } = {}) {
+function freshRequire({ runSystemTar = async () => { throw new Error("Unexpected native tar call"); } } = {}) {
   delete require.cache[downloadUtilsPath];
 
   Module._load = function loadWithMocks(request, parent, isMain) {
     if (request === "electron") return { net: {} };
-    if (request === "./systemTar" && runSystemTar) return { runSystemTar };
+    if (request === "./systemTar") return { runSystemTar };
     return originalLoad.call(this, request, parent, isMain);
   };
 
@@ -55,7 +55,25 @@ async function withModuleMock(requestToMock, mock, callback) {
   }
 }
 
-test("extractArchive extracts a zip file on Linux", async () => {
+test.beforeEach((t) => {
+  // These fixtures exercise the Linux unzip branch on every host. The Windows
+  // fallback test below explicitly selects win32 and stubs both native tools.
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "linux" });
+  t.after(() => Object.defineProperty(process, "platform", originalPlatform));
+});
+
+test("extractArchive requests system unzip on Linux and preserves extracted content", async (t) => {
+  const invocations = [];
+  t.mock.method(cp, "execFile", (command, args, callback) => {
+    assert.equal(command, "unzip", "no native extractor may run in this fixture");
+    invocations.push(args);
+    // Supply the native command's result using a real JS zip reader, avoiding
+    // dependencies on host PATH, PowerShell policy, or platform executables.
+    require("unzipper").Open.file(args[1])
+      .then((archive) => archive.extract({ path: args[3] }))
+      .then(() => callback(null), callback);
+  });
   const tmp = makeTmpDir();
   try {
     const zipPath = writeZip(tmp, "test.zip", Buffer.from(ZIP_FIXTURE_B64, "base64"));
@@ -65,6 +83,7 @@ test("extractArchive extracts a zip file on Linux", async () => {
     const { extractArchive } = freshRequire();
     await extractArchive(zipPath, dest);
 
+    assert.deepEqual(invocations, [["-o", zipPath, "-d", dest]]);
     const content = fs.readFileSync(path.join(dest, "test-file.txt"), "utf8");
     assert.equal(content.trim(), "hello from test");
   } finally {
@@ -75,12 +94,10 @@ test("extractArchive extracts a zip file on Linux", async () => {
 test("extractArchive falls back to unzipper when system unzip is unavailable", async () => {
   const origExecFile = cp.execFile;
   cp.execFile = function (cmd, _args, cb) {
-    if (cmd === "unzip") {
-      const err = new Error("spawn unzip ENOENT");
-      err.code = "ENOENT";
-      return cb(err);
-    }
-    return origExecFile.apply(this, arguments);
+    assert.equal(cmd, "unzip", "no native extractor may run in this fixture");
+    const err = new Error("spawn unzip ENOENT");
+    err.code = "ENOENT";
+    return cb(err);
   };
 
   const tmp = makeTmpDir();
@@ -104,10 +121,8 @@ test("extractArchive falls back to unzipper when system unzip is unavailable", a
 test("extractArchive rejects on corrupt zip when both extraction methods fail", async () => {
   const origExecFile = cp.execFile;
   cp.execFile = function (cmd, _args, cb) {
-    if (cmd === "unzip") {
-      return cb(new Error("spawn unzip ENOENT"));
-    }
-    return origExecFile.apply(this, arguments);
+    assert.equal(cmd, "unzip", "no native extractor may run in this fixture");
+    return cb(new Error("spawn unzip ENOENT"));
   };
 
   const tmp = makeTmpDir();

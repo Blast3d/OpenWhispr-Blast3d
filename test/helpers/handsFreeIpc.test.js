@@ -47,6 +47,8 @@ test("IPC scopes playback to dictation, enforces the current contact, and keeps 
   const listeners = new Map();
   const events = [];
   const sender = new EventEmitter();
+  sender.mainFrame = {};
+  const senderEvent = { sender, senderFrame: sender.mainFrame };
   const windowManager = { mainWindow: null };
   registerHandsFreeIpc({
     ipcMain: {
@@ -59,8 +61,8 @@ test("IPC scopes playback to dictation, enforces the current contact, and keeps 
   });
   // Real startup installs IPC before creating the dictation window.
   windowManager.mainWindow = { isDestroyed: () => false, webContents: sender };
-  listeners.get("hands-free-pipeline")({ sender }, { stage: "idle" });
-  const call = (name, ...args) => handlers.get(name)({ sender }, ...args);
+  listeners.get("hands-free-pipeline")(senderEvent, { stage: "idle" });
+  const call = (name, ...args) => handlers.get(name)(senderEvent, ...args);
   const initial = call("hands-free-state");
   assert.equal(
     call("hands-free-state", { version: initial.version, targetKey: initial.targetKey }),
@@ -74,6 +76,34 @@ test("IPC scopes playback to dictation, enforces the current contact, and keeps 
   process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS = "friend";
   const one = session.receive("codex", { sessionId: "one", text: "One" });
   const two = session.receive("codex", { sessionId: "two", text: "Two" });
+  for (const event of [
+    { sender: {}, senderFrame: sender.mainFrame },
+    { sender, senderFrame: {} },
+    { sender, senderFrame: null },
+  ]) {
+    assert.throws(() => handlers.get("hands-free-state")(event), /Unauthorized/);
+    assert.throws(
+      () => handlers.get("hands-free-action")(event, { type: "skip", id: one.id }),
+      /Unauthorized/
+    );
+    assert.throws(() => handlers.get("approved-contacts-read")(event), /Unauthorized/);
+    assert.throws(
+      () => handlers.get("approved-contacts-save")(event, { contacts: [] }),
+      /Unauthorized/
+    );
+    assert.equal(handlers.get("hands-free-can-read")(event, one), false);
+    listeners.get("hands-free-readback-state")(event, one, "read");
+    listeners.get("hands-free-pipeline")(event, { stage: "sending" });
+    assert.equal(session.find(one).status, "pending");
+    assert.equal(session.snapshot().pipeline.stage, "idle");
+  }
+  const panelSender = new EventEmitter();
+  panelSender.mainFrame = {};
+  windowManager.controlPanelWindow = { isDestroyed: () => false, webContents: panelSender };
+  const panelEvent = { sender: panelSender, senderFrame: panelSender.mainFrame };
+  assert.ok(handlers.get("hands-free-state")(panelEvent));
+  assert.equal(handlers.get("approved-contacts-read")(panelEvent).contacts.length, 1);
+  assert.equal(handlers.get("hands-free-can-read")(panelEvent, one), false);
   call("hands-free-action", { type: "select", id: one.conversationId });
   assert.equal(call("hands-free-can-read", one), true);
   assert.equal(call("hands-free-can-read", two), false);
@@ -118,4 +148,66 @@ test("IPC scopes playback to dictation, enforces the current contact, and keeps 
   assert.equal(session.canRead(newDm), false);
   sender.emit("did-start-loading");
   assert.equal(session.canRead(one), false);
+});
+
+test("helper toggle is app-scoped, gates actual stored roles, and cancels helpers independently", async (t) => {
+  session.removeAllListeners();
+  session.items = [];
+  session.conversations.clear();
+  session.selectedConversation = "all";
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-helper-ipc-"));
+  const env = {
+    OPENWHISPR_HELPER_READBACK_ENABLED: "false",
+    OPENWHISPR_PIPER_PATH: path.join(dir, "piper.exe"),
+    OPENWHISPR_PIPER_VOICE: path.join(dir, "main.onnx"),
+    OPENWHISPR_HELPER_PIPER_VOICE: path.join(dir, "helper.onnx"),
+  };
+  const old = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  for (const file of [env.OPENWHISPR_PIPER_PATH, env.OPENWHISPR_HELPER_PIPER_VOICE, `${env.OPENWHISPR_HELPER_PIPER_VOICE}.json`]) fs.writeFileSync(file, "fixture");
+  t.after(() => {
+    session.removeAllListeners();
+    session.items = [];
+    session.conversations.clear();
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const sender = new EventEmitter();
+  sender.mainFrame = {};
+  const event = { sender, senderFrame: sender.mainFrame };
+  const handlers = new Map();
+  const emitted = [];
+  const persisted = [];
+  registerHandsFreeIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), on() {} },
+    windowManager: { mainWindow: { isDestroyed: () => false, webContents: sender } },
+    broadcast: (channel, payload) => emitted.push({ channel, payload }),
+    stopSpeech() {},
+    persistHelperReadbackEnabled: async (enabled) => {
+      persisted.push(enabled);
+      process.env.OPENWHISPR_HELPER_READBACK_ENABLED = String(enabled);
+    },
+  });
+  const call = (name, ...args) => handlers.get(name)(event, ...args);
+  const helper = session.receive("codex", { text: "Echo: Checks passed.", sessionId: "parent", speakerRole: "helper", speakerName: "Echo", helperSessionId: "child" });
+  const main = session.receive("codex", { text: "Main response.", sessionId: "parent" });
+  assert.ok(helper);
+  assert.equal(call("hands-free-can-read", { ...helper, speakerRole: undefined }), false, "role comes from the stored item, not the caller");
+  assert.equal(call("hands-free-can-read", { ...main, speakerRole: "helper" }), true);
+  await assert.rejects(handlers.get("helper-readback-set-enabled")({ sender: {}, senderFrame: {} }, true), /Unauthorized/);
+  assert.deepEqual(persisted, []);
+  assert.equal((await call("helper-readback-set-enabled", true)).enabled, true);
+  assert.equal(call("hands-free-can-read", helper), true);
+  session.ack(helper, "reading");
+  session.ack(main, "queued");
+  await call("helper-readback-set-enabled", false);
+  assert.equal(session.find(helper).status, "skipped");
+  assert.equal(session.find(main).status, "queued");
+  assert.equal(call("hands-free-can-read", main), true);
+  assert.equal(emitted.filter((e) => e.channel === "hands-free-readback-cancel").length, 1);
+  assert.deepEqual(persisted, [true, false]);
+  const replay = session.replay(helper.id);
+  assert.equal(call("hands-free-can-read", replay), false, "explicit replay also respects helper-off");
 });

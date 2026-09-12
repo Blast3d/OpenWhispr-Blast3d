@@ -18,6 +18,27 @@ test("returns empty for blank input", () => {
   assert.equal(toSpokenText(undefined), "");
 });
 
+test("removes memory citation metadata while preserving the complete spoken answer", () => {
+  const input = "Here is the answer.\n<oai-mem-citation>\n" +
+    "<citation_entries>notes.md:1-4|note=[lookup]</citation_entries>\n" +
+    "<rollout_ids>internal-reference</rollout_ids>\n</oai-mem-citation>\n" +
+    "Here is the final sentence.";
+  assert.equal(toSpokenText(input), "Here is the answer. Here is the final sentence.");
+});
+
+test("an unfinished memory citation trailer is not spoken", () => {
+  assert.equal(
+    toSpokenText("The answer is complete.\n<oai-mem-citation>\n<citation_entries>private metadata"),
+    "The answer is complete."
+  );
+});
+
+test("mentioning a memory citation tag inline does not hide the rest of the answer", () => {
+  const input = "The literal tag <oai-mem-citation> starts a metadata block. " +
+    "This final sentence is useful explanation.";
+  assert.ok(toSpokenText(input).endsWith("This final sentence is useful explanation."));
+});
+
 test("drops markdown emphasis, headings, and bullet markers", () => {
   const input = [
     "## Summary",

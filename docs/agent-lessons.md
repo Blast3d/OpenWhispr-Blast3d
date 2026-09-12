@@ -4,7 +4,150 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Forced-stop recovery and panel-audit verification, September 10, 2026
+
+- **Cue:** a push-to-talk capture hits its safety ceiling while the trigger keys
+  are still held, or a reviewer claims a safeguard is missing in a supplied
+  excerpt.
+- **Cause and fix:** any paste/route/assistant/selection action after a forced
+  stop injects into held keys, so the renderer arms `forceStoppedRef` only for
+  reasons `timeout`/`reset`, recovers to history plus clipboard before any side
+  effect, and clears the flag only on an admitted new capture. The explicit
+  `force-stop-dictation` IPC keeps reason `manual` and must not arm recovery —
+  a reviewer's "Mac never arms recovery" claim was refuted by reading the
+  immediate caller (`windowManager` safety timeout passes `"timeout"`).
+- **Evidence:** `src/hooks/useAudioRecording.js`,
+  `test/helpers/handsFreeForceStopRecovery.test.js`, `windowManager.js`
+  compound-push safety timeout; September 10 panel run, 306/306 focused tests.
+- **Next time:** check the immediate caller and receiver before accepting a
+  missing-safeguard finding; an omitted source range is unknown, not absent.
+
+## vm-extracted closure tests need every free identifier, September 10, 2026
+
+- **Cue:** a test that extracts a closure from source with string anchors and
+  runs it via `vm.runInNewContext` fails with `ReferenceError` on an
+  identifier unrelated to the tested behavior.
+- **Cause and fix:** a fresh vm context has JS builtins but no Node/browser
+  globals (`performance`, timers, `navigator`) and none of the component's
+  outer-scope refs; every free identifier the extracted body touches must be
+  mocked. Scan the extracted region for host globals before running, and keep
+  the mock context in one builder so later paths reuse it.
+- **Evidence:** `test/helpers/handsFreeForceStopRecovery.test.js` needed
+  `demoKindRef` and `performance` added to its completion harness; failures
+  surfaced only on the non-forced delivery path.
+- **Next time:** treat anchor-based extraction as fragile by design — verify
+  the anchors still match after each hook edit, and run the extraction tests
+  in the same change that edits the hook.
+
+## Long answers and helper-agent readback, September 10, 2026
+
+- **Cue:** a long answer ends early, listening resumes, or a helper summary is
+  spoken before the main answer. Inspect text length at preparation and speech
+  boundaries before diagnosing a microphone restart or timeout.
+- **Cause and fix:** response preparation and the speech engine independently
+  clipped at 2,500 characters. Preserve ordinary answers up to the existing
+  12,000-character inbox/archive bound, announce any remainder beyond it, and
+  play bounded chunks sequentially as one cancellable queue entry. The Piper
+  deadline now uses generated WAV duration after a separate synthesis deadline.
+  Internal memory citations are stripped only as standalone metadata blocks.
+- **Helper identity:** a Codex helper rollout contains its own first header,
+  followed by copied parent headers. Filter positive subagent identity using
+  that first physical header; later metadata must not replace it. Header reads
+  must handle partial writes and larger headers without replaying historical
+  completions or exceeding the per-poll byte budget.
+- **Evidence:** incident logs recorded helper/main readbacks of 2,302/2,502
+  characters at 23:52:38/23:53:39 UTC, followed by normal readback-complete re-arm.
+  The matching session completions were 2,658/4,960 raw characters. Regression
+  coverage is in `responseReadbackText.test.js`, `speechTextSanitizer.test.js`,
+  `speechFeedbackPlayback.test.js`, `codexReadbackWatcher.test.js`, and
+  `incrementalJsonlReader.test.js` under `test/helpers/`. The combined affected
+  suite passed 158 checks; this includes synthetic WAV parsing in PowerShell,
+  not real Piper/headset playback. Typecheck passed. The user-approved September
+  10 18:55 MDT restart loaded the changes; the new watcher, authenticated local
+  bridge health, and microphone capture were verified. Live long-answer listening
+  remains unverified.
+- **Next time:** test an answer past the old length limit with a sentinel ending,
+  cancellation between chunks, and a helper completion followed by the root
+  completion. Verify source identity independently of the copied conversation.
+
+### Optional helper summaries
+
+- A helper's copied parent history receives fresh outer event timestamps. Use
+  the immutable first header plus original `started_at`/`completed_at` task
+  times and the actual turn ID; outer timestamps alone do not prove ownership.
+  Ambiguous creation-second completions stay silent. Test history appended
+  after the watcher first sees a partially written fork.
+- Keep helper role/name/session identity through the inbox and saved archive.
+  Losing it during replay would select the lead voice. Snapshot Piper settings
+  per speech request; never switch the process-wide voice between speakers.
+- A new voice toggle must survive generic environment saves too. The environment
+  manager rebuilds its file from `PERSISTED_KEYS`; include helper/Piper keys and
+  test an unrelated preference save followed by restart. Direct helper setting
+  writes must use that manager's shared queue as well, or an older generic rename
+  can restore the previous value after the toggle reports success. Preserve
+  unknown/multiline assignments, publish the live value after rename, and abort
+  on environment read errors other than a missing file.
+- Evidence: 209 combined affected checks, typecheck, and renderer build passed.
+  After the September 10 19:15 MDT activation, one real helper summary reached
+  Piper audio generation/playback and microphone re-arm without a speech error.
+  This verifies the running process path, not what the user heard in the headset.
+
+## Window state while targeting an editor, September 6, 2026
+
+When a voice send shrinks a maximized or snapped VS Code window, inspect the focus
+helper before changing window-manager settings. `SW_RESTORE` changes those layouts
+to normal size too. `clipboard.js` now checks `IsIconic` before restoring, then uses
+the existing foreground/composer checks. The actual PowerShell activation block
+was exercised with synthetic Win32 states in `clipboardWindowsTarget.test.js`:
+maximized/snapped states failed before the fix and passed after; minimized targets
+still restore and every state still receives foreground activation. Preserve this
+guard in future focus paths. This is regression evidence, not a live voice test.
+
+## Verified audit lessons — September 6, 2026
+
+- **Soft pause is not an acknowledgment.** Sharing one cancellation generation
+  made paused/readback-off replies report `skipped`, which could delete saved
+  unread copies. Per-channel cancellation tokens preserve these attempts as
+  pending for Replay; explicit Skip/interruption still discard. Evidence:
+  `test/helpers/pushedReadback.test.js` reproduces all three old failures and
+  checks the archive boundary. Preserve the disposition across asynchronous
+  completion and rapid off/on changes.
+- **Meeting Stop has two flush boundaries.** Keep session-scoped chunk/segment
+  acceptance until renderer worklets and main transcription finish flushing.
+  Persist a refreshed final snapshot, including retractions, and serialize late
+  diarization read/merge/write with periodic/final saves. Reading first and only
+  queuing the write permits stale text to overwrite a new tail. Evidence:
+  `test/stores/meetingRecordingPersistence.test.js` and
+  `test/helpers/meetingTranscriptPersistence.test.js`, including independent
+  adversarial review. A resolved `updateNote` with `success: false` is not saved.
+- **App-frame identity and navigation must work together.** Limit sensitive
+  hands-free IPC to intended main frames and keep those frames on the exact app
+  document. Prefix URL checks and unrestricted `file://` acceptance are unsafe;
+  packaged builds also have no development URL. Evidence:
+  `test/helpers/handsFreeIpc.test.js` and `test/helpers/appNavigation.test.js`.
+- **Decode streamed text across byte boundaries.** Per-chunk `Buffer.toString()`
+  corrupted local API Unicode, and string length did not enforce a byte limit.
+  `StringDecoder`, byte counting, and byte-length token comparison fix the
+  reproduced cases in `test/helpers/cliBridgeRequests.test.js`. Abort handlers
+  must settle pending body reads without executing their mutations.
+
+These are source/fixture/browser findings, not live voice or meeting sign-off.
+
 ## Maintained guidance
+
+- **Streaming contact text is not a complete message.** A preview containing
+  `command switch to` previously became a message to a contact named "switch";
+  contact bodies also stopped capture after their first word. Reserve unfinished
+  control prefixes, wait for the normal commit through contact bodies, and treat
+  repeated selection-only commands as an empty body. Evidence:
+  `spokenCommands.test.js` and `spokenCommandCapture.test.js` exercise the actual
+  preview/final callbacks, including the reported repeated-contact transcript.
+- **Held question routes need actionable paste errors.** A failed question-field
+  selection deliberately blocks ordinary paste. An unconditional accessibility
+  diagnosis in `AudioManager.safePaste` obscured the route's real recovery
+  instructions. Preserve the specific error, log the failure reason, and direct
+  the user to `command switch to Codex` when returning to chat. Evidence:
+  `audioManagerPasteErrors.test.js` and `clipboardCodexQuestion.test.js`.
 
 - [User manual](USER_MANUAL.md): operating instructions and Home/Away/Discord
   setup; use it before treating intended behavior as a new bug.
@@ -104,3 +247,46 @@ a live microphone, Piper, and approved-contact Discord test after restart.
 
 These are application safeguards, not a diagnosis or fix for Windows blue screens.
 Long-duration live recording and hardware stability remain separate checks.
+
+## September 5: several VS Code windows break paste routing
+
+- **Cue:** opening the separate Agents window causes Codex/Claude paste failures.
+- **Cause and fix:** `Process.MainWindowHandle` exposes one window per process,
+  and the configured-target resolver ignored the captured recording window.
+  Enumerate top-level windows, retain the eligible captured handle, and search
+  other editor windows only after the selected composer cannot be focused.
+  Reject terminal/editor inputs explicitly; a provider word in a workspace title
+  is not composer evidence. Keep both paste and Enter on the verified window.
+  Do not click an already active provider tab: activity-bar clicks toggle panes.
+- **Evidence:** `src/helpers/clipboard.js` and
+  `test/helpers/clipboardWindowsTarget.test.js`; on September 5, live focus-only
+  checks found editor and Agents windows sharing a process, rejected the generic
+  Agents input, and focused the actual Codex and Claude composers. Automated
+  routing tests passed. After the approved September 5 restart, the user confirmed
+  dictated text reached Codex with the problematic idle agent window open.
+  Claude remains focus-tested only.
+- **Next time:** inspect actual window handles and input classes before changing
+  timing or disabling composer checks. Keep window captions outside the matcher
+  context and distinguish a successful focus probe from a real paste.
+
+## Open issues, not verified fixes
+
+- **Background noise can hold final readback behind an active capture.** See the
+  [deferred readback issue](../CLAUDE_HANDOFF.md#deferred-issue-background-noise-holds-final-readback)
+  for the September 4 callback reproduction, live-evidence limits, and user
+  decision to defer a broader repair. Preserve the speech-protection guard and
+  mute-to-send timing; an empty preview is not proof that no speech was captured.
+
+
+- **Keep missing audio state pending.** Both null-state exits in pushed readback
+  previously returned undefined; the queue interpreted that as skipped and could
+  remove an unread durable copy. Two behavioral failures reproduced both sites.
+  Return pending and test explicit Replay after manager recovery.
+- **A recovery copy is not a saved note.** Track exact snapshot tokens, retain the
+  pre-failure note revision, and compare/write within one transaction. An unknown
+  baseline must never be replaced with today's note to authorize older text.
+  Distinguish primary-save success from journal cleanup and memory-only retention.
+- **Verify storage acknowledgements.** Model-generated filesystem code can ignore
+  partial writes or return an empty successful inventory after truncation. Loop
+  until all bytes are written; bound descriptor reads and directory enumeration;
+  make incomplete inventories visible and retain protected files.

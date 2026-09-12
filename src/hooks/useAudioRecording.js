@@ -7,6 +7,7 @@ import { getSettings, useSettingsStore } from "../stores/settingsStore";
 import { expandSnippets } from "../utils/snippets";
 import { getRecordingErrorTitle, getRecordingErrorDescription } from "../utils/recordingErrors";
 import { isAccessibilitySkipped } from "../utils/permissions";
+import { needsSttConfigBeforeStart } from "../helpers/sttConfigPolicy";
 import {
   isAgentAllowed,
   isScreenContextAllowed,
@@ -66,6 +67,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const audioManagerRef = useRef(null);
   const startLockRef = useRef(false);
   const stopRequestedDuringStartRef = useRef(false);
+  const forceStoppedRef = useRef(false);
   const stopLockRef = useRef(false);
   const previewCommandTextRef = useRef("");
   const pendingSpokenCommandRef = useRef(null);
@@ -80,6 +82,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const alwaysListeningOutputInFlightRef = useRef(false);
   const handsFreePausedRef = useRef(false);
   const responseReadbackGenerationRef = useRef(0);
+  const responseReadbackTokensRef = useRef({ response: {}, discord: {} });
   const responseReadbackWaitingRef = useRef(false);
   const responseReadbackQueueRef = useRef([]);
   const responseReadbackDrainingRef = useRef(false);
@@ -215,13 +218,28 @@ export const useAudioRecording = (toast, options = {}) => {
     };
   }, [speakFeedback]);
 
+  // Keep each cancelled attempt's disposition until its async work settles.
+  // Soft pause and readback-off preserve unread replies; explicit interruption
+  // still discards them. Separate tokens keep the Discord toggle independent.
+  const invalidateResponseReadback = useCallback((status = "skipped", kind = null) => {
+    for (const channel of kind ? [kind] : ["response", "discord"]) {
+      responseReadbackTokensRef.current[channel].status = status;
+      responseReadbackTokensRef.current[channel] = {};
+    }
+    if (!kind) {
+      // Only a hard interruption/lifecycle teardown cancels the eventual rearm.
+      // Turning spoken feedback off still needs to return to dictation.
+      if (status === "skipped") responseReadbackGenerationRef.current += 1;
+      responseReadbackWaitingRef.current = false;
+    }
+  }, []);
+
   const setHandsFreePaused = useCallback(
     (paused) => {
       handsFreePausedRef.current = paused;
       setIsHandsFreePaused(paused);
       if (paused) {
-        responseReadbackGenerationRef.current += 1;
-        responseReadbackWaitingRef.current = false;
+        invalidateResponseReadback("pending");
         clearHandsFreeAutoStop();
         clearAlwaysListeningRestart();
         void window.electronAPI?.stopDiscordContactReadback?.();
@@ -236,7 +254,7 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       }
     },
-    [clearAlwaysListeningRestart, clearHandsFreeAutoStop]
+    [clearAlwaysListeningRestart, clearHandsFreeAutoStop, invalidateResponseReadback]
   );
 
   const syncDiscordContactReadback = useCallback(async (settings = getSettings()) => {
@@ -261,10 +279,19 @@ export const useAudioRecording = (toast, options = {}) => {
     };
     sync(getSettings());
     const unsubscribe = useSettingsStore.subscribe((next, previous) => {
+      const disabledAll =
+        (previous.handsFreeSpokenCommands && !next.handsFreeSpokenCommands) ||
+        (previous.spokenFeedbackEnabled && !next.spokenFeedbackEnabled);
+      const disabledResponse = previous.responseReadbackEnabled && !next.responseReadbackEnabled;
+      const disabledDiscord = previous.discordReadbackEnabled && !next.discordReadbackEnabled;
+      if (disabledAll) invalidateResponseReadback("pending");
+      else {
+        if (disabledResponse) invalidateResponseReadback("pending", "response");
+        if (disabledDiscord) invalidateResponseReadback("pending", "discord");
+      }
       const active = activeReadbackRef.current;
-      if (active?.id && (!next.handsFreeSpokenCommands || !next.spokenFeedbackEnabled ||
-          !(active.kind === "discord" ? next.discordReadbackEnabled : next.responseReadbackEnabled))) {
-        void window.electronAPI?.handsFreeAction?.({ type: "skip", id: active.id }).catch((error) =>
+      if (active && (disabledAll || (active.kind === "discord" ? disabledDiscord : disabledResponse))) {
+        void window.electronAPI?.stopSpeech?.().catch((error) =>
           logger.warn("Could not cancel disabled readback", { error: error?.message }));
       }
       if (
@@ -279,29 +306,38 @@ export const useAudioRecording = (toast, options = {}) => {
       unsubscribe();
       void window.electronAPI?.stopDiscordContactReadback?.();
     };
-  }, [syncDiscordContactReadback]);
+  }, [invalidateResponseReadback, syncDiscordContactReadback]);
 
   const setResponseReadbackActive = useCallback(
-    async (enabled, settings = getSettings()) => {
+    async (enabled, settings = getSettings(), channel) => {
       const store = useSettingsStore.getState();
-      store.setResponseReadbackEnabled?.(enabled);
-
-      if (!enabled) {
-        responseReadbackGenerationRef.current += 1;
-        responseReadbackWaitingRef.current = false;
-        await window.electronAPI?.stopSpeech?.().catch((error) =>
-          logger.warn("Failed to stop response readback", { error: error?.message }, "clipboard")
-        );
+      const scope = channel || "agent";
+      if (scope === "all" || scope === "agent") {
+        store.setResponseReadbackEnabled?.(enabled);
+      }
+      if (scope === "all" || scope === "discord") {
+        store.setDiscordReadbackEnabled?.(enabled);
       }
 
       logger.info(
         enabled ? "Response readback enabled by voice command" : "Response readback disabled by voice command",
-        {},
+        { channel: channel || "agent" },
         "clipboard"
       );
 
       if (enabled) {
-        await speakFeedback("Readback on.", { ...settings, responseReadbackEnabled: true });
+        const message = !channel
+          ? "Readback on."
+          : channel === "discord"
+            ? "Discord readback on."
+            : channel === "all"
+              ? "All readback on."
+              : "Agent readback on.";
+        await speakFeedback(message, {
+          ...settings,
+          ...(scope === "agent" || scope === "all" ? { responseReadbackEnabled: true } : {}),
+          ...(scope === "discord" || scope === "all" ? { discordReadbackEnabled: true } : {}),
+        });
       }
     },
     [speakFeedback]
@@ -318,8 +354,13 @@ export const useAudioRecording = (toast, options = {}) => {
       body: trimSpokenCommandBody(text),
     } : null);
 
+    if (command?.type === "incompleteCommand") {
+      await speakFeedback("I only heard part of that command. Please say the full command again.", settings);
+      return { discard: true };
+    }
+
     if (command?.type === "stopReadback" || command?.type === "startReadback") {
-      await setResponseReadbackActive(command.type === "startReadback", settings);
+      await setResponseReadbackActive(command.type === "startReadback", settings, command.channel);
       return { discard: true };
     }
 
@@ -369,6 +410,17 @@ export const useAudioRecording = (toast, options = {}) => {
     }
 
     if (!command) return { text };
+
+    if (command.type === "answerQuestion") {
+      const result = await window.electronAPI?.pasteText?.("command answer question", {
+        spokenCommandOnly: true,
+      });
+      await speakFeedback(
+        result?.message || "I couldn't select a Codex question answer field.",
+        settings
+      );
+      return { discard: true };
+    }
 
     if (command.type === "autoSubmit") {
       const result = await window.electronAPI?.pasteText?.("command " + command.commandText, {
@@ -435,6 +487,8 @@ export const useAudioRecording = (toast, options = {}) => {
 
         if (!canStartDictation(audioManagerRef.current.getState())) return false;
 
+        forceStoppedRef.current = false;
+
         const assistantSelectionContext = voiceAgentRequested
           ? (getAssistantSelectionContextRef.current?.() ?? null)
           : null;
@@ -494,11 +548,22 @@ export const useAudioRecording = (toast, options = {}) => {
           audioManagerRef.current.beginSelectionCapture();
         }
 
-        // Retry STT config fetch if it wasn't loaded on mount (e.g. auth wasn't ready)
+        // Retry STT config fetch if it wasn't loaded on mount (e.g. auth wasn't ready).
+        // Await it only when it can change the start decision (signed-in
+        // OpenWhispr-cloud streaming); for local STT or a signed-out session the
+        // fetch stalls on auth resolution and would delay the mic open (#1673).
         if (!audioManagerRef.current.sttConfig) {
-          const config = await window.electronAPI.getSttConfig?.();
-          if (config?.success) {
-            audioManagerRef.current.setSttConfig(config);
+          const managerAtFetchStart = audioManagerRef.current;
+          const configFetch = (async () => {
+            const config = await window.electronAPI.getSttConfig?.();
+            if (config?.success && audioManagerRef.current === managerAtFetchStart) {
+              managerAtFetchStart.setSttConfig(config);
+            }
+          })().catch((error) => {
+            logger.warn("STT config fetch failed", { error: error?.message });
+          });
+          if (needsSttConfigBeforeStart(getSettings())) {
+            await configFetch;
           }
         }
 
@@ -669,9 +734,10 @@ export const useAudioRecording = (toast, options = {}) => {
   // just because an utterance takes longer than thirty seconds; an explicit
   // interrupt, pause, settings change, or shutdown can still cancel the wait.
   const speakTargetResponseText = useCallback(
-    async (text, kind, generation, entry) => {
+    async (text, kind, generation, entry, cancellation) => {
       while (true) {
         if (entry?.id && !(await window.electronAPI?.canReadHandsFreeMessage?.(entry))) return "skipped";
+        if (cancellation.status) return cancellation.status;
         const settings = getSettings();
         if (
           appServicesShuttingDownRef.current ||
@@ -684,7 +750,7 @@ export const useAudioRecording = (toast, options = {}) => {
           return generation !== responseReadbackGenerationRef.current ? "skipped" : "pending";
         }
         let state = audioManagerRef.current?.getState?.();
-        if (!state) return;
+        if (!state) return "pending";
         // Recheck after startup settles too. A one-time check would leave
         // passive listening holding a reply that arrived during mic startup.
         const level = audioManagerRef.current?.getRecordingAudioLevel?.();
@@ -714,7 +780,7 @@ export const useAudioRecording = (toast, options = {}) => {
           }
           audioManagerRef.current?.cancelRecording?.();
           state = audioManagerRef.current?.getState?.();
-          if (!state) return;
+          if (!state) return "pending";
         }
         if (
           !state.isRecording &&
@@ -733,10 +799,15 @@ export const useAudioRecording = (toast, options = {}) => {
 
       clearAlwaysListeningRestart();
       alwaysListeningOutputInFlightRef.current = true;
-      activeReadbackRef.current = entry;
+      activeReadbackRef.current = { ...entry, kind };
       if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, "reading");
       try {
-        const result = await speakFeedback(text, getSettings(), { queue: true, interrupt: false });
+        const result = await speakFeedback(text, getSettings(), {
+          queue: true,
+          interrupt: false,
+          ...(entry?.speakerRole === "helper" ? { speakerRole: "helper" } : {}),
+        });
+        if (cancellation.status) return cancellation.status;
         if (generation !== responseReadbackGenerationRef.current || result?.skipped) return "skipped";
         return result?.success === false ? "error" : "read";
       } finally {
@@ -754,7 +825,8 @@ export const useAudioRecording = (toast, options = {}) => {
     (text, kind, entry) => {
       if (!text) return;
       const generation = responseReadbackGenerationRef.current;
-      responseReadbackQueueRef.current.push({ text, kind, generation, entry });
+      const cancellation = responseReadbackTokensRef.current[kind === "discord" ? "discord" : "response"];
+      responseReadbackQueueRef.current.push({ text, kind, generation, entry, cancellation });
       if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, "queued");
       responseReadbackWaitingRef.current = true;
       logger.info("Response readback pushed", { kind, textLength: text.length }, "clipboard");
@@ -765,10 +837,10 @@ export const useAudioRecording = (toast, options = {}) => {
         let drainGeneration = generation;
         try {
           while (responseReadbackQueueRef.current.length > 0) {
-            const { text, kind, generation, entry } = responseReadbackQueueRef.current.shift();
+            const { text, kind, generation, entry, cancellation } = responseReadbackQueueRef.current.shift();
             drainGeneration = generation;
             try {
-              const status = await speakTargetResponseText(text, kind, generation, entry);
+              const status = await speakTargetResponseText(text, kind, generation, entry, cancellation);
               if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, status || "skipped");
             } catch (error) {
               if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, "error");
@@ -1116,6 +1188,70 @@ if (handsFreePausedRef.current) {
             return;
           }
 
+          const keepInClipboard = async (delivery) => {
+            try {
+              const clipboardResult = await window.electronAPI.writeClipboard(result.text);
+              if (clipboardResult?.success !== true) {
+                throw new Error("clipboard-write-failed");
+              }
+              return true;
+            } catch (error) {
+              logger.warn(
+                "Failed to keep transcription in clipboard",
+                { delivery, error: error?.message },
+                "clipboard"
+              );
+              return false;
+            }
+          };
+
+          const persistTranscription = async (text, rawText) => {
+            let saved = false;
+            try {
+              saved = await audioManagerRef.current.saveTranscription(text, rawText, {
+                clientTranscriptionId: result.clientTranscriptionId,
+              });
+            } catch (error) {
+              logger.warn(
+                "Failed to persist transcription",
+                { clientTranscriptionId: result.clientTranscriptionId, error: error?.message },
+                "audio"
+              );
+              return false;
+            }
+            if (saved === false) {
+              logger.warn(
+                "Transcription history save reported failure",
+                { clientTranscriptionId: result.clientTranscriptionId },
+                "audio"
+              );
+            }
+            return saved;
+          };
+
+          // The trigger keys were still held when the push hit its safety ceiling; any
+          // paste/route/assistant/selection action here would inject into those held
+          // keys. Recovery must happen before those side effects run, whether or not
+          // auto-paste is enabled, and before any spoken-command body is executed.
+          if (forceStoppedRef.current) {
+            forceStoppedRef.current = false;
+            outputFailed = true;
+            window.electronAPI?.hideDictationPreview?.();
+            const recoveryText = result.rawText ?? result.text;
+            await persistTranscription(recoveryText, recoveryText);
+            const keptInClipboard = await keepInClipboard("push-force-stopped");
+            showDictationError({
+              title: t("hooks.audioRecording.pushForceStopped.title"),
+              description: t(
+                keptInClipboard
+                  ? "hooks.audioRecording.pushForceStopped.description"
+                  : "hooks.audioRecording.pushForceStopped.descriptionClipboardFailed"
+              ),
+              transcript: recoveryText,
+            });
+            return;
+          }
+
           // A selection edit must replace the model's exact result. Snippet
           // expansion is a dictation convenience and can otherwise mutate a
           // legitimate replacement that happens to contain a snippet trigger.
@@ -1185,6 +1321,8 @@ if (handsFreePausedRef.current) {
             pressEnterAfterTargetPaste,
           } = getSettings();
 
+          await persistTranscription(result.text, result.rawText ?? result.text);
+
           if (autoPasteEnabled && !result.assistantConversation) {
             const pasteStart = performance.now();
             let pasteSucceeded = true;
@@ -1201,7 +1339,7 @@ if (handsFreePausedRef.current) {
               if (!pasteSucceeded) {
                 window.electronAPI?.hideDictationPreview?.();
                 if (keepTranscriptionInClipboard) {
-                  await navigator.clipboard.writeText(result.text);
+                  await keepInClipboard("selection-edit-fallback");
                 }
                 const detailKey =
                   SELECTION_EDIT_DETAIL_KEY_BY_CODE[replacement?.code] || "unavailable";
@@ -1242,12 +1380,8 @@ if (handsFreePausedRef.current) {
               }
             }
           } else if (keepTranscriptionInClipboard && !result.assistantConversation) {
-            await navigator.clipboard.writeText(result.text);
+            await keepInClipboard("clipboard-only");
           }
-
-          audioManagerRef.current.saveTranscription(result.text, result.rawText ?? result.text, {
-            clientTranscriptionId: result.clientTranscriptionId,
-          });
 
           if (result.source === "openai" && getSettings().useLocalWhisper) {
             toast({
@@ -1415,8 +1549,7 @@ if (handsFreePausedRef.current) {
         // being transcribed as a command. The same physical control acts as a
         // barge-in: discard the pending/queued response, stop Piper, and arm
         // the microphone immediately so the user can speak their correction.
-        responseReadbackGenerationRef.current += 1;
-        responseReadbackWaitingRef.current = false;
+        invalidateResponseReadback();
         alwaysListeningOutputInFlightRef.current = false;
         clearAlwaysListeningRestart();
         logger.info("Response readback interrupted by hotkey", { hotkey: "PageDown" }, "audio");
@@ -1461,6 +1594,14 @@ if (handsFreePausedRef.current) {
     const disposeStop = window.electronAPI.onStopDictation?.(() => {
       handleStop();
       onToggle?.();
+    });
+
+    const disposeForceStopped = window.electronAPI.onDictationForceStopped?.((payload) => {
+      // Listed rather than negated: a future renderer-initiated stop would not
+      // leave the keys down, and must not be swept in here.
+      if (payload?.reason === "timeout" || payload?.reason === "reset") {
+        forceStoppedRef.current = true;
+      }
     });
 
     const disposeCommandPreview = window.electronAPI.onDictationCommandPreview?.(
@@ -1552,8 +1693,7 @@ if (handsFreePausedRef.current) {
 
     const disposeAppServicesShutdown = window.electronAPI.onAppServicesShutdown?.(() => {
       appServicesShuttingDownRef.current = true;
-      responseReadbackGenerationRef.current += 1;
-      responseReadbackWaitingRef.current = false;
+      invalidateResponseReadback();
       void window.electronAPI?.stopDiscordContactReadback?.();
       clearAlwaysListeningRestart();
       clearHandsFreeAutoStop();
@@ -1561,8 +1701,7 @@ if (handsFreePausedRef.current) {
     });
     // Cleanup
     return () => {
-      responseReadbackGenerationRef.current += 1;
-      responseReadbackWaitingRef.current = false;
+      invalidateResponseReadback();
       handsFreePausedRef.current = false;
       reportLifecycle("idle");
       unsubscribePolicy();
@@ -1578,6 +1717,7 @@ if (handsFreePausedRef.current) {
       disposePrepare?.();
       disposeCancelPreparation?.();
       disposeStop?.();
+      disposeForceStopped?.();
       disposeCommandPreview?.();
       disposeClaudeCodeReadback?.();
       disposeHermesReadback?.();
@@ -1604,6 +1744,7 @@ if (handsFreePausedRef.current) {
     speakFeedback,
     scheduleAlwaysListeningRestart,
     speakPushedTargetResponse,
+    invalidateResponseReadback,
     syncDiscordContactReadback,
     dismissDictationError,
     onDictationError,

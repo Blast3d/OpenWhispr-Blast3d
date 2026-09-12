@@ -639,9 +639,18 @@ export default function PersonalNotesView({
   const handleExportTranscript = useCallback(
     async (format: "txt" | "srt" | "json" | "md") => {
       if (!activeNoteId) return;
-      await window.electronAPI.exportTranscript(activeNoteId, format);
+      try {
+        const result = await window.electronAPI.exportTranscript(activeNoteId, format);
+        if (!result.success && result.error) throw new Error(result.error);
+      } catch (error) {
+        toast({
+          title: t("notes.editor.export"),
+          description: error instanceof Error ? error.message : String(error),
+          variant: "destructive",
+        });
+      }
     },
-    [activeNoteId]
+    [activeNoteId, toast, t]
   );
 
   useEffect(() => {

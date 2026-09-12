@@ -5,6 +5,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const { shouldSpeakCodexMessage } = require("../../src/helpers/codexReadbackFilter");
 const { IncrementalJsonlReader } = require("../../src/helpers/incrementalJsonlReader");
+const helperReadbackSummary = require("../../src/helpers/helperReadbackSummary");
 
 const complete = (text) =>
   JSON.stringify({
@@ -12,7 +13,40 @@ const complete = (text) =>
     payload: { type: "task_complete", last_agent_message: text },
   }) + "\n";
 
-function harness() {
+const sessionMeta = (payload) => JSON.stringify({ type: "session_meta", payload }) + "\n";
+
+const HELPER_NOW = Date.parse("2026-09-11T01:00:00.000Z");
+
+function helperMeta(overrides = {}) {
+  return {
+    id: "helper",
+    parent_thread_id: "parent",
+    timestamp: new Date(HELPER_NOW - 20500).toISOString(),
+    cwd: "project",
+    thread_source: "subagent",
+    agent_nickname: "Kepler",
+    source: { subagent: { thread_spawn: { parent_thread_id: "parent", depth: 1 } } },
+    ...overrides,
+  };
+}
+
+function helperComplete(text = "The check passed. No files were changed.", payload = {}, record = {}) {
+  return JSON.stringify({
+    timestamp: new Date(HELPER_NOW - 4500).toISOString(),
+    type: "event_msg",
+    payload: {
+      type: "task_complete",
+      last_agent_message: text,
+      turn_id: "helper-turn",
+      started_at: HELPER_NOW / 1000 - 20,
+      completed_at: HELPER_NOW / 1000 - 5,
+      ...payload,
+    },
+    ...record,
+  }) + "\n";
+}
+
+function harness({ helpersEnabled = false } = {}) {
   const files = new Map();
   const events = [];
   const memoryFs = {
@@ -37,10 +71,12 @@ function harness() {
     },
     "./responseReadback": { truncateForSpeech: (text) => text },
     "./codexReadbackFilter": { shouldSpeakCodexMessage },
+    "./helperReadbackSettings": { isHelperReadbackEnabled: () => helpersEnabled },
+    "./helperReadbackSummary": helperReadbackSummary,
     "./incrementalJsonlReader": {
       IncrementalJsonlReader: class extends IncrementalJsonlReader {
-        constructor() {
-          super({ fs: memoryFs });
+        constructor(options) {
+          super({ ...options, fs: memoryFs });
         }
       },
     },
@@ -55,6 +91,14 @@ function harness() {
         return mocks[id];
       },
       clearTimeout() {},
+      setTimeout() {
+        return 1;
+      },
+      Date: class extends Date {
+        static now() {
+          return HELPER_NOW;
+        }
+      },
     }
   );
   const watcher = module.exports;
@@ -66,7 +110,7 @@ function harness() {
     write((files.get(file) ?? "") + text, file);
   }
   write("");
-  return { watcher, events, write, append };
+  return { watcher, events, write, append, setHelpersEnabled: (enabled) => { helpersEnabled = enabled; } };
 }
 
 test("Codex completion split across writes is read exactly once", () => {
@@ -164,4 +208,250 @@ test("stop resets offsets so a later observation cannot replay old replies", () 
   assert.equal(h.events.length, 0);
   h.append(complete("New session reply"));
   assert.equal(h.events[0].text, "New session reply");
+});
+
+test("helper completion stays silent and the parent final is read once", () => {
+  const h = harness();
+  h.write(sessionMeta({ id: "parent", source: "vscode", cwd: "project" }), "parent.jsonl");
+  h.write(
+    sessionMeta({
+      id: "helper",
+      source: { subagent: { thread_spawn: { parent_thread_id: "parent", depth: 1 } } },
+    }),
+    "helper.jsonl"
+  );
+  h.append(complete("Internal helper findings"), "helper.jsonl");
+  h.append(complete("Final answer for the user"), "parent.jsonl");
+  assert.deepEqual(
+    h.events.map(({ text, sessionId, project }) => ({ text, sessionId, project })),
+    [{ text: "Final answer for the user", sessionId: "parent", project: "project" }]
+  );
+});
+
+test("copied parent metadata cannot turn a baselined helper into a user session", () => {
+  const h = harness();
+  h.write(
+    sessionMeta({ id: "helper", thread_source: "subagent", parent_thread_id: "parent" }),
+    "helper.jsonl"
+  );
+  h.append(
+    sessionMeta({ id: "parent", source: "vscode", thread_source: "user" }) +
+      complete("Copied historical parent reply") +
+      sessionMeta({ id: "parent", source: "vscode", thread_source: "user" }) +
+      complete("Helper's own final reply"),
+    "helper.jsonl"
+  );
+  assert.equal(h.events.length, 0);
+});
+
+test("a helper header split across new writes retains its identity through copied history", () => {
+  const h = harness();
+  const header = sessionMeta({ id: "helper", source: "subagent" });
+  h.append(header.slice(0, 40));
+  h.append(
+    header.slice(40) +
+      sessionMeta({ id: "parent", source: "vscode" }) +
+      complete("Internal helper findings")
+  );
+  assert.equal(h.events.length, 0);
+});
+
+test("human CLI and manually forked sessions remain readable under their own identity", () => {
+  const h = harness();
+  h.write(
+    sessionMeta({ id: "human-fork", forked_from_id: "parent", source: "cli" }),
+    "fork.jsonl"
+  );
+  h.append(
+    sessionMeta({ id: "parent", source: "vscode" }) + complete("Human fork final"),
+    "fork.jsonl"
+  );
+  assert.deepEqual(
+    h.events.map(({ text, sessionId }) => ({ text, sessionId })),
+    [{ text: "Human fork final", sessionId: "human-fork" }]
+  );
+});
+
+test("a helper first observed mid-header cannot fall back to copied parent metadata", () => {
+  const h = harness();
+  const header = sessionMeta({ id: "helper", source: { subagent: "review" } });
+  h.write(header.slice(0, 35), "helper.jsonl");
+  h.append(
+    header.slice(35) +
+      sessionMeta({ id: "parent", source: "vscode" }) +
+      complete("Internal helper findings"),
+    "helper.jsonl"
+  );
+  assert.equal(h.events.length, 0);
+});
+
+test("a helper header larger than 64KB still identifies the session before readback", () => {
+  const h = harness();
+  h.write(
+    sessionMeta({ padding: "x".repeat(70 * 1024), id: "helper", source: "subagent" }),
+    "helper.jsonl"
+  );
+  h.append(complete("Internal helper findings"), "helper.jsonl");
+  assert.equal(h.events.length, 0);
+});
+
+test("an oversized unknown header cannot authorize readback through parent metadata", () => {
+  const h = harness();
+  h.watcher.reader.maxLineBytes = 128;
+  h.write(
+    sessionMeta({ padding: "x".repeat(256), id: "helper", source: "subagent" }),
+    "helper.jsonl"
+  );
+  h.append(
+    sessionMeta({ id: "parent", source: "vscode" }) + complete("Internal helper findings"),
+    "helper.jsonl"
+  );
+  assert.equal(h.events.length, 0);
+});
+
+test("enabled helper excerpts use the parent conversation and preserve helper speaker identity", () => {
+  const h = harness({ helpersEnabled: true });
+  h.write(sessionMeta(helperMeta()), "helper.jsonl");
+  h.append(helperComplete(), "helper.jsonl");
+  assert.deepEqual(h.events.map((event) => ({ ...event })), [{
+    channel: "codex-response-ready",
+    text: "Helper Kepler. The check passed. No files were changed.",
+    sessionId: "parent",
+    helperSessionId: "helper",
+    speakerRole: "helper",
+    speakerName: "Kepler",
+    project: "project",
+  }]);
+});
+
+test("enabled helper mode never replays copied parent completions with fresh wrapper timestamps", () => {
+  const h = harness({ helpersEnabled: true });
+  h.write(sessionMeta(helperMeta()), "helper.jsonl");
+  h.append(
+    sessionMeta({ id: "parent", source: "vscode" }) +
+      helperComplete("Old parent reply.", {
+        started_at: HELPER_NOW / 1000 - 100,
+        completed_at: HELPER_NOW / 1000 - 30,
+      }) + helperComplete(),
+    "helper.jsonl"
+  );
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].speakerName, "Kepler");
+  assert.doesNotMatch(h.events[0].text, /Old parent/);
+});
+
+test("helper own-turn timing rejects ambiguity, malformed records and future timestamps", () => {
+  const h = harness({ helpersEnabled: true });
+  h.write(sessionMeta(helperMeta()), "helper.jsonl");
+  const badPayloads = [
+    { started_at: HELPER_NOW / 1000 - 21, completed_at: HELPER_NOW / 1000 - 21 },
+    { started_at: HELPER_NOW / 1000 - 22 },
+    { started_at: HELPER_NOW / 1000 - 2, completed_at: HELPER_NOW / 1000 - 5 },
+    { completed_at: HELPER_NOW / 1000 + 2 },
+    { started_at: "1789088380" },
+    { completed_at: null },
+    { completed_at: 1789088395.5 },
+    { turn_id: "" },
+    { turn_id: "x".repeat(513) },
+  ];
+  for (const payload of badPayloads) h.append(helperComplete("Invalid.", payload), "helper.jsonl");
+  h.append(helperComplete("Invalid.", {}, { timestamp: "not a date" }), "helper.jsonl");
+  h.append(helperComplete("Invalid.", {}, {
+    timestamp: new Date(HELPER_NOW + 1000).toISOString(),
+  }), "helper.jsonl");
+  h.append(helperComplete("Invalid.", {}, {
+    timestamp: new Date(HELPER_NOW - 30000).toISOString(),
+  }), "helper.jsonl");
+  assert.equal(h.events.length, 0);
+  h.append(helperComplete(), "helper.jsonl");
+  assert.equal(h.events.length, 1);
+});
+
+test("helper mode requires real spawned-session metadata and consistent parent identity", () => {
+  const badMetadata = [
+    { source: "subagent" },
+    { source: { subagent: "review" } },
+    { source: { subagent: { thread_spawn: [] } } },
+    { source: { subagent: { thread_spawn: { parent_thread_id: "parent", depth: 0 } } } },
+    { source: { subagent: { thread_spawn: { depth: 1 } } } },
+    { parent_thread_id: "wrong-parent" },
+    { id: "parent" },
+    { id: "" },
+    { timestamp: "not a date" },
+    { timestamp: new Date(HELPER_NOW + 1000).toISOString() },
+    { thread_source: "user" },
+  ];
+  for (const metadata of badMetadata) {
+    const h = harness({ helpersEnabled: true });
+    h.write(sessionMeta(helperMeta(metadata)), "helper.jsonl");
+    h.append(helperComplete(), "helper.jsonl");
+    assert.equal(h.events.length, 0, JSON.stringify(metadata));
+  }
+});
+
+test("disabled helper completions and duplicate events stay silent after enabling", () => {
+  const h = harness();
+  h.write(sessionMeta(helperMeta()), "helper.jsonl");
+  h.append(helperComplete(), "helper.jsonl");
+  assert.equal(h.events.length, 0);
+  h.setHelpersEnabled(true);
+  h.append(helperComplete(), "helper.jsonl");
+  assert.equal(h.events.length, 0);
+  h.append(helperComplete("Follow-up passed.", { turn_id: "follow-up" }), "helper.jsonl");
+  h.append(helperComplete("Follow-up passed.", { turn_id: "follow-up" }), "helper.jsonl");
+  assert.equal(h.events.length, 1);
+});
+
+test("helper deduplication is bounded and distinct helper sessions remain independent", () => {
+  const h = harness({ helpersEnabled: true });
+  h.write(sessionMeta(helperMeta()), "helper.jsonl");
+  for (let index = 0; index < 515; index++) {
+    h.append(helperComplete("The check passed.", { turn_id: `turn-${index}` }), "helper.jsonl");
+  }
+  assert.equal(h.watcher.helperReadbackTurns.size, 512);
+  h.write(sessionMeta(helperMeta({ id: "other-helper" })), "other.jsonl");
+  h.append(helperComplete("The other check passed.", { turn_id: "turn-514" }), "other.jsonl");
+  assert.equal(h.events.length, 516);
+  h.watcher.stop();
+  assert.equal(h.watcher.helperReadbackTurns.size, 0);
+});
+
+test("nested helper reports use their immediate parent and sanitized fallback nickname", () => {
+  const h = harness({ helpersEnabled: true });
+  h.write(sessionMeta(helperMeta({
+    id: "nested-helper",
+    parent_thread_id: "helper",
+    agent_nickname: "C:\\private\\name",
+    source: { subagent: { thread_spawn: { parent_thread_id: "helper", depth: 2 } } },
+  })), "helper.jsonl");
+  h.append(helperComplete(), "helper.jsonl");
+  assert.equal(h.events[0].sessionId, "helper");
+  assert.equal(h.events[0].helperSessionId, "nested-helper");
+  assert.equal(h.events[0].speakerName, "Helper");
+  assert.doesNotMatch(h.events[0].text, /private/);
+});
+
+test("helper mode preserves startup baseline and split headers before delivering only new work", () => {
+  const h = harness({ helpersEnabled: true });
+  const header = sessionMeta(helperMeta());
+  h.write(header.slice(0, 70), "helper.jsonl");
+  h.append(header.slice(70) + sessionMeta({ id: "parent", source: "vscode" }), "helper.jsonl");
+  h.append(helperComplete(), "helper.jsonl");
+  assert.equal(h.events.length, 1);
+  h.watcher.stop();
+  h.append(helperComplete("Historical.", { turn_id: "historical" }), "helper.jsonl");
+  assert.equal(h.events.length, 1);
+  h.append(helperComplete("New follow-up.", { turn_id: "new" }), "helper.jsonl");
+  assert.equal(h.events.length, 2);
+});
+
+test("helper reports use short fallback for machine-only finals without changing normal root delivery", () => {
+  const h = harness({ helpersEnabled: true });
+  h.write(sessionMeta(helperMeta()), "helper.jsonl");
+  h.append(helperComplete('{"status":"complete"}'), "helper.jsonl");
+  assert.equal(h.events[0].text, "Helper Kepler. The written reply has the details.");
+  h.append(complete("Ordinary root reply"));
+  assert.deepEqual({ ...h.events[1] }, {
+    channel: "codex-response-ready", text: "Ordinary root reply", sessionId: "session", project: "",
+  });
 });

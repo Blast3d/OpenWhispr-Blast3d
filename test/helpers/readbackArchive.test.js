@@ -29,3 +29,37 @@ test("archive retains overflow across restart and loads bounded oldest-first pag
   assert.equal(restarted.count, 5);
   assert.throws(() => restarted.remove("../private.json"));
 });
+
+test("a saved helper keeps its parent and alternate-speaker identity after restart and replay", (t) => {
+  const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
+  const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-helper-archive-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const session = new HandsFreeSession({ maxActive: 1, archive: new ReadbackArchive(dir) });
+  const parent = session.receive("codex", { text: "Lead answer", sessionId: "parent" });
+  session.selectConversation(parent.conversationId);
+  const saved = session.receive("codex", {
+    text: "Echo: I verified the final paragraph.", sessionId: "parent",
+    helperSessionId: "worker", speakerRole: "helper", speakerName: "Echo",
+  });
+  assert.equal(saved.status, "saved");
+  const archive = new ReadbackArchive(dir);
+  const restarted = new HandsFreeSession({ maxActive: 1, archive });
+  const dispatched = [];
+  restarted.on("dispatch", (item) => dispatched.push(item));
+  restarted.loadSaved();
+  assert.equal(dispatched.length, 0, "loading is silent");
+  assert.equal(archive.count, 1, "loading keeps the durable copy");
+  const loaded = restarted.snapshot().items[0];
+  for (const field of ["text", "sessionId", "conversationId", "speakerRole", "speakerName", "helperSessionId"])
+    assert.equal(loaded[field], saved[field], field);
+  restarted.selectConversation(parent.conversationId);
+  const replay = restarted.replay(loaded.id);
+  assert.equal(dispatched[0].speakerRole, "helper");
+  assert.equal(dispatched[0].speakerName, "Echo");
+  assert.equal(dispatched[0].helperSessionId, "worker");
+  assert.equal(replay.conversationId, parent.conversationId);
+  assert.equal(restarted.canRead(replay), true);
+  restarted.ack(replay, "read");
+  assert.equal(archive.count, 0, "only successful acknowledgement removes the saved helper");
+});

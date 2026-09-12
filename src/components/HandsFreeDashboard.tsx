@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { Button } from "./ui/button";
 import { useSettingsStore } from "../stores/settingsStore";
 import type {
@@ -61,6 +62,7 @@ export function ApprovedContactEditor() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     let disposed = false;
     void window.electronAPI
@@ -76,6 +78,9 @@ export function ApprovedContactEditor() {
     };
   }, []);
   const update = (contacts: ApprovedContact[]) => {
+    // Row indices change when contacts are added or removed. Never carry a
+    // revealed field over to the contact that takes its place.
+    if (contacts.length !== document?.contacts.length) setRevealedIds(new Set());
     setDocument((current) => current && { ...current, contacts });
     setDirty(true);
     setNotice("");
@@ -88,6 +93,7 @@ export function ApprovedContactEditor() {
   };
   const save = async () => {
     if (!document) return;
+    setRevealedIds(new Set());
     setBusy(true);
     setError("");
     try {
@@ -104,6 +110,7 @@ export function ApprovedContactEditor() {
   };
   const reload = async () => {
     if (dirty && !window.confirm("Discard unsaved contact changes and reload from disk?")) return;
+    setRevealedIds(new Set());
     setBusy(true);
     setError("");
     try {
@@ -175,22 +182,55 @@ export function ApprovedContactEditor() {
                   ["handle", "Account handle (optional)"],
                   ["channelId", "DM channel ID (optional)"],
                 ] as const
-              ).map(([key, label]) => (
-                <label key={key} className="text-xs">
-                  {label}
-                  <input
-                    aria-label={`${label} ${index + 1}`}
-                    className={fieldClass}
-                    value={contact.discord?.[key] || ""}
-                    maxLength={key.endsWith("Id") ? 20 : 100}
-                    onChange={(event) =>
-                      updateContact(index, {
-                        discord: { userId: "", ...contact.discord, [key]: event.target.value },
-                      })
-                    }
-                  />
-                </label>
-              ))}
+              ).map(([key, label]) => {
+                const isId = key.endsWith("Id");
+                const inputId = `approved-contact-${index}-${key}`;
+                const revealed = revealedIds.has(inputId);
+                const visibilityLabel = `${revealed ? "Hide" : "Show"} ${label} ${index + 1}`;
+                return (
+                  <div key={key} className="text-xs">
+                    <label htmlFor={inputId}>{label}</label>
+                    <div className="relative">
+                      <input
+                        id={inputId}
+                        aria-label={`${label} ${index + 1}`}
+                        type={isId && !revealed ? "password" : "text"}
+                        autoComplete={isId ? "off" : undefined}
+                        className={`${fieldClass}${isId ? " pr-10" : ""}`}
+                        value={contact.discord?.[key] || ""}
+                        maxLength={isId ? 20 : 100}
+                        onChange={(event) =>
+                          updateContact(index, {
+                            discord: { userId: "", ...contact.discord, [key]: event.target.value },
+                          })
+                        }
+                      />
+                      {isId && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="absolute right-1 bottom-1 h-6 w-8 text-muted-foreground"
+                          aria-label={visibilityLabel}
+                          title={visibilityLabel}
+                          aria-controls={inputId}
+                          aria-pressed={revealed}
+                          onClick={() =>
+                            setRevealedIds((current) => {
+                              const next = new Set(current);
+                              if (next.has(inputId)) next.delete(inputId);
+                              else next.add(inputId);
+                              return next;
+                            })
+                          }
+                        >
+                          {revealed ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
             <div className="flex items-center justify-between gap-3">
               <label className="text-xs flex items-center gap-2">
@@ -320,15 +360,25 @@ export default function HandsFreeDashboard({
             Agent readback: {commands && feedback && agents ? "on" : "off"} · Discord readback:{" "}
             {commands && feedback && discord ? "on" : "off"}. Replay respects these settings.
           </p>
+          <p className="text-xs text-muted-foreground">
+            Say “command start Discord readback” or “command stop agent readback” to control them
+            separately. Use “command stop all readback” for both. Interrupt current speech with
+            Page Down or the Back mouse button before speaking a command.
+          </p>
           {state.archive?.error && (
             <p role="alert" className="text-sm text-destructive">
               {state.archive.error}
             </p>
           )}
-          {!!state.archive?.pending && (
+          {state.archive?.warning && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {state.archive.warning}
+            </p>
+          )}
+          {(!!state.archive?.pending || state.archive?.hasMore) && (
             <div className="rounded-lg border border-border p-3 space-y-2 text-xs">
               <p>
-                {state.archive.pending} overflow replies saved locally. Load up to 50 for review,
+                {state.archive?.pending || 0} saved replies await review. Load up to 50 for review,
                 then use Replay. Saved replies never speak automatically after restart.
               </p>
               <Button
@@ -337,7 +387,7 @@ export default function HandsFreeDashboard({
                 disabled={busy}
                 onClick={() => void act({ type: "load-saved" })}
               >
-                Load saved replies
+                {state.archive?.hasMore ? "Continue loading saved replies" : "Load saved replies"}
               </Button>
             </div>
           )}
@@ -364,7 +414,7 @@ export default function HandsFreeDashboard({
           <p className="text-xs text-muted-foreground">
             Conversations appear as new final replies arrive. Switching cancels queued replies from
             other agents; it never changes the send target. Unidentified sources cannot be separated
-            until their hook supplies a session ID.
+            until their hook supplies a session ID. A Codex conversation includes its helper summaries.
           </p>
           {error && (
             <p role="alert" className="text-sm text-destructive">
@@ -381,6 +431,7 @@ export default function HandsFreeDashboard({
               <li key={item.id} className="rounded-lg border border-border p-3 space-y-2">
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
                   <span>
+                    {item.speakerRole === "helper" && `${item.speakerName} · helper · `}
                     {item.kind}
                     {item.contactAlias ? ` · ${item.contactAlias}` : ` · ${item.sessionId}`} ·{" "}
                     {new Date(item.receivedAt).toLocaleTimeString()}
@@ -421,6 +472,7 @@ export default function HandsFreeDashboard({
             ))}
           </ol>
           <p className="text-xs text-muted-foreground">
+            Pausing or turning readback off keeps unread replies pending. Use Replay after resuming.
             Up to 500 active replies and 100 completed entries stay in memory. Overflow is saved
             locally until read or skipped; loading it does not start speech. Discord reads only
             messages captured from the selected approved contact’s DM, not hidden or unloaded

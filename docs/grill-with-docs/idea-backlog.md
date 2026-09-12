@@ -2,6 +2,33 @@
 
 Date: 2026-08-25
 
+## Requested for later, September 6, 2026
+
+Audit update: item 24 now has a local implementation with automated regression
+coverage; its checkbox remains open pending a live Windows check. Say the command
+with one visible Codex async Question card in the active editor. The next
+dictation fills that verified field without Enter. Selection expires after two
+minutes; unknown/ambiguous/changed fields refuse chat fallback. Repeat the command
+for another dictation, or switch targets to leave answer mode. Submission is
+manual. See the [audit report](../AUDIT_2026-09-06.md).
+
+The audit also fixed the item-2-related loss of unread replies on soft pause:
+pause/readback-off now retain pending entries for Replay. It did not establish
+that every long-idle pause scenario is fixed. The separate background-noise hold
+remains open, with speech guards and mute-to-send timing preserved. Meeting Retry,
+final transcript flush/order fixes, navigation/IPC/API hardening, dependency
+updates, and locale coverage are described in the current manual and inventory.
+
+- [ ] 24. `command answer question`
+      Open/focus the active Codex question's answer field in VS Code so the next
+      dictated response answers that question. The user reports that dictation
+      currently goes to the normal steering/queued-message composer instead.
+      Preserve deliberate command-prefix handling. If no question answer field
+      can be identified, report that state without typing into another composer.
+      Local implementation: one verifiable visible field, one dictation, no
+      automatic submission. Multiple ambiguous cards refuse selection. Live
+      validation is still pending; see the audit update above.
+
 ## Status update — September 4, 2026
 
 The numbered checklist below is the historical August backlog; its original

@@ -221,7 +221,9 @@ function writeEnvValue(filePath, key, value) {
   let lines = [];
   try {
     lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
-  } catch {}
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
 
   const nextLine = value == null ? null : `${key}=${value}`;
   let found = false;
@@ -1540,6 +1542,7 @@ class IPCHandlers {
       broadcast: broadcastToWindows,
       stopSpeech,
       archiveDirectory: path.join(app.getPath("userData"), "readback-overflow"),
+      persistHelperReadbackEnabled: (enabled) => this.environmentManager.saveHelperReadbackEnabled(enabled),
     });
     ipcMain.handle("onboarding-set-window-mode", (_event, mode) =>
       this.windowManager.setOnboardingWindowMode(mode)
@@ -2114,6 +2117,19 @@ class IPCHandlers {
 
     ipcMain.handle("db-get-space-notes", async (event, spaceId, limit) => {
       return this.databaseManager.getNotesForSpace(spaceId, limit);
+    });
+
+    const { registerMeetingTranscriptRecoveryIpc } = require("./meetingTranscriptRecoveryIpc");
+    registerMeetingTranscriptRecoveryIpc({
+      ipcMain,
+      windowManager: this.windowManager,
+      database: this.databaseManager,
+      userDataDirectory: app.getPath("userData"),
+      onNoteSaved: (note) => {
+        setImmediate(() => broadcastToWindows("note-updated", note));
+        this._asyncVectorUpsert(note);
+        this._asyncMirrorWrite(note);
+      },
     });
 
     ipcMain.handle("db-update-note", async (event, id, updates) => {
@@ -2769,10 +2785,9 @@ class IPCHandlers {
         const note = this.databaseManager.getNote(noteId);
         if (!note) return { success: false, error: "Note not found" };
 
-        const segments = JSON.parse(note.transcript || "[]");
-        if (!segments.length) return { success: false, error: "No transcript available" };
-
         const speakerMappings = this._buildSpeakerMappings(noteId);
+        const { prepareTranscriptExport } = require("./transcriptFormatter");
+        const exportContent = prepareTranscriptExport(note, format, speakerMappings);
 
         const { dialog } = require("electron");
         const fs = require("fs");
@@ -2791,18 +2806,6 @@ class IPCHandlers {
         });
 
         if (result.canceled || !result.filePath) return { success: false };
-
-        const transcriptFormatter = require("./transcriptFormatter");
-        let exportContent;
-        if (format === "txt") {
-          exportContent = transcriptFormatter.formatTxt(note, segments, speakerMappings);
-        } else if (format === "srt") {
-          exportContent = transcriptFormatter.formatSrt(segments, speakerMappings, note);
-        } else if (format === "md") {
-          exportContent = transcriptFormatter.formatMd(note, segments, speakerMappings);
-        } else {
-          exportContent = transcriptFormatter.formatJson(note, segments, speakerMappings);
-        }
 
         fs.writeFileSync(result.filePath, exportContent, "utf-8");
         return { success: true };
@@ -3066,9 +3069,14 @@ class IPCHandlers {
         return { success: true };
       }
 
+      if (options?.spokenCommandOnly && /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())) {
+        const capturedWindow = (await this.selectionManager?.getWinTargetHwnd?.()) ?? null;
+        return this.clipboardManager.focusWindowsCodexQuestion(capturedWindow);
+      }
+
       // Hermes runs directly through its local one-shot CLI. No target window
       // is focused, pasted into, or scraped; stdout is final-response-only.
-      if (isHermesCliTarget() && !options?.spokenCommandOnly) {
+      if (isHermesCliTarget() && !options?.spokenCommandOnly && !this.clipboardManager.hasWindowsCodexQuestionRoute?.()) {
         dispatchHermesPrompt(text);
         return { success: true, directTarget: "hermes" };
       }
@@ -3094,6 +3102,7 @@ class IPCHandlers {
       }
 
       const autoSubmitCommand = resolveAutoSubmitCommand(text);
+      if (autoSubmitCommand) this.clipboardManager.clearWindowsCodexQuestionRoute?.();
       if (autoSubmitCommand?.action === "contact" || autoSubmitCommand?.action === "message") {
         const alias = autoSubmitCommand.alias;
         const isMessage = autoSubmitCommand.action === "message";
@@ -3134,6 +3143,15 @@ class IPCHandlers {
       }
       if (options?.spokenCommandOnly) {
         return { success: false, autoSubmitCommand: false, message: "No spoken command recognized" };
+      }
+
+      if (this.clipboardManager.hasWindowsCodexQuestionRoute?.()) {
+        await this.clipboardManager.pasteTextToWindowsCodexQuestion(applySmartSpacing({ text, mode: "append" }), {
+          ...options,
+          webContents: event.sender,
+          pressEnterAfterTargetPaste: false,
+        });
+        return { success: true, questionAnswer: true };
       }
 
       // A pinned contact is reopened by its approved Discord channel ID for

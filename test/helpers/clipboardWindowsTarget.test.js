@@ -1,0 +1,269 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Module = require("node:module");
+const { EventEmitter } = require("node:events");
+const childProcess = require("node:child_process");
+
+function createManager(spawn = childProcess.spawn) {
+  const modulePath = require.resolve("../../src/helpers/clipboard");
+  delete require.cache[modulePath];
+  const originalLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === "electron") return {};
+    if (request === "child_process") return { ...childProcess, spawn };
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  let ClipboardManager;
+  try {
+    ClipboardManager = require(modulePath);
+  } finally {
+    Module._load = originalLoad;
+  }
+  const manager = Object.create(ClipboardManager.prototype);
+  manager.safeLog = () => {};
+  manager._getConfiguredWindowsAutoSubmitTargetExes = () => ["code.exe"];
+  return manager;
+}
+
+test("routing retains the captured editor even when another Code window is first", async () => {
+  const manager = createManager();
+  manager._findWindowsTargetWindowsByExe = async () => ["A001", "B002", "C003"];
+  assert.equal(await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("0xc003"), "C003");
+});
+
+test("closed or unrelated captured windows do not override eligible editor windows", async () => {
+  const manager = createManager();
+  manager._findWindowsTargetWindowsByExe = async () => ["A001", "B002"];
+  assert.equal(await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("DEAD"), "A001");
+  manager._findWindowsTargetWindowsByExe = async () => [];
+  manager._launchWindowsAutoSubmitTarget = async () => "C003";
+  assert.equal(await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("DEAD"), "C003");
+});
+
+test("disabled target routing preserves ordinary dictation behavior", async () => {
+  const manager = createManager();
+  manager._getConfiguredWindowsAutoSubmitTargetExes = () => [];
+  manager._findWindowsTargetWindowsByExe = () => assert.fail("must not search");
+  assert.equal(await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("A001"), null);
+});
+
+test("window enumeration returns all handles and rejects output from a failed probe", async () => {
+  for (const [exitCode, expected] of [
+    [0, ["A001", "B002"]],
+    [1, []],
+  ]) {
+    const manager = createManager(() => {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      process.nextTick(() => {
+        child.stdout.emit("data", "A001\r\nB002\r\n");
+        child.emit("close", exitCode);
+      });
+      return child;
+    });
+    assert.deepEqual(await manager._findWindowsTargetWindowsByExe(["code.exe"]), expected);
+  }
+});
+
+test(
+  "active provider tabs stay open instead of receiving a toggle click",
+  {
+    skip: process.platform !== "win32",
+  },
+  async () => {
+    let focusScript;
+    const manager = createManager((_command, args) => {
+      focusScript = args.at(-1);
+      const child = new EventEmitter();
+      process.nextTick(() => child.emit("close", 0));
+      return child;
+    });
+    await manager._focusWindowsVsCodeChatComposer("A001");
+    const selectTab = focusScript.match(/function Select-TargetTab[\s\S]*?\n}\n/)[0];
+    // Exercise the actual PowerShell function with synthetic tabs. No native
+    // mouse API is defined: any attempted click fails instead of touching the UI.
+    const result = childProcess.spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+${selectTab}
+foreach ($state in @('active', 'selected', 'checked')) {
+  $tab = [pscustomobject]@{ Current = [pscustomobject]@{
+    Name = 'Codex'; ClassName = "action-item $state";
+    BoundingRectangle = [pscustomobject]@{ X=300; Y=20; Width=50; Height=20 }
+  }}
+  $tabs = [pscustomobject]@{ Count=1; Tab=$tab }
+  $tabs | Add-Member ScriptMethod Item { param($index) $this.Tab }
+  $root = [pscustomobject]@{ Tabs=$tabs }
+  $root | Add-Member ScriptMethod FindAll { param($scope, $condition) $this.Tabs }
+  Select-TargetTab $root 'Codex'
+}
+`,
+      ],
+      { encoding: "utf8", windowsHide: true, timeout: 5000 }
+    );
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    assert.deepEqual(
+      result.stdout.trim().split(/\r?\n/),
+      Array(3).fill("tab_already_selected name=Codex")
+    );
+  }
+);
+
+test(
+  "focusing a chat composer preserves maximized and snapped windows and restores minimized ones",
+  { skip: process.platform !== "win32" },
+  async () => {
+    let focusScript;
+    const manager = createManager((_command, args) => {
+      focusScript = args.at(-1);
+      const child = new EventEmitter();
+      process.nextTick(() => child.emit("close", 0));
+      return child;
+    });
+    await manager._focusWindowsVsCodeChatComposer("A001");
+    const activation = focusScript.slice(
+      focusScript.indexOf("$hwnd = [IntPtr]"),
+      focusScript.indexOf("Start-Sleep -Milliseconds 120")
+    );
+    // Run the actual activation code with synthetic Win32 state. No desktop
+    // window is moved, focused, clicked, or sent any text by this regression.
+    const result = childProcess.spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `
+$ErrorActionPreference = 'Stop'
+Add-Type @"
+using System;
+public static class User32VsCodeChatComposerFocus {
+  public static string State;
+  public static int Restores;
+  public static int FocusCalls;
+  public static bool IsIconic(IntPtr hwnd) { return State == "minimized"; }
+  public static bool ShowWindowAsync(IntPtr hwnd, int show) {
+    if (show != 9) throw new Exception("Unexpected show mode");
+    Restores++; State = "normal"; return true;
+  }
+  public static bool SetForegroundWindow(IntPtr hwnd) { FocusCalls++; return true; }
+}
+"@
+foreach ($state in @('normal', 'maximized', 'snapped', 'minimized')) {
+  [User32VsCodeChatComposerFocus]::State = $state
+  [User32VsCodeChatComposerFocus]::Restores = 0
+  [User32VsCodeChatComposerFocus]::FocusCalls = 0
+  ${activation}
+  '{0}:{1}:{2}:{3}' -f $state, [User32VsCodeChatComposerFocus]::State, [User32VsCodeChatComposerFocus]::Restores, [User32VsCodeChatComposerFocus]::FocusCalls
+}
+`,
+      ],
+      { encoding: "utf8", windowsHide: true, timeout: 5000 }
+    );
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
+      "normal:normal:0:1",
+      "maximized:maximized:0:1",
+      "snapped:snapped:0:1",
+      "minimized:normal:1:1",
+    ]);
+  }
+);
+
+function chatHarness({ mode = "vscode-codex-chat", enter = true } = {}) {
+  const manager = createManager();
+  const calls = [];
+  manager.resolveWindowsFastPasteBinary = () => "fast-paste.exe";
+  manager._shouldAutoSubmitWindowsTarget = async () => ({
+    enabled: true,
+    targetWindow: "A001",
+    exeName: "code.exe",
+    allowedExes: ["code.exe", "discord.exe", "cursor.exe"],
+    targetMode: mode,
+    pressEnterAfterTargetPaste: enter,
+  });
+  manager._findWindowsTargetWindowsByExe = async (exes) => {
+    calls.push(["enumerate", exes]);
+    return ["A001", "B002", "C003"];
+  };
+  manager._focusWindowsVsCodeChatComposer = async (hwnd, targetMode) => {
+    calls.push(["focus", hwnd, targetMode]);
+    return { success: hwnd === "B002" };
+  };
+  manager.pasteWithNircmdOrPowerShell = async (_clipboard, options) => {
+    calls.push(["paste", options.targetWindow]);
+    return { success: true };
+  };
+  manager.pasteWithFastPaste = () => assert.fail("chat must not use an unverified paste target");
+  manager._sendWindowsEnter = async (info) => calls.push(["enter", info.targetWindow]);
+  return { manager, calls };
+}
+
+for (const mode of ["vscode-codex-chat", "vscode-claude-code"]) {
+  test(`${mode}: an Agents window miss retries the editor and sends only there`, async () => {
+    const { manager, calls } = chatHarness({ mode });
+    await manager.pasteWindows(null, { targetWindow: "A001" });
+    assert.deepEqual(calls, [
+      ["focus", "A001", mode],
+      ["enumerate", ["code.exe"]],
+      ["focus", "B002", mode],
+      ["paste", "B002"],
+      ["enter", "B002"],
+    ]);
+  });
+}
+
+test("a valid captured composer avoids focusing any other window", async () => {
+  const { manager, calls } = chatHarness();
+  manager._focusWindowsVsCodeChatComposer = async () => ({ success: true });
+  await manager.pasteWindows(null, { targetWindow: "A001" });
+  assert.deepEqual(calls, [
+    ["paste", "A001"],
+    ["enter", "A001"],
+  ]);
+});
+
+test("fallback preserves the user's Enter-off setting", async () => {
+  const { manager, calls } = chatHarness({ enter: false });
+  await manager.pasteWindows(null, { targetWindow: "A001" });
+  assert.ok(calls.some(([action, hwnd]) => action === "paste" && hwnd === "B002"));
+  assert.ok(!calls.some(([action]) => action === "enter"));
+});
+
+test("no matching provider composer means no paste or Enter in any window", async () => {
+  const { manager, calls } = chatHarness();
+  manager._focusWindowsVsCodeChatComposer = async () => ({ success: false });
+  await assert.rejects(
+    manager.pasteWindows(null, { targetWindow: "A001" }),
+    /composer could not be focused/
+  );
+  assert.ok(!calls.some(([action]) => action === "paste" || action === "enter"));
+});
+
+test("a Code child terminal cannot become a plain paste fallback for a selected chat target", async () => {
+  const { manager, calls } = chatHarness();
+  manager._shouldAutoSubmitWindowsTarget = async () => ({
+    enabled: true,
+    targetWindow: "D004",
+    exeName: "cmd.exe",
+    targetMode: "",
+  });
+  const previous = process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE;
+  process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = "vscode-codex-chat";
+  try {
+    await assert.rejects(
+      manager.pasteWindows(null, { targetWindow: "D004" }),
+      /chat editor is unavailable/
+    );
+    assert.deepEqual(calls, []);
+  } finally {
+    if (previous === undefined) delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE;
+    else process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = previous;
+  }
+});

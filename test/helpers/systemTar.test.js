@@ -1,8 +1,28 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
+const Module = require("node:module");
 
-const { resolveSystemTarExecutable, runSystemTar } = require("../../src/helpers/systemTar");
+const systemTarPath = require.resolve("../../src/helpers/systemTar");
+const processUtils = require("../../src/utils/process");
+const originalLoad = Module._load;
+let resolveSystemTarExecutable;
+let runSystemTar;
+try {
+  // The child below is synthetic. Letting the real Windows terminator see it
+  // would spawn taskkill instead of exercising the fixture's close/kill grace.
+  Module._load = function (request, parent, isMain) {
+    if (request === "../utils/process" && parent?.filename === systemTarPath) {
+      return { ...processUtils, killProcess: (child, signal) => child.kill(signal) };
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  delete require.cache[systemTarPath];
+  ({ resolveSystemTarExecutable, runSystemTar } = require(systemTarPath));
+} finally {
+  Module._load = originalLoad;
+  delete require.cache[systemTarPath];
+}
 
 function makeChild({ closeOnKill = true } = {}) {
   const child = new EventEmitter();
@@ -10,8 +30,9 @@ function makeChild({ closeOnKill = true } = {}) {
   // killProcess() treats a non-null exitCode as an already-dead process
   child.exitCode = null;
   child.killed = false;
-  child.kill = () => {
+  child.kill = (signal) => {
     child.killed = true;
+    child.killSignal = signal;
     if (closeOnKill) setImmediate(() => child.emit("close", null, "SIGKILL"));
     return true;
   };
@@ -97,6 +118,7 @@ test("kills and rejects a tar process that does not exit before the timeout", as
     /tar extraction timed out after 10ms/
   );
   assert.equal(child.killed, true);
+  assert.equal(child.killSignal, "SIGKILL");
 });
 
 test("rejects after the kill grace period when the killed process never closes", async () => {
@@ -112,4 +134,5 @@ test("rejects after the kill grace period when the killed process never closes",
     /tar extraction timed out after 10ms/
   );
   assert.equal(child.killed, true);
+  assert.equal(child.killSignal, "SIGKILL");
 });

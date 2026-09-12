@@ -1,7 +1,161 @@
 # OpenWhispr fork handoff
 
-For Codex, Claude Code, and human collaborators. Updated September 4, 2026.
+For Codex, Claude Code, and human collaborators. Updated September 6, 2026.
 The filename is retained for existing links; this is not a Claude-only document.
+
+## Publication preparation, September 12, 2026
+
+Prepared the accumulated fork improvements for the user-requested publication to
+`https://github.com/Blast3d/OpenWhispr-Blast3d.git`, branch `main`, starting from
+`5e820d76`. The dated entries below describe their original implementation and
+validation state; use Git history for the resulting publication commit.
+
+The source includes meeting transcript recovery, safer hands-free delivery and
+readback, optional helper summaries, recording-safe terminal output, and the
+selective upstream fixes documented in the September 10 audit. Version remains
+1.8.3. Release checks found and filled five helper-summary settings translations
+in each of the nine non-English locales. Local orchestration evidence and the
+two machine screenshots are now explicitly ignored; ESLint excludes generated
+orchestration evidence and temporary output as well.
+
+Validation on Node 24.18.0: typecheck, lint, renderer build, and whitespace checks
+passed. The sequential full suite recorded 3,235 passes, 195 skips, one TODO, and
+three failures. One was the missing locale coverage corrected above; all four
+translation coverage/interpolation checks passed afterward. The remaining two
+failures are the existing `markdownMirror.test.js` symbolic-link fixtures, which
+stop at Windows `EPERM` while creating their links. The full suite is therefore
+not described as all green. Build output retains the existing large-chunk warning.
+
+Publication review excluded private contacts, environment files, model downloads,
+Hermes response/log files, screenshots, and local orchestration evidence. Pattern
+scanning and comparison against configured private credential/contact values
+found no such values in publication files. This is source-publication validation;
+no app restart, Windows installer build, live voice/clipboard send, or headset
+listening test was performed during this preparation.
+
+## Local readback repair, September 10, 2026
+
+Follow-up: the user chose short helper summaries in a distinct voice. The new
+**Short helper summaries** control is under Settings > General > Hands free and
+Read back. It uses one or two complete sentences from a Codex helper's written
+final, prefixed by its nickname, bounded to 60 words/450 characters. This is a
+local extract, with no extra model request. Cori remains the configured lead
+voice; the installed Lessac model is selected only for helper speech.
+
+The option defaults off in an unconfigured installation and persists in the
+private user environment. `OPENWHISPR_HELPER_READBACK_ENABLED` controls it;
+`OPENWHISPR_HELPER_PIPER_VOICE` points to the alternate model. Generic preference
+saves now retain helper and Piper configuration. IPC settings are restricted to
+the app's own main frames. Turning it off cancels only active/pending helper
+items; replay also respects the setting. Helper identity survives overflow and
+replay, and direct helpers share their parent's conversation selection.
+
+Only genuine Codex thread-spawn finals with original completion times after
+helper creation qualify. Copied history, ambiguous/malformed timing, duplicate
+helper turns, and machine decisions stay silent. Claude/Cursor helper identity
+and automatic root grouping of nested helpers are outside this change.
+The option was enabled in the private user environment and loaded at 19:15 MDT
+September 10 (01:15 UTC September 11), using the existing Lessac model. A private
+environment backup was created; unrelated values were preserved. The dev app
+runs in a separate hidden console, so terminal interrupts do not share its
+console. Startup logged helper readback enabled and authenticated bridge health
+passed. A real Sagan helper final produced one summary at 01:16:00 UTC; Piper
+generated audio, completed playback, and the microphone rearmed at 01:16:09.
+There were no speech/readback errors. The user's headset listening experience
+and long-answer playback remain separate from this process/log evidence.
+
+Validation for the combined readback work: 209 focused tests passed with no
+skips; typecheck and renderer build passed. Frontend scoped lint passed; backend
+scoped lint had no errors (existing unused-variable warnings remain in the
+large IPC file). The helper persistence tests cover overlapping generic saves,
+off/on ordering, write failures, multiline values, and restart. Voice tests also
+reject a configuration that later makes helper and lead voices identical.
+
+The reported Bob explanation produced two queued replies: a helper completion
+followed by the main answer. The main answer was 4,960 raw characters, but the
+watcher queued only 2,502 after response preparation. Both response preparation
+and the speech engine had independent 2,500-character caps. Logs show normal
+`response-readback-complete` microphone re-arm; no hotkey interruption or speech
+failure was recorded in the incident window.
+
+The local repair preserves complete ordinary answers, plays bounded chunks
+sequentially, and filters Codex subagent completions by the owning session header.
+Forked helper histories contain copied parent headers, which must not overwrite
+that identity. Partial headers still need bounded reads without historical replay.
+The existing 12,000-character inbox/archive budget remains; over-limit text gets
+a spoken notice that the rest is in the source app. Memory citation trailers are
+removed before speech. Piper playback deadlines use generated audio duration.
+
+Focused validation covers response preparation, inbox/archive retention, chunk
+ordering and interruption, speech duration, and Codex session filtering. See the
+tests named in the September 10 entry in `docs/agent-lessons.md`. Changes are local.
+The user-approved restart completed September 10 at 18:55 MDT (September 11 at
+00:55 UTC). The new process started the Codex watcher and local CLI bridge;
+authenticated health passed and logs confirmed microphone capture resumed.
+A real long-answer/headset listening test remains unverified. No contacts, voice
+routes, or provider settings changed during that restart. Helper readback was
+still off then; the subsequent optional helper change is described above.
+
+Validation: 158 affected readback/session/archive tests passed, with no skips;
+typecheck passed. New/changed logic has no new lint findings. Explicit lint also
+reports three pre-existing rules in `responseReadback.js` and
+`speechTextSanitizer.js`, reproduced against HEAD. The earlier stale dashboard
+copy assertion was aligned with its existing `42 saved replies await review`
+wording during the helper-label follow-up; the dashboard tests now pass.
+
+## Current local audit, September 6, 2026
+
+Voice-command follow-up: the user's repeated contact-selection transcript exposed
+the direct-contact parser's start-only match. The parser now accepts a trailing
+selection with an empty message body, reserves incomplete control prefixes, and
+waits for silence/physical commit through contact-message bodies. An observed
+`answered question` transcription has a narrow alias. A live paste failure after
+entering question-answer mode exposed unclear recovery wording; use `command
+switch to Codex` to return to chat. The native question-heading matcher now
+checks the heading container as well as the text node. See the follow-up section
+in the audit report for validation and remaining live-check limits. The user
+confirmed normal chat paste resumed after switching to Codex. Follow-up checks:
+90 focused tests, typecheck, explicit lint, renderer build, and PowerShell parse
+passed. The later read-only question probe found no candidates; actual question
+selection/paste remains unverified, as does live Discord contact selection.
+
+Starting/current commit remains `5e820d76` on `main`; no commit/push or app restart
+was performed. The [audit report](docs/AUDIT_2026-09-06.md) records the reviewed
+scope, reproducers, checks, dependencies, and remaining work. Original dirty files
+were preserved before implementation in
+`C:\Users\jacob\tmp\openwhispr-audit-20260906-baseline`.
+
+New local behavior:
+
+- `command answer question` verifies one visible Codex async Question card,
+  then fills its pinned field on the next dictation without Enter. The route
+  expires after two minutes, refuses ambiguity/changed identities, and retains
+  failed-answer text on the clipboard. It requires Windows and a live check.
+- Soft pause/readback-off retain unread replies for manual Replay instead of
+  marking them skipped and removing saved copies. Discord/agent cancellation
+  remains independent; physical interruption and explicit Skip are unchanged.
+- Meeting stop preserves final audio/transcript flush. Failed saves have a silent
+  persistent Retry button and per-note in-memory recovery. Keep the window open
+  until saving succeeds. Periodic/final/diarization persistence is ordered so
+  late speaker enrichment cannot erase newer text. Plain-text exports work.
+- Contacts/inbox IPC is restricted to intended app main frames; privileged
+  navigation accepts only the configured app document. Local API body parsing
+  preserves split Unicode, counts bytes, and settles aborts safely.
+- Tiptap packages align at 3.30.4, xmldom is 0.8.15, and compatible development
+  dependency updates clear the final full npm audit. No install scripts ran.
+- Locale coverage is complete for these controls. Portable test fixtures no
+  longer read the real development environment or installed model cache.
+
+Combined tests: 2,980 passes, two symbolic-link fixture failures (`EPERM` even
+outside the sandbox), 195 skips, one TODO. The process-tree test was excluded
+from that sandbox invocation and its eight-test file passed separately outside
+the sandbox. Typecheck/lint/renderer build passed; isolated browser checks of the
+actual rich-text editor passed. See the report for exact commands and focused
+tests. Do not describe the broad suite as all green or the voice paths as live
+tested. Background noise holding final replies remains unresolved.
+
+The historical publication notes below are retained as dated evidence. The new
+audit additions and previously dirty recording/privacy/window fixes are local.
 
 ## Start here
 
@@ -155,6 +309,123 @@ Windows blue screens/native model crashes remain a separate investigation. These
 app safeguards are not evidence of a hardware/driver fix or a leak-free native
 runtime. Do not infer their cause from high RAM usage alone.
 
+## Deferred issue: background noise holds final readback
+
+Recorded September 4, 2026; **not fixed**. The user reports final replies only
+playing after another question is sent. They chose to defer unless a small,
+safe fix is available, retaining the current Home/Away and headset-mute-to-send
+workflow. They report less background noise with AirPods; that is not a verified
+Away-mode resolution.
+
+In `src/hooks/useAudioRecording.js`, the auto-stop speech flag latches at RMS
+0.006, and subsequent levels of at least 0.004 keep capture active. Readback
+cannot release that capture once speech is latched. An in-memory reproduction
+using the actual auto-stop/readback callbacks applied one 0.007 spike followed
+by 0.0045 noise with no preview text: a reply stayed pending for 60 seconds.
+Simulated mute released it after the existing 2.4-second quiet interval, without
+a new question. Earlier logs show completion-to-renderer delivery in 3–6 ms
+while capture continued. The latest reported live occurrence remains unconfirmed
+because the newest session log was empty.
+
+This path uses sound level, not a reliable voice/noise classification. Do not
+remove the speech guard, treat an empty preview as proof of silence, or force
+stop/send on a readback timeout: those shortcuts can lose or send real dictation.
+Next repair needs a tested distinction between background-only capture and an
+unfinished utterance, or a capture-preserving handoff. Cover steady noise, quiet
+speech, delayed preview text, streaming, mute-to-send, FIFO replies, and physical
+interruption. Verify Home and Away with live audio before claiming resolution.
+No runtime code, settings, models, or microphone timing changed for this note.
+
+## Local September 5 fix: VS Code windows and paste targeting
+
+On `main` at `5e820d76`, the local `src/helpers/clipboard.js` change enumerates
+actual top-level windows and prefers the editor captured at recording start.
+Previously the captured handle was ignored and `Process.MainWindowHandle`
+exposed only one of VS Code's windows. If the first window has no selected
+Codex/Claude extension composer, the paste path now checks the other eligible
+editor windows. Paste and Enter use the successfully focused window. Terminal,
+source-editor and generic Agents inputs cannot win the Codex/Claude matcher;
+foreground and keyboard focus are confirmed before accepting the composer.
+Already active provider tabs are not clicked again, which avoids toggling their
+pane closed while looking for the composer.
+
+Validation: 27 clipboard restore/paste tests and 11 new routing cases passed; eight
+related Discord lifecycle/contact tests passed (four macOS capture tests skipped
+on Windows). Lint and typecheck passed. Live focus-only probes enumerated both
+the editor and Agents window in the same process, rejected the Agents input,
+and focused both Claude's Message input and Codex's Ask for follow-up changes
+in the editor. A later probe correctly stopped when Windows refused foreground
+activation; it did not click or paste into the other foreground app. No text
+was pasted or sent during those probes. With the user's approval, OpenWhispr
+was quit normally through its tray menu and restarted on September 5 at 12:31
+America/Denver using the same development profile. The new process loaded
+after the patch; the renderer server, dictation shortcuts and local cleanup
+model started, and the saved target remains Codex. The user subsequently confirmed
+that dictated text reached Codex with the formerly problematic idle agent window
+open. This verifies that reported paste scenario; Claude was focus-tested only.
+No commit or push was performed. Existing dirty handoff and lesson notes were
+preserved.
+
+A later full development launch failed because the standalone Vite server from
+the coordinated restart still owned port 5183 after Electron had exited. On the
+user's shutdown request, that exact Vite process and its console child were
+stopped. Port 5183 was verified free, with no OpenWhispr app or named speech/model
+servers running. Use the paired development launcher for the next full start;
+do not start a second renderer alongside an existing standalone server. VS Code
+extension hosts are separate from the app lifecycle.
+
+## Local terminal recording mode, September 6, 2026
+
+`npm.cmd run dev:record` now launches the existing `dev` script through
+`scripts/run-recording-dev.js`. `scripts/recording-output.js` emits only a fixed
+list of event names, severity labels, audio counters and hidden-detail placeholders.
+Both child output streams are filtered, including preparation and Vite output;
+unknown text is withheld rather than relying on IP/token pattern matching.
+App behavior, private diagnostic files and existing runtime settings are unchanged.
+The current app was not restarted. Start this mode after quitting the current app
+and runner, then use **Terminal: Clear** before recording. Whole-window UI, previous
+scrollback and spoken readback are outside the filter's scope.
+
+Focused validation: `node --test test/helpers/recordingOutput.test.js`; targeted
+ESLint, Prettier and `git diff --check`. Output tests use synthetic private strings,
+every split point, split UTF-8/terminal controls, overlong lines, both real child
+streams, failed launches, exit codes and stopping a disposable child/grandchild.
+All eight tests passed. The Windows process-tree test required execution outside
+the sandbox, which denied `taskkill` even for these disposable test processes.
+The user subsequently confirmed that recording mode hides the terminal details in
+their live session. The agent did not perform a full app recording test.
+Changes are local on `main`; preserve the pre-existing clipboard fix and docs edits.
+
+## Local contact ID masking and window focus, September 6, 2026
+
+The approved-contact editor in `src/components/HandsFreeDashboard.tsx` masks both
+Discord user IDs and DM channel IDs, with independent eye buttons to reveal/hide
+them. Visibility resets on save, reload and contact addition/removal, preventing
+index reuse from revealing another contact. Display names and alias fields remain
+visible. No real contacts were written during this change. An isolated Playwright
+browser check with sample contacts verified masking, mouse/keyboard toggles, exact
+ID values on save, extra-alias preservation and remasking after removal/reload.
+The sample browser could not connect Vite HMR under Edge's local-network policy;
+the loaded component and interactive checks worked without that connection.
+
+`clipboard.js` previously called Windows `SW_RESTORE` unconditionally when focusing
+a chat composer. That also restores maximized/snapped windows to normal size.
+It now checks `IsIconic` first and restores only minimized windows, preserving
+existing foreground/composer safeguards. The actual PowerShell activation block
+failed the new synthetic Win32-state regression before the change and passes after.
+All 39 focused clipboard/routing checks, renderer typecheck and targeted lint pass.
+The window-focus change needs an app restart; a live voice-send check remains open.
+
+The saved contact registry currently has no extra-alias arrays for the three
+contacts the user identified. Its last-write timestamp predates these UI changes;
+no matching backup or VS Code local-history entry was found. Do not invent aliases
+or overwrite identity fields. Restore only the user's supplied aliases, using the
+existing revision-checked editor and backup workflow.
+
+The formerly deferred `command answer question` request now has a local
+implementation; see the current audit section above. Ordinary dictation uses the
+chat composer unless that explicit question route has been selected.
+
 ## Safe next session
 
 Read this handoff and the current diff, choose a narrow task, and state what will
@@ -169,3 +440,34 @@ Standalone Hermes is optional legacy integration code, not a required coordinato
 or a dependency to install as part of ordinary OpenWhispr work. Historical grill
 notes retain older proposals; their dated updates and this handoff describe the
 current implemented boundaries.
+
+
+### September 8 panel integration: P14, P01, P05
+
+The ten audited seats selected damaged saved-reply isolation, durable failed
+meeting saves, and missing-audio pending replies. Source changes remain local;
+the separately authorized private GitHub repository contains reports only.
+
+P14 adds ReadbackArchive.loadPage (50 healthy, 200 inspected records per call;
+linear directory metadata scan) and explicit cursor continuation. Malformed
+records stay on disk. P05 changes both missing-state exits to pending; two
+regressions failed before the fix and passed after it.
+
+P01 uses meetingTranscriptRecoveryJournal, Service and Ipc helpers, typed preload
+methods, the existing ordered renderer saver, and MeetingTranscriptRecovery UI.
+Journal limits are 2 MiB transcript, 3 MiB serialized record, 50 records, 32 MiB
+storage and 200 entries, with temporary-write headroom. Directory sync is best
+effort on Windows; no universal power-loss guarantee. Recovery IPC accepts only
+the control-panel main frame. The commit callback uses an immediate synchronous
+SQLite transaction; baseline includes meaningful fields and stable identity,
+not only coarse timestamps. Keep unknown baselines unknown. Discovery never
+mutates notes; retries are explicit, and journal cleanup uses exact tokens.
+
+Claude completed the P05 regression tests but its P01 service attempt spent its
+600-second deadline reasoning without returning code. That reservation remains
+held for provider reconciliation; automated revision/handoff correctly stayed
+held. Codex implemented the service locally; Grok's journal foundation received
+independent filesystem corrections. Do not credit the timed-out code attempt.
+
+No app restart or live voice/send/meeting test was performed. See this run's
+review/final-validation.json for final synthetic and rendered fixture evidence.

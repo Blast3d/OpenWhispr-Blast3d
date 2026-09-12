@@ -28,6 +28,16 @@ function loadEnvironmentManager(t, userDataDirectory) {
   delete require.cache[environmentPath];
 
   Module._load = function loadWithElectronStub(request, parent, isMain) {
+    if (request === "fs" && parent?.filename === environmentPath) {
+      // The development fallback is relative to environment.js, not the mocked
+      // Electron app path. A locale fixture must never discover the real .env.
+      return {
+        ...fs,
+        existsSync: (file) =>
+          path.resolve(file).startsWith(path.resolve(userDataDirectory) + path.sep) &&
+          fs.existsSync(file),
+      };
+    }
     if (request === "electron") {
       return {
         app: {
