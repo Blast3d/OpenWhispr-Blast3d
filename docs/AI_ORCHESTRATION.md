@@ -75,6 +75,32 @@ Avoid packaging or starting the app just to validate prose. `npm.cmd run dev`,
 helpers, or download artifacts. Coordinate live restarts with the user because
 they use OpenWhispr to communicate.
 
+## Shared Jev memory for OpenWhispr work
+
+Agent-Orchestrator's Brain is configured for the `openwhispr` project as well as
+`agent-orchestrator`. It reads only `OPENROUTER_API_KEY` from this app's `.env`;
+the example contains the variable name, never a real key. Jev provides bounded
+semantic advice while Brain retains reviewed memories and their source proofs.
+
+Use the Memory dashboard's **Jev workflows** page and select `openwhispr` for
+evidence checks, supported-memory proposals, duplicate and relationship advice,
+known fixes, handoff evidence and the other reviewed workflows. The
+Agent-Orchestrator `docs/jev-workflows.md` operator guide lists the payloads,
+limits, cache behavior and commands.
+
+To prepare evidence for a native coding worker:
+
+```powershell
+python "C:\path\to\Agent-Orchestrator\orchestrator.py" jev packet "recording never starts recovery" --project openwhispr --profile implementation --recipient codex
+```
+
+The lead must supply that packet and the operating guide in the actual worker
+assignment. Guarded Orchestrator dispatch supplies scoped recall automatically.
+An independent chat does not read Brain merely because the API key is configured.
+Use the existing Recall activity feedback to record whether memory helped,
+was neutral, or harmed an accepted task. Advice never approves memories, sends
+messages, starts handlers, or changes the current lead.
+
 ## Handoff and publishing
 
 Record the actual branch/commit, scoped changes, commands/results, unresolved
