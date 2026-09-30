@@ -7,6 +7,7 @@ const RESPONSE_CHANNELS = {
   "claude-code-response-ready": "claude-code",
   "cursor-response-ready": "cursor",
   "hermes-response-ready": "hermes",
+  "orchestrator-response-ready": "orchestrator",
   "discord-response-ready": "discord",
 };
 const active = (item) => ["pending", "queued", "reading"].includes(item.status);
@@ -84,6 +85,8 @@ class HandsFreeSession extends EventEmitter {
   receive(kind, payload = {}) {
     const text = boundReadbackText(payload.text);
     if (!Object.values(RESPONSE_CHANNELS).includes(kind) || !text) return null;
+    const sourceEventId = clean(payload.sourceEventId, 256);
+    if (sourceEventId && this.items.some((item) => item.sourceEventId === sourceEventId)) return null;
     const speaker = helperMetadata(kind, payload);
     // Never turn a malformed helper summary into an ordinary lead reply.
     if (!speaker) return null;
@@ -102,6 +105,9 @@ class HandsFreeSession extends EventEmitter {
       attempt: 1,
       kind,
       text,
+      sourceEventId,
+      responseType: kind === "orchestrator" && ["question", "failure"].includes(payload.responseType)
+        ? payload.responseType : "final",
       sessionId,
       conversationId,
       ...speaker,
@@ -116,10 +122,22 @@ class HandsFreeSession extends EventEmitter {
           ? "filtered"
           : "pending",
     };
+    if (kind === "orchestrator") {
+      try {
+        if (!this.archive) throw new Error("Local readback storage is unavailable.");
+        // Commit before acknowledging the gateway event. A reply survives an app
+        // restart until the user reads or deliberately skips it.
+        item.archiveKey = this.archive.save(item);
+      } catch (error) {
+        this.archiveError = "An Orchestrator reply could not be saved. Check local readback storage.";
+        this.changed();
+        throw error;
+      }
+    }
     if (active(item) && this.items.filter(active).length >= this.maxActive) {
       try {
         if (!this.archive) throw new Error("Local readback storage is unavailable.");
-        this.archive.save(item);
+        if (!item.archiveKey) this.archive.save(item);
         this.changed();
         return { ...item, status: "saved" };
       } catch {

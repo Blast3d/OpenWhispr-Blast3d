@@ -315,7 +315,7 @@ test("paste IPC handles answer selection before normal paste and clears it on ex
     selectionManager: { getWinTargetHwnd: async () => "A001" },
   };
   const handler = vm.runInNewContext(`(${callback})`, {
-    process, isHermesCliTarget: () => false,
+    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => false,
     resolveAutoSubmitCommand: (text) => text === "command switch to codex" ? { action: "target" } : null,
     applyAutoSubmitCommand: () => ({ message: "Codex selected" }),
     applySmartSpacing: ({ text }) => text,
@@ -328,6 +328,38 @@ test("paste IPC handles answer selection before normal paste and clears it on ex
   await handler.call(context, { sender: {} }, "command switch to codex", { spokenCommandOnly: true });
   assert.equal(armed, false);
   assert.deepEqual(calls.at(-1), ["clear"]);
+});
+
+test("explicit Orchestrator target never pastes into a previous agent window", async () => {
+  const source = fs.readFileSync(require.resolve("../../src/helpers/ipcHandlers"), "utf8");
+  const callback = (source.match(/ipcMain\.handle\("paste-text", (async[\s\S]*?)\n {4}\}\);/)[1] + "\n}")
+    .replace("async (event, text, options) =>", "async function (event, text, options)");
+  const calls = [];
+  let question = null;
+  const context = {
+    _orchestratorTarget: {
+      questionCount: () => question ? 1 : 0,
+      currentQuestion: () => question,
+      submit: async (text, id) => { calls.push(["submit", text, id]); return { request_id: id }; },
+      answer: async (text) => { calls.push(["answer", text]); return "voice-1"; },
+    },
+    clipboardManager: {
+      hasWindowsCodexQuestionRoute: () => true,
+      pasteTextToWindowsCodexQuestion: () => assert.fail("must not use Codex question field"),
+      pasteText: () => assert.fail("must not paste into foreground window"),
+    },
+    selectionManager: { getWinTargetHwnd: async () => "A001" },
+  };
+  const handler = vm.runInNewContext(`(${callback})`, {
+    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => true,
+    resolveAutoSubmitCommand: () => null,
+    debugLogger: { warn() {}, info() {}, debug() {} },
+  });
+  assert.equal((await handler.call(context, { sender: {} }, "Inspect this", { autoSubmitRequestId: "voice-1" })).success, true);
+  assert.deepEqual(calls, [["submit", "Inspect this", "voice-1"]]);
+  question = { questionId: "question-1", text: "Which file?" };
+  assert.equal((await handler.call(context, { sender: {} }, "main.py", {})).success, true);
+  assert.deepEqual(calls.at(-1), ["answer", "main.py"]);
 });
 
 test("renderer answer command discards its entire utterance on successful or failed focus", async () => {

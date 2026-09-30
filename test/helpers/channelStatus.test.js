@@ -83,3 +83,10 @@ test("names Hermes as the direct local target", () => {
     { kind: "hermes", spoken: "You're sending to Hermes." }
   );
 });
+
+test("names the Orchestrator target without a window executable", () => {
+  assert.deepEqual(
+    describeCurrentChannel({ autoSubmitEnabled: "true", mode: "orchestrator", exes: [] }),
+    { kind: "orchestrator", spoken: "You're sending to Orchestrator." }
+  );
+});

@@ -3,7 +3,7 @@ const path = require("node:path");
 const { MAX_READBACK_CHARS } = require("./readbackText");
 
 const KEY = /^\d{13}-[a-f0-9-]{36}\.json$/;
-const KINDS = new Set(["codex", "claude-code", "cursor", "hermes", "discord"]);
+const KINDS = new Set(["codex", "claude-code", "cursor", "hermes", "orchestrator", "discord"]);
 const MAX_ENTRY_BYTES = 128 * 1024;
 const MAX_TEXT = MAX_READBACK_CHARS;
 const MAX_FIELD = 512;
@@ -80,6 +80,7 @@ class ReadbackArchive {
       }
       fs.renameSync(temp, file);
       this.count++;
+      return key;
     } catch (error) {
       if (created) {
         try {
@@ -290,6 +291,10 @@ class ReadbackArchive {
       contactUserId,
       receivedAt: item.receivedAt,
       archiveKey: key,
+      ...(item.kind === "orchestrator" && ["question", "final", "failure"].includes(item.responseType)
+        ? { responseType: item.responseType } : {}),
+      ...(item.kind === "orchestrator" && boundedString(item.sourceEventId, 256)
+        ? { sourceEventId: boundedString(item.sourceEventId, 256) } : {}),
     };
     if (
       Object.prototype.hasOwnProperty.call(item, "status") &&

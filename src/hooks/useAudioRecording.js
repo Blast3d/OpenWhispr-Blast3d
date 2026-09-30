@@ -1631,6 +1631,20 @@ if (handsFreePausedRef.current) {
       const text = String(payload?.text || "").trim();
       if (text) speakPushedTargetResponse(text, "hermes", payload);
     });
+    const disposeOrchestratorReadback = window.electronAPI.onOrchestratorResponseReady?.((payload) => {
+      if (appServicesShuttingDownRef.current || payload?.recovered) return;
+      const settings = getSettings();
+      if (!settings.handsFreeSpokenCommands || !settings.spokenFeedbackEnabled ||
+          !settings.responseReadbackEnabled || handsFreePausedRef.current) return;
+      const text = String(payload?.text || "").trim();
+      if (text) speakPushedTargetResponse(text, "orchestrator", payload);
+    });
+    const disposeOrchestratorFailure = window.electronAPI.onOrchestratorRequestFailed?.((payload) => {
+      if (appServicesShuttingDownRef.current) return;
+      toast({ title: "Orchestrator request needs attention",
+        description: String(payload?.reason || "Check the Orchestrator task record before retrying."),
+        variant: "default" });
+    });
     const disposeCodexReadback = window.electronAPI.onCodexResponseReady?.((payload) => {
       if (appServicesShuttingDownRef.current) return;
       const settings = getSettings();
@@ -1721,6 +1735,8 @@ if (handsFreePausedRef.current) {
       disposeCommandPreview?.();
       disposeClaudeCodeReadback?.();
       disposeHermesReadback?.();
+      disposeOrchestratorReadback?.();
+      disposeOrchestratorFailure?.();
       disposeCodexReadback?.();
       disposeCursorReadback?.();
       disposeDiscordReadback?.();

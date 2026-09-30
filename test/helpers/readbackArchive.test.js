@@ -5,6 +5,24 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
+test("Orchestrator finals remain available after restart until acknowledged", (t) => {
+  const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
+  const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-orchestrator-archive-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const session = new HandsFreeSession({ archive: new ReadbackArchive(dir) });
+  const item = session.receive("orchestrator", {
+    text: "Result", sessionId: "voice-1234", sourceEventId: "voice-1234:final:job", responseType: "final",
+  });
+  assert.equal(session.archive.count, 1);
+  const restored = new HandsFreeSession({ archive: new ReadbackArchive(dir) });
+  restored.loadSaved();
+  assert.equal(restored.items[0].sourceEventId, item.sourceEventId);
+  assert.equal(restored.items[0].responseType, "final");
+  restored.ack(restored.items[0], "read");
+  assert.equal(restored.archive.count, 0);
+});
+
 test("archive retains overflow across restart and loads bounded oldest-first pages", (t) => {
   const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-readback-archive-"));

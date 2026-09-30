@@ -148,6 +148,7 @@ some recognition aliases are accepted, but these are easier to troubleshoot.
 | `command switch to codex`                          | Select the VS Code/Codex destination.                                                                       |
 | `command switch to claude code`                    | Select the VS Code/Claude Code destination.                                                                 |
 | `command switch to cursor`                         | Select Cursor's supported composer.                                                                         |
+| `command switch to orchestrator`                   | Select the opt-in local Agent-Orchestrator gateway; start its service first.                                 |
 | `command switch to discord`                        | Select Discord; this alone does not select a person.                                                        |
 | `command buddy`                                    | Open and pin the approved Discord contact whose alias is `buddy`; no message body means no message is sent. |
 | `command message buddy Are you available?`         | Select that approved contact and process the supplied message body.                                         |

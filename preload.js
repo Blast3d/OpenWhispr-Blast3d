@@ -111,6 +111,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "hermes-response-ready",
     (callback) => (_event, payload) => callback(payload)
   ),
+  onOrchestratorResponseReady: registerListener(
+    "orchestrator-response-ready",
+    (callback) => (_event, payload) => callback(payload)
+  ),
+  onOrchestratorRequestFailed: registerListener(
+    "orchestrator-request-failed",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   // Pushed by codexReadbackWatcher.js when Codex CLI's own session
   // transcript records a finished turn's final answer.
   onCodexResponseReady: registerListener(

@@ -27,6 +27,7 @@ const { resolveSystemDefaultMicrophone } = require("./systemDefaultMicrophone");
 const { speakText, stopSpeech } = require("./speechFeedback");
 const { getDiscordLaunchPath } = require("./discordDesktop");
 const { OutboundSubmissionGuard } = require("./outboundSubmissionGuard");
+const { OrchestratorTarget } = require("./orchestratorTarget");
 const {
   describeContactResolutionError,
   parseDiscordMessageCommand,
@@ -94,8 +95,10 @@ const CURSOR_AGENT_AUTO_SUBMIT_TARGET = {
 };
 
 const HERMES_CLI_AUTO_SUBMIT_TARGET = { label: "Hermes", exes: [], mode: "hermes-cli" };
+const ORCHESTRATOR_AUTO_SUBMIT_TARGET = { label: "Orchestrator", exes: [], mode: "orchestrator" };
 
 const AUTO_SUBMIT_TARGETS = {
+  orchestrator: ORCHESTRATOR_AUTO_SUBMIT_TARGET,
   hermes: HERMES_CLI_AUTO_SUBMIT_TARGET,
   codex: VSCODE_CODEX_AUTO_SUBMIT_TARGET,
   "codex terminal": VSCODE_CODEX_AUTO_SUBMIT_TARGET,
@@ -324,6 +327,10 @@ function dispatchHermesPrompt(prompt) {
 
 function isHermesCliTarget() {
   return /^hermes-cli$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "");
+}
+function isOrchestratorTarget() {
+  return /^true$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE || "") &&
+    /^orchestrator$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "");
 }
 function getConfiguredAutoSubmitPlatform() {
   const exes = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "")
@@ -961,6 +968,30 @@ class IPCHandlers {
     this._cloudReasonRequests = new AgentStreamRequestRegistry();
     this._cloudTranscriptionRequests = new AgentStreamRequestRegistry();
     this._outboundSubmissionGuard = new OutboundSubmissionGuard();
+    this._orchestratorTarget = new OrchestratorTarget({
+      statePath: path.join(app.getPath("userData"), "orchestrator-requests.json"),
+      emit: (kind, payload) => {
+        if (kind === "final" || kind === "question") {
+          broadcastToWindows("orchestrator-response-ready", {
+            text: kind === "question" ? `Orchestrator asks: ${payload.text}` : payload.text,
+            sessionId: payload.requestId,
+            responseType: kind,
+            sourceEventId: `${payload.requestId}:${kind}:${payload.questionId || payload.jobId || ""}`,
+            recovered: payload.recovered === true,
+          });
+        } else {
+          debugLogger.warn("Orchestrator request needs attention", payload, "clipboard");
+          broadcastToWindows("orchestrator-response-ready", {
+            text: `Orchestrator could not finish this request. ${payload.reason || "Check its task record before retrying."}`,
+            sessionId: payload.requestId,
+            responseType: "failure",
+            sourceEventId: `${payload.requestId}:failure:${payload.type}`,
+            recovered: payload.recovered === true,
+          });
+          broadcastToWindows("orchestrator-request-failed", payload);
+        }
+      },
+    });
     // webContents id -> its release listener, for renderers holding the mic open.
     this._micHoldSenders = new Map();
     this.assemblyAiStreaming = null;
@@ -3069,9 +3100,15 @@ class IPCHandlers {
         return { success: true };
       }
 
-      if (options?.spokenCommandOnly && /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())) {
+      if (options?.spokenCommandOnly && !isOrchestratorTarget() && /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())) {
         const capturedWindow = (await this.selectionManager?.getWinTargetHwnd?.()) ?? null;
         return this.clipboardManager.focusWindowsCodexQuestion(capturedWindow);
+      }
+      if (options?.spokenCommandOnly && isOrchestratorTarget() && /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())) {
+        const question = this._orchestratorTarget.currentQuestion();
+        return { success: !!question, message: question
+          ? `Orchestrator asked: ${question.text} Say your answer next.`
+          : "There is no Orchestrator question waiting." };
       }
 
       // Hermes runs directly through its local one-shot CLI. No target window
@@ -3143,6 +3180,22 @@ class IPCHandlers {
       }
       if (options?.spokenCommandOnly) {
         return { success: false, autoSubmitCommand: false, message: "No spoken command recognized" };
+      }
+
+      if (isOrchestratorTarget()) {
+        try {
+          if (this._orchestratorTarget.questionCount() > 1) {
+            throw new Error("Multiple Orchestrator questions are waiting. Voice answers are paused until one is resolved in the task record.");
+          }
+          const pendingQuestion = this._orchestratorTarget.currentQuestion();
+          const request = pendingQuestion
+            ? await this._orchestratorTarget.answer(text)
+            : await this._orchestratorTarget.submit(text, options?.autoSubmitRequestId);
+          return { success: true, directTarget: "orchestrator", requestId: request?.request_id || request };
+        } catch (error) {
+          debugLogger.warn("Orchestrator request was not accepted", { error: error.message }, "clipboard");
+          return { success: false, blocked: true, message: `Orchestrator unavailable: ${error.message}` };
+        }
       }
 
       if (this.clipboardManager.hasWindowsCodexQuestionRoute?.()) {

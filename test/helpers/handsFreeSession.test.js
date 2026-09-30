@@ -205,3 +205,21 @@ test("completed conversation metadata is pruned but the selected conversation is
   assert.ok(session.conversations.size <= 101);
   assert.ok(session.conversations.has(selected.conversationId));
 });
+
+test("Orchestrator question and final events enter the inbox once", () => {
+  const saved = [];
+  const session = new HandsFreeSession({ archive: { count: 0, save(item) { saved.push(item.sourceEventId); return item.sourceEventId; } } });
+  const question = session.receive("orchestrator", {
+    text: "Which project?", sessionId: "voice-1", responseType: "question", sourceEventId: "voice-1:question:1",
+  });
+  assert.equal(question.responseType, "question");
+  assert.equal(session.receive("orchestrator", {
+    text: "Which project?", sessionId: "voice-1", responseType: "question", sourceEventId: "voice-1:question:1",
+  }), null);
+  const final = session.receive("orchestrator", {
+    text: "Fixed", sessionId: "voice-1", sourceEventId: "voice-1:final:job",
+  });
+  assert.equal(final.responseType, "final");
+  assert.equal(final.conversationId, question.conversationId);
+  assert.deepEqual(saved, ["voice-1:question:1", "voice-1:final:job"]);
+});

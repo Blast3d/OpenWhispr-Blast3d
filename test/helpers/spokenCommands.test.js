@@ -48,6 +48,15 @@ test("recognizes command switch to Discord", async () => {
   assert.equal(result.body, "");
 });
 
+test("recognizes the explicit Orchestrator target", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("command switch to orchestrator", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(result?.type, "autoSubmit");
+  assert.equal(result?.commandText, "switch to orchestrator");
+});
+
 test("recognizes command switch to an approved-contact alias", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand("command switch to Manny", {

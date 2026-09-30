@@ -28,7 +28,7 @@ const SPOKEN_TARGET_PATTERN =
   // "curser" is how dictation usually renders Cursor; the optional suffix
   // lets "switch to cursor agent/chat/composer" land on the same target.
   "(?:cursors?|curser)(?:\\s+(?:agent|chat|composer|ai))?" +
-  "|hermes|windsurf|discord|teams|notepad|chrome|edge|browser|" +
+  "|orchestrator|hermes|windsurf|discord|teams|notepad|chrome|edge|browser|" +
   SPOKEN_CONTACT_ALIAS_PATTERN +
   ")";
 const SPOKEN_TARGET_COMMAND_PATTERN =
