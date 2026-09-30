@@ -4,6 +4,28 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Silent capture versus optional cloud configuration, September 12, 2026
+
+- **Cue:** missed hands-free dictation with `stt-config fetch error` and repeated
+  `Always-listening re-arming dictation` messages in a local/BYOK build.
+- **Cause and fix:** startup probes optional managed-cloud configuration even
+  for local recording. A missing endpoint used to throw and log an error on
+  every re-arm. `cloudConfigRequest.js` now returns `success: false` with
+  `code: NO_API` without an error stack; configured request failures still log.
+  This does not repair absent microphone input. Re-arming after the idle timeout
+  is a capture cycle, not evidence that Electron restarted.
+- **Evidence:** focused `cloudConfigRequest.test.js` and `sttConfigPolicy.test.js`
+  checks cover unavailable cloud configuration, real failures, and nonblocking
+  local startup. During diagnosis, locally decoded incident recordings had zero
+  PCM peak/RMS, while later local-model transcriptions contained nonzero audio
+  and completed. The user then confirmed the microphone had been muted. No app
+  restart or live voice fix is claimed.
+- **Next time:** correlate process start time, timestamped logs, history status,
+  and decoded audio amplitude before attributing a missed send to a nearby
+  error. A live, unmuted browser track or incoming audio chunks do not prove
+  speech reached the app. Read active Windows logs with shared read/write
+  access; a cached zero-byte directory listing can be misleading.
+
 ## Forced-stop recovery and panel-audit verification, September 10, 2026
 
 - **Cue:** a push-to-talk capture hits its safety ceiling while the trigger keys
@@ -276,7 +298,6 @@ Long-duration live recording and hardware stability remain separate checks.
   for the September 4 callback reproduction, live-evidence limits, and user
   decision to defer a broader repair. Preserve the speech-protection guard and
   mute-to-send timing; an empty preview is not proof that no speech was captured.
-
 
 - **Keep missing audio state pending.** Both null-state exits in pushed readback
   previously returned undefined; the queue interpreted that as skipped and could

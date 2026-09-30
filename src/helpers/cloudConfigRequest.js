@@ -11,7 +11,16 @@ function createCloudConfigRequestHandler({
   return async function handleCloudConfigRequest(event) {
     try {
       const apiUrl = getApiUrl();
-      if (!apiUrl) throw new Error("OpenWhispr API URL not configured");
+      // Local/BYOK builds also probe these optional cloud capabilities during
+      // startup and dictation re-arm. No endpoint is an expected unavailable
+      // capability, not a failed request; keep actual cloud failures observable.
+      if (!apiUrl) {
+        return {
+          success: false,
+          error: "OpenWhispr API URL not configured",
+          code: "NO_API",
+        };
+      }
 
       const authHeader = await getAuthHeader(event);
       if (!Object.keys(authHeader).length) throw new Error("Not authenticated");

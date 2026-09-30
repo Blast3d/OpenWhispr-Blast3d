@@ -3,6 +3,49 @@ const assert = require("node:assert/strict");
 
 const { createCloudConfigRequestHandler } = require("../../src/helpers/cloudConfigRequest");
 
+test("optional cloud config is quietly unavailable when this build has no API URL", async (t) => {
+  for (const configPath of ["stt-config", "note-recording-config"]) {
+    await t.test(configPath, async () => {
+      const errors = [];
+      const handler = createCloudConfigRequestHandler({
+        getApiUrl: () => "",
+        getAuthHeader: async () => assert.fail("unconfigured builds must not resolve cloud auth"),
+        proxyFetch: async () => assert.fail("unconfigured builds must not make a network request"),
+        withPolicyHeaders: (headers) => headers,
+        logger: { error: (...args) => errors.push(args) },
+        configPath,
+      });
+
+      for (let rearm = 0; rearm < 3; rearm += 1) {
+        assert.deepEqual(await handler({ sender: {} }), {
+          success: false,
+          error: "OpenWhispr API URL not configured",
+          code: "NO_API",
+        });
+      }
+      assert.deepEqual(errors, [], "ordinary local recording must not emit cloud error stacks");
+    });
+  }
+});
+
+test("configured cloud request failures still return and log the actual error", async () => {
+  const errors = [];
+  const failure = new Error("Connection interrupted");
+  const handler = createCloudConfigRequestHandler({
+    getApiUrl: () => "https://api.openwhispr.test",
+    getAuthHeader: async () => ({ Authorization: "Bearer test-token" }),
+    proxyFetch: async () => {
+      throw failure;
+    },
+    withPolicyHeaders: (headers) => headers,
+    logger: { error: (...args) => errors.push(args) },
+    configPath: "stt-config",
+  });
+
+  assert.deepEqual(await handler({ sender: {} }), { success: false, error: failure.message });
+  assert.deepEqual(errors, [["stt-config fetch error:", failure]]);
+});
+
 test("the config handler preserves policy and upgrade response metadata", async () => {
   const handler = createCloudConfigRequestHandler({
     getApiUrl: () => "https://api.openwhispr.test",
