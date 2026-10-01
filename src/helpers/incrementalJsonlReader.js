@@ -62,7 +62,7 @@ class IncrementalJsonlReader {
     return readBytes;
   }
 
-  poll(file, onLine) {
+  poll(file, onLine, { fromStart = false } = {}) {
     let fd;
     try {
       fd = this.fs.openSync(file, "r");
@@ -78,7 +78,7 @@ class IncrementalJsonlReader {
       ) {
         state = {
           identity,
-          offset: stat.size,
+          offset: fromStart ? 0 : stat.size,
           tail: Buffer.alloc(0),
           skipLine: false,
           metadata: {},
@@ -105,15 +105,16 @@ class IncrementalJsonlReader {
           }
           const last = Buffer.alloc(1);
           this.fs.readSync(fd, last, 0, 1, stat.size - 1);
-          state.skipLine = last[0] !== 10;
+          state.skipLine = !fromStart && last[0] !== 10;
         }
         this.files.set(file, state);
         this.prune();
         return {
           state,
           hasMore:
-            state.metadataHeader?.status === "pending" && state.metadataHeader.offset < stat.size,
-        }; // Never replay historical content.
+            (fromStart && stat.size > 0) ||
+            (state.metadataHeader?.status === "pending" && state.metadataHeader.offset < stat.size),
+        }; // Existing files still begin at EOF unless explicitly marked new.
       }
       this.files.set(file, state);
       let budget = this.maxReadBytes;

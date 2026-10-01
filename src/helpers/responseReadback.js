@@ -19,9 +19,19 @@ function normalizeText(text) {
 function normalizeDiscordAuthor(author) {
   return String(author || "")
     .trim()
+    .replace(/\s+Server Tag:\s*.*$/i, "")
     .replace(/^@+/, "")
     .replace(/\s+/g, " ")
     .toLowerCase();
+}
+
+function normalizeCapturedDiscordMessages(messages) {
+  return (Array.isArray(messages) ? messages : []).map((message) => ({
+    author: message?.author ?? message?.Author,
+    text: message?.text ?? message?.Text,
+    key: message?.key ?? message?.Key,
+    y: message?.y ?? message?.Y,
+  }));
 }
 
 function normalizeDiscordReadbackAuthors(authors) {
@@ -240,7 +250,7 @@ for ($i = 0; $i -lt $all.Count; $i++) {
   if ($text.Length -lt 8) { continue }
   $parts = $text -split ' , '
   if ($parts.Count -lt 3) { continue }
-  $author = $parts[0].Trim()
+  $author = ($parts[0].Trim() -replace '\\s+Server Tag:\\s*.*$', '').Trim()
   $authorKey = $author.Trim().TrimStart('@').ToLowerInvariant()
   if ($expectedAuthors -notcontains $authorKey) { continue }
   $body = ($parts[1..($parts.Count - 2)] -join ', ').Trim()
@@ -269,6 +279,9 @@ async function captureTargetResponse(kind, targetWindow, options = {}) {
       : { targetWindow },
     12000
   );
+  if (kind === "discord" && result?.success) {
+    result.messages = normalizeCapturedDiscordMessages(result.messages);
+  }
   if (result?.success && result.text) {
     // The Discord capture prefixes the body with the raw handle ("<author>
     // says: ..."). Say the name the way a person would before the generic
@@ -387,6 +400,7 @@ module.exports = {
   captureResponseReadbackBaseline,
   getConfiguredDiscordReadbackContact,
   getUnseenDiscordMessages,
+  normalizeCapturedDiscordMessages,
   normalizeDiscordAuthor,
   normalizeDiscordReadbackAuthors,
   readLatestTargetResponse,

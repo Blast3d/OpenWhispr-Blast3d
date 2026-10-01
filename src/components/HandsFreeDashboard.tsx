@@ -155,6 +155,7 @@ export function ApprovedContactEditor() {
               <label className="text-xs">
                 Primary spoken alias
                 <input
+                  dir="auto"
                   aria-label={`Primary alias ${index + 1}`}
                   className={fieldClass}
                   value={contact.alias}
@@ -165,6 +166,7 @@ export function ApprovedContactEditor() {
               <label className="text-xs">
                 Extra aliases (comma-separated)
                 <input
+                  dir="auto"
                   aria-label={`Extra aliases ${index + 1}`}
                   className={fieldClass}
                   value={(contact.aliases || []).join(",")}
@@ -192,6 +194,7 @@ export function ApprovedContactEditor() {
                     <label htmlFor={inputId}>{label}</label>
                     <div className="relative">
                       <input
+                        dir={isId ? "ltr" : "auto"}
                         id={inputId}
                         aria-label={`${label} ${index + 1}`}
                         type={isId && !revealed ? "password" : "text"}

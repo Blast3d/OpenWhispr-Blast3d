@@ -97,7 +97,11 @@
   ],
   "extraResources": [
     ".env",
-    "src/assets/**/*",
+    {
+      "from": "src/assets",
+      "to": "src/assets",
+      "filter": ["**/*", "!fonts/yowza/**"]
+    },
     {
       "from": "resources/bin/",
       "to": "bin/",
@@ -268,8 +272,8 @@
   },
   "publish": {
     "provider": "github",
-    "owner": "OpenWhispr",
-    "repo": "openwhispr",
+    "owner": "Blast3d",
+    "repo": "OpenWhispr-Blast3d",
     "private": false,
     "releaseType": "draft"
   }

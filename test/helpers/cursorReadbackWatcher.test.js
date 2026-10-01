@@ -56,3 +56,102 @@ test("Cursor reads appended replies across writes without reading old turns or w
   append(assistant("Historical after stop") + success);
   assert.equal(events.length, 1);
 });
+
+test("Cursor baselines existing sessions and reads the first complete turn in a new session", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ow-cursor-prime-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const projectsDir = path.join(home, ".cursor", "projects");
+  const project = "c-Users-test-project";
+  const transcript = (id) => path.join(projectsDir, project, "agent-transcripts", id, `${id}.jsonl`);
+  const oldFile = transcript("old-session");
+  fs.mkdirSync(path.dirname(oldFile), { recursive: true });
+  fs.writeFileSync(oldFile, jsonl({ role: "assistant", content: "Historical answer" }) +
+    jsonl({ type: "turn_ended", status: "success" }));
+
+  const events = [];
+  const module = { exports: {} };
+  const mocks = {
+    fs,
+    os: { homedir: () => home },
+    path,
+    "./debugLogger": { info() {}, warn() {}, debug() {} },
+    "./windowBroadcast": { broadcastToWindows: (_channel, data) => events.push(data) },
+    "./responseReadback": { truncateForSpeech: (text) => text },
+    "./cursorTranscript": require("../../src/helpers/cursorTranscript"),
+    "./incrementalJsonlReader": require("../../src/helpers/incrementalJsonlReader"),
+  };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "../../src/helpers/cursorReadbackWatcher.js"), "utf8"),
+    {
+      module,
+      process: { platform: "win32" },
+      require: (id) => mocks[id],
+      setTimeout: () => 1,
+      clearTimeout() {},
+    }
+  );
+  const watcher = module.exports;
+  watcher._primeExistingTranscripts(projectsDir);
+  watcher.startedAt = Date.now() - 1000;
+
+  fs.appendFileSync(oldFile, jsonl({ role: "user", content: "new request" }) +
+    jsonl({ role: "assistant", content: "New answer" }) +
+    jsonl({ type: "turn_ended", status: "success" }));
+  watcher._readNewContent(oldFile);
+  assert.deepEqual(events.map((event) => event.text), ["New answer"]);
+
+  const newFile = transcript("new-session");
+  fs.mkdirSync(path.dirname(newFile), { recursive: true });
+  fs.writeFileSync(newFile, jsonl({ role: "user", content: "first request" }) +
+    jsonl({ role: "assistant", content: "First answer" }) +
+    jsonl({ type: "turn_ended", status: "success" }));
+  watcher._readNewContent(newFile);
+  watcher._readNewContent(newFile);
+  assert.deepEqual(events.map((event) => event.text), ["New answer", "First answer"]);
+  assert.equal(events[1].sessionId, "new-session");
+
+  watcher._onChange(projectsDir, path.join(project, "agent-transcripts", "new-session", "subagents", "helper.jsonl"));
+  assert.equal(watcher.pendingTimers.size, 0);
+});
+
+test("Cursor filesystem watcher delivers a newly appended final without replaying history", {
+  skip: process.platform !== "win32",
+  timeout: 5000,
+}, async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ow-cursor-fs-watch-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = path.join(home, ".cursor", "projects", "test-project", "agent-transcripts",
+    "test-session", "test-session.jsonl");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, jsonl({ role: "assistant", content: "Old answer" }) +
+    jsonl({ type: "turn_ended", status: "success" }));
+  let delivered;
+  const received = new Promise((resolve) => { delivered = resolve; });
+  const module = { exports: {} };
+  const mocks = {
+    fs,
+    os: { homedir: () => home },
+    path,
+    "./debugLogger": { info() {}, warn() {}, debug() {} },
+    "./windowBroadcast": { broadcastToWindows: (_channel, data) => delivered(data) },
+    "./responseReadback": { truncateForSpeech: (text) => text },
+    "./cursorTranscript": require("../../src/helpers/cursorTranscript"),
+    "./incrementalJsonlReader": require("../../src/helpers/incrementalJsonlReader"),
+  };
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "../../src/helpers/cursorReadbackWatcher.js"), "utf8"),
+    { module, process: { platform: "win32" }, require: (id) => mocks[id], setTimeout, clearTimeout }
+  );
+  const watcher = module.exports;
+  watcher.start();
+  t.after(() => watcher.stop());
+  fs.appendFileSync(file, jsonl({ role: "user", content: "test" }) +
+    jsonl({ role: "assistant", content: "Fresh answer" }) +
+    jsonl({ type: "turn_ended", status: "success" }));
+  const result = await Promise.race([
+    received,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("Cursor watcher timeout")), 3000)),
+  ]);
+  assert.equal(result.text, "Fresh answer");
+  assert.equal(result.sessionId, "test-session");
+});

@@ -5,6 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { pathToFileURL } = require("node:url");
 const { isTrustedAppNavigation } = require("../../src/helpers/appNavigation");
+const { isExternalBrowserUrl } = require("../../src/helpers/navigationGuard");
 
 const appFilePath = path.resolve("fixture app #1", "src", "dist", "index.html");
 const appFileUrl = pathToFileURL(appFilePath).href;
@@ -71,6 +72,8 @@ function navigationHarness(options) {
       getAppFilePath: () => options.appFilePath ? { path: options.appFilePath } : null,
     },
     isTrustedAppNavigation,
+    isExternalBrowserUrl,
+    debugLogger: { debug() {} },
     openExternalUrl: (url) => external.push(url),
   });
   return {
@@ -90,10 +93,10 @@ test("control panel blocks foreign documents and keeps external links outside it
     const appUrl = options.appUrl || appFileUrl;
     assert.equal(h.navigate(`${appUrl}#settings`), false);
     assert.deepEqual(h.external, []);
-    for (const target of ["file:///C:/Downloads/untrusted.html", "https://example.com/help"]) {
-      assert.equal(h.navigate(target), true);
-      assert.equal(h.external.at(-1), target);
-    }
+    assert.equal(h.navigate("file:///C:/Downloads/untrusted.html"), true);
+    assert.deepEqual(h.external, [], "untrusted local files stay blocked");
+    assert.equal(h.navigate("https://example.com/help"), true);
+    assert.equal(h.external.at(-1), "https://example.com/help");
     assert.equal(h.openWindow({ url: "https://example.com/new" }).action, "deny");
     assert.equal(h.external.at(-1), "https://example.com/new");
   }

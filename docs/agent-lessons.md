@@ -4,6 +4,67 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Preserve recovery metadata through response normalization, October 1, 2026 UTC
+
+- **Cue:** a reply recovered after restart unexpectedly enters automatic speech.
+- **Cause and fix:** the Orchestrator target and IPC emitter supplied
+  `recovered=true`, but `windowBroadcast` replaced their payload with a new
+  `HandsFreeSession` item that dropped it. Preserve the boolean in that item and
+  in `ReadbackArchive` parsing. The renderer's existing automatic-readback guard
+  then works; explicit replay continues through its separate dispatch path.
+- **Evidence:** `test/helpers/orchestratorReadbackRecovery.test.js` reproduced
+  the pre-fix loss and now passes seven checks using actual target, IPC,
+  broadcast, inbox/archive and renderer callbacks. The related 62-test suite
+  passed. Gateway, windows and speech boundaries were synthetic; no live
+  playback or restart was performed.
+- **Next time:** test event metadata through the full caller/normalizer/consumer
+  chain, including durable loading and explicit replay. Separate module tests
+  can pass while a connecting layer silently removes safety metadata.
+
+## Orukeet preview succeeds but final transcription is empty, September 30, 2026
+
+- **Cue:** the local backend says `No audio detected` despite an audible waveform
+  and recognizable preview. Check the actual selected model; the generic
+  Parakeet backend label also covers Orukeet.
+- **Evidence and bounded change:** the same recorded Cobalt waveform became
+  empty when six or more seconds of leading silence were added. In staging,
+  `src/helpers/parakeetServer.js` now trims long near-silent starts only for
+  offline `orukeet-v0.1.0`, keeping 500ms before the first audible frame and
+  preserving internal pauses and trailing audio. Five regression cases in
+  `test/helpers/parakeetServer.test.js` cover preservation and model isolation;
+  114 focused checks and seven local recorded-audio replays passed.
+- **Limit:** the first subsequent live phone attempt still returned empty text;
+  the next transcribed and pasted Cobalt into the Codex Question field, confirmed
+  by the user. Intermittent transcription failure remains unresolved, and the
+  upstream integration gate remains open. A replay pass is not live reliability.
+- **Next time:** compare the exact preview and final waveform, duration, model
+  and decode result before blaming microphone routing. Repeating identical
+  input cannot reliably recover deterministic empty decodes. The current
+  `No audio detected` branch does not save failed audio, so arrange a bounded
+  local diagnostic capture before another controlled failure. Never use an
+  incomplete preview as a final transcript or silently enable cloud fallback.
+
+## Cursor editor routing and first reply, September 29, 2026
+
+- **Cue:** selecting Cursor launched its separate Agents window; the voice
+  draft stayed on the clipboard. After an editor pane was opened manually,
+  the draft landed correctly but the first completed reply was silent.
+- **Cause and fix:** the safe composer adapter needs Cursor's editor pane,
+  whose input exposes `aislash-editor-input` through Windows accessibility.
+  Launch Cursor with `--classic`, open the editor's Agent pane only after
+  verifying the editor window, and keep paste blocked until that exact input
+  takes focus. The JSONL watcher previously treated an existing session's
+  first append as historical content; prime old sessions at startup and read
+  new session files from their beginning. Ignore subagent transcript endings.
+- **Evidence:** the live first paste failed closed, then a manually opened
+  OpenWhispr editor accepted the voice draft. The Cursor transcript held a
+  successful final turn, but the staging inbox had no Cursor item. Focused
+  routing, reader, and actual Windows filesystem watcher tests pass; the
+  corrected readback still needs a fresh spoken Cursor turn after restart.
+- **Next time:** test both a closed app and an already open Agents window,
+  then verify a fresh completed reply enters the correct inbox conversation
+  and is heard. A successful paste alone does not prove response readback.
+
 ## Silent capture versus optional cloud configuration, September 12, 2026
 
 - **Cue:** missed hands-free dictation with `stt-config fetch error` and repeated
@@ -290,6 +351,22 @@ Long-duration live recording and hardware stability remain separate checks.
 - **Next time:** inspect actual window handles and input classes before changing
   timing or disabling composer checks. Keep window captions outside the matcher
   context and distinguish a successful focus probe from a real paste.
+
+## Verified lesson — 2026-09-30
+
+- **Cue:** a reply is visible in an approved Discord DM, but the readback inbox
+  stays empty. **Cause and fix:** Discord's accessibility author label can append
+  `Server Tag` metadata, so strip that suffix before comparing with the approved
+  contact name. The PowerShell capture also produced `Author`/`Text`/`Key`
+  fields while the JavaScript watcher read lowercase names; normalize the
+  capture object at that boundary. **Evidence:**
+  `src/helpers/responseReadback.js` and
+  `test/helpers/discordReadbackWatcher.test.js` (3 focused checks passed).
+  A direct post-fix capture returned approved messages with valid keys; after
+  the staging restart, one fresh reply reached the Discord inbox, was marked
+  read, and the user heard it. **Next time:** inspect the live UIA author label
+  and serialized message keys before changing poll timing. Keep historical
+  messages baselined and require a new reply for live readback proof.
 
 ## Open issues, not verified fixes
 

@@ -22,7 +22,7 @@ function extractOnTranscriptionComplete() {
 function extractPerformStartRecording() {
   const start = source.indexOf("  const performStartRecording = useCallback(");
   const marker =
-    "[t, toast, dismissDictationError, clearHandsFreeAutoStop, clearAlwaysListeningRestart]";
+    "[t, toast, dismissDictationError, clearHandsFreeAutoStop, clearAlwaysListeningRestart, reportLifecycle]";
   const end = source.indexOf(marker, start);
   assert.ok(start >= 0 && end > start, "performStartRecording test seam exists");
   const raw = source.slice(start, end);
@@ -52,6 +52,7 @@ function buildCompletionHarness(overrides = {}) {
   const context = {
     alwaysListeningOutputInFlightRef: { current: false },
     forceStoppedRef: { current: !!overrides.forceStopped },
+    pushForceStoppedRef: { current: !!overrides.forceStopped },
     dismissDictationError: () => {},
     t: (key) => key,
     expandSnippets: (text) => text,
@@ -128,17 +129,20 @@ function buildStartHarness({ canStart, forceStopped = false } = {}) {
     startLockRef: { current: false },
     stopRequestedDuringStartRef: { current: false },
     forceStoppedRef: { current: forceStopped },
+    pushForceStoppedRef: { current: forceStopped },
     previewCommandTextRef: { current: "" },
     pendingSpokenCommandRef: { current: null },
     autoStopRequestedRef: { current: false },
     dictationSubmissionIdRef: { current: null },
     lastStartOptionsRef: { current: {} },
     preparationGenerationRef: { current: 0 },
+    reportedLifecycleRef: { current: null },
     demoKindRef: { current: "dictation" },
     getAssistantSelectionContextRef: { current: () => null },
     audioManagerRef: { current: audioManager },
     usePolicyStore: { getState: () => ({}) },
     isTranscriptionContextAllowed: () => true,
+    isManagedTranscriptionActive: () => false,
     isAgentAllowed: () => true,
     isScreenContextAllowed: () => true,
     getSettings: () => ({ pauseMediaOnDictation: false, voiceAgentScreenContext: false }),
@@ -147,6 +151,7 @@ function buildStartHarness({ canStart, forceStopped = false } = {}) {
     waitForVisualFrames: async () => {},
     clearHandsFreeAutoStop: () => {},
     clearAlwaysListeningRestart: () => {},
+    reportLifecycle: () => {},
     dismissDictationError: () => {},
     logger: { warn() {}, info() {} },
     playStartCue: async () => {},

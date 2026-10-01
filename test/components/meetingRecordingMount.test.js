@@ -1,9 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
+const { createRendererServer, installBrowserGlobals, installHookDom } = require("../lib/rendererTestHarness");
 
 test("meeting save failures show an actionable standard toast and only acknowledge a successful retry", async (t) => {
   installBrowserGlobals(t);
+  installHookDom(t);
   const toasts = [];
   let saved = false;
   let retries = 0;
@@ -58,6 +59,7 @@ test("meeting save failures show an actionable standard toast and only acknowled
         "export const useToast = () => ({ toast: globalThis.__meetingMountFixture.toast, dismiss() {} });",
       "/stores/meetingRecordingStore": `
         export const useMeetingRecordingStore = (select) => select(globalThis.__meetingMountFixture.state);
+        useMeetingRecordingStore.getState = () => globalThis.__meetingMountFixture.state;
         export const retryPendingMeetingTranscriptSaves = () => globalThis.__meetingMountFixture.retry();
         export const initializeMeetingTranscriptRecovery = async () => true;
         export const primeMeetingWorklet = () => {};

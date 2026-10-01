@@ -258,6 +258,7 @@ export default function MeetingTranscriptRecovery() {
               )}
               {entry.message && <p className="text-sm">{entry.message}</p>}
               <textarea
+                dir="auto"
                 readOnly
                 className="min-h-36 w-full rounded border bg-background p-2 text-sm"
                 aria-label={t("notes.meeting.recoveryTranscriptLabel", {

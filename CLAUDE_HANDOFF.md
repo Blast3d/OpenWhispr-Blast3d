@@ -3,6 +3,75 @@
 For Codex, Claude Code, and human collaborators. Updated September 6, 2026.
 The filename is retained for existing links; this is not a Claude-only document.
 
+## Integration branch commit preparation, October 1, 2026 UTC
+
+The user authorized proceeding to Step 20 after the two repairs below. The
+reviewed integration and repairs are being committed to
+`upgrade/upstream-1.10.2` and pushed only to `Blast3d/OpenWhispr-Blast3d`.
+The original `main` and known-good checkpoint stay unchanged. The merge commit
+combines fork checkpoint `2f69e7419842d8fee97d9e5ab8692182dadb133a` with upstream
+v1.10.2 commit `1c123e8739f87c0a72d0b252bc9cff14e684b7f4`.
+
+This supersedes the earlier Step 20 hold for the integration branch only. Meeting
+testing remains explicitly deferred, short-word transcription work was left
+alone, and the real-use soak is still outstanding. No production promotion or
+release is included. Before promotion, verify the exact committed build in
+normal use; earlier automated tests do not constitute that soak.
+
+## Authorized post-audit repairs, October 1, 2026 UTC
+
+On `upgrade/upstream-1.10.2`, the recovered-response flag now survives both
+inbox normalization and saved-reply loading. Recovered Orchestrator finals,
+questions and failures stay silent on automatic delivery; explicit Replay still
+works, and ordinary live replies retain their existing readback behavior.
+
+The package publication destination and release metadata upload now target
+`Blast3d/OpenWhispr-Blast3d`. The release workflow runs only in that fork;
+inherited official WinGet/Nix package-update jobs run only upstream. Runtime
+upstream updates remain disabled. Application identity, signing configuration
+and release-tag convention were not changed; signed packaging is not validated.
+
+Validation: 62 focused tests passed without skips, including seven new tests
+that compose the real target, IPC emitter, broadcast, inbox/archive and renderer
+callbacks. Typecheck and lint passed (existing warnings only). Both effective
+electron-builder configurations passed their installed schema validation; three
+workflow files parsed and their destination conditions passed synthetic checks.
+No app restart, live audio test, installer build, commit, push or release occurred.
+The readback fix takes effect on the next app launch. The user explicitly left
+short-word transcription alone; meeting testing remains deferred. Step 20 is held.
+
+Evidence is in
+`C:\Users\jacob\Documents\Agent-Orchestrator\.orchestration\openwhispr-recovery-release-fixes-20261001T043232Z-059118ba`.
+
+## Upstream 1.10.2 staging checkpoint, September 30, 2026
+
+This checkout is the local `upgrade/upstream-1.10.2` integration. The original
+1.8.3 checkout remains separate. **Step 18 has deferred live coverage. The user
+explicitly requested moving to Step 19; the bounded source-preservation audit
+passed. No merge commit, push or promotion is authorized by that audit.**
+The current audit is recorded in
+`C:\Users\jacob\Documents\AI-Workspace\OpenWhispr-upstream-1.10.2\step19-final-diff-audit.md`.
+All 123 fork-added files remain present. Fresh focused suites passed (432 voice
+tests and 158 boundary cases; overlapping totals), along with typecheck/lint.
+The audit confirmed an inherited recovered-response metadata loss and inherited
+upstream release destination; the later repair entry above supersedes those two
+open findings. Meeting tests remain deferred,
+not passed. Step 20 is held. Current local STT evidence and rollback instructions
+are in `C:\Users\jacob\Documents\AI-Workspace\OpenWhispr-upstream-1.10.2\step18-orukeet-leading-silence.md`.
+
+The existing Question matcher and smart-spacing fixes remain. A new bounded
+Orukeet-only leading-silence trim passed 114 focused tests and seven local
+recorded-audio replays. Live phone testing was mixed: the first answer failed
+recognition; the second transcribed and pasted Cobalt into the Question field,
+which the user confirmed. The agent never pressed Send. Question delivery is
+verified once; intermittent STT and remaining live meeting tests are unresolved.
+
+Staging was gracefully relaunched with the fix and isolated profile on CDP 9225
+(PID 15624 at this checkpoint; verify before acting). Away/CABLE Output and
+auto-send-off persisted. Listening is temporarily OFF; debug logging is ON.
+The private phone call was left connected. Older dated entries below describe
+the original fork and do not supersede this integration gate.
+
 ## Publication preparation, September 12, 2026
 
 Prepared the accumulated fork improvements for the user-requested publication to

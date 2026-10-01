@@ -15,8 +15,10 @@ function extractSetResponseReadbackActive() {
 
 function extractHandleSpokenTranscriptCommand() {
   const start = hookSource.indexOf("const handleSpokenTranscriptCommand = useCallback(");
-  const body = hookSource.slice(start, hookSource.indexOf("const performStartRecording", start));
-  return body.slice(body.indexOf("async (text, settings)"), body.lastIndexOf("}, [") + 1);
+  const end = hookSource.indexOf("}, [setHandsFreePaused", start);
+  assert.ok(start >= 0 && end > start, "spoken command callback seam exists");
+  const body = hookSource.slice(start, end + 1);
+  return body.slice(body.indexOf("async (text, settings)"));
 }
 
 test("generic start/stop readback stay agent-only and keep the legacy parse shape", async () => {

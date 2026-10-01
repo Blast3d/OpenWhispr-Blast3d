@@ -236,6 +236,33 @@ test("fallback preserves the user's Enter-off setting", async () => {
   assert.ok(!calls.some(([action]) => action === "enter"));
 });
 
+test("Cursor opens a verified editor pane after an Agents-window miss", async () => {
+  const { manager, calls } = chatHarness({ mode: "cursor-agent-chat", enter: false });
+  manager._shouldAutoSubmitWindowsTarget = async () => ({
+    enabled: true,
+    targetWindow: "A001",
+    exeName: "cursor.exe",
+    allowedExes: ["cursor.exe"],
+    targetMode: "cursor-agent-chat",
+    pressEnterAfterTargetPaste: false,
+  });
+  let launched = false;
+  manager._findWindowsTargetWindowsByExe = async () => launched ? ["A001", "B002"] : ["A001"];
+  manager._launchWindowsCursorEditor = () => { launched = true; return true; };
+  manager._openWindowsCursorAgentPane = async (hwnd) => hwnd === "B002";
+  let editorFocusAttempts = 0;
+  manager._focusWindowsVsCodeChatComposer = async (hwnd, mode) => {
+    calls.push(["focus", hwnd, mode]);
+    if (hwnd === "B002") return { success: ++editorFocusAttempts === 2, runtimeId: "1,2" };
+    return { success: false };
+  };
+  await manager.pasteWindows(null, { targetWindow: "A001" });
+  assert.equal(launched, true);
+  assert.ok(calls.some(([action, hwnd]) => action === "paste" && hwnd === "B002"));
+  assert.ok(!calls.some(([action, hwnd]) => action === "paste" && hwnd === "A001"));
+  assert.ok(!calls.some(([action]) => action === "enter"));
+});
+
 test("no matching provider composer means no paste or Enter in any window", async () => {
   const { manager, calls } = chatHarness();
   manager._focusWindowsVsCodeChatComposer = async () => ({ success: false });

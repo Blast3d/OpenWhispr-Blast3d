@@ -112,3 +112,18 @@ When commit/push is explicitly requested, review the exact diff and destination,
 exclude private/generated data, and write a descriptive commit message. The
 personal fork is `Blast3d/OpenWhispr-Blast3d`; verify the current remote and branch
 before pushing. Never assume the request authorizes an upstream PR or merge.
+
+The fork's `electron-builder.json` publication destination and release workflow
+`GH_REPO` both name `Blast3d/OpenWhispr-Blast3d`. The release workflow requires
+that repository, and its existing `v<package-version>` tag convention remains.
+The inherited WinGet/Nix update workflows are upstream-only because their
+package identifiers and download sources still describe the official app.
+Do not redirect upstream helper-binary downloads merely to change the fork's
+release destination. Runtime upstream updating remains separately disabled.
+
+Destination validation does not establish installer or signing readiness.
+The inherited Windows Azure signing and macOS identity/notarization settings
+still need an explicitly configured fork signing identity before signed
+packaging. The existing unsigned Windows override inherits the fork destination.
+Keep application identity and profile migration decisions separate from this
+destination correction.

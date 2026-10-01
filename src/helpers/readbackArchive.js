@@ -291,6 +291,7 @@ class ReadbackArchive {
       contactUserId,
       receivedAt: item.receivedAt,
       archiveKey: key,
+      ...(item.kind === "orchestrator" ? { recovered: item.recovered === true } : {}),
       ...(item.kind === "orchestrator" && ["question", "final", "failure"].includes(item.responseType)
         ? { responseType: item.responseType } : {}),
       ...(item.kind === "orchestrator" && boundedString(item.sourceEventId, 256)

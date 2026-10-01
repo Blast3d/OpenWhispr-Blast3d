@@ -471,6 +471,10 @@ it and loads healthy replies around it. **Continue loading saved replies** check
 the next group. A warning tells you when entries could not be loaded; no damaged
 copy is automatically deleted. Storage warnings need attention.
 
+Orchestrator replies recovered after an app restart are saved to the inbox
+without automatic readback. Use **Replay** to hear a recovered reply. Its saved
+copy remains until playback is acknowledged or you deliberately skip it.
+
 If audio temporarily becomes unavailable, an unread reply stays pending. After
 audio is working again, use **Replay** to hear it; this does not automatically
 restart old replies.

@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const ParakeetServerManager = require("../../src/helpers/parakeetServer");
+const { wavToFloat32Samples } = require("../../src/helpers/ffmpegUtils");
 
 const SAMPLE_RATE = 16000;
 const SEGMENT_BYTES = 15 * SAMPLE_RATE * 4; // float32, mirrors MAX_SEGMENT_SECONDS
@@ -26,7 +27,7 @@ function wavFromSeconds(spans) {
   buf.writeUInt32LE(dataSize, 40);
   let offset = 44;
   for (const span of spans) {
-    const amplitude = span.silent ? 0 : 8000;
+    const amplitude = span.silent ? 0 : (span.amplitude ?? 8000);
     for (let i = 0; i < span.seconds * SAMPLE_RATE; i++) {
       buf.writeInt16LE(i % 2 === 0 ? amplitude : -amplitude, offset);
       offset += 2;
@@ -35,10 +36,11 @@ function wavFromSeconds(spans) {
   return buf;
 }
 
-function fakeWsServer(responses, { onCall } = {}) {
+function fakeWsServer(responses, { onCall, maxConcurrentDecodes = 1 } = {}) {
   const calls = [];
   return {
     calls,
+    maxConcurrentDecodes,
     async start() {},
     async transcribe(samplesBuffer) {
       calls.push(samplesBuffer.length);
@@ -180,4 +182,167 @@ test("transcribe without a signal is unchanged", async () => {
 
   assert.equal(result.text, "one two three");
   assert.equal(fake.calls.length, 3);
+});
+
+test("segments decode side by side up to the server's limit and rejoin in order", async () => {
+  const pending = [];
+  const fake = {
+    maxConcurrentDecodes: 2,
+    async start() {},
+    transcribe: () => new Promise((resolve) => pending.push(resolve)),
+  };
+  const manager = managerWith(fake);
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  const transcription = manager.transcribe(wavFromSeconds([{ seconds: 31 }]));
+  await flush();
+  assert.equal(pending.length, 2, "two segments in flight, the third waits for a slot");
+
+  pending[1]({ text: "two", elapsed: 1 });
+  pending[0]({ text: "one", elapsed: 1 });
+  await flush();
+  assert.equal(pending.length, 3);
+  pending[2]({ text: "three", elapsed: 1 });
+
+  const result = await transcription;
+  assert.equal(result.text, "one two three");
+  assert.equal(result.elapsed, 3);
+});
+
+test("a failing segment stops further segments from being scheduled", async () => {
+  const fake = fakeWsServer(
+    [{ text: "one" }, { text: "two" }, { text: "three" }, { text: "four" }, { text: "five" }],
+    { maxConcurrentDecodes: 2 }
+  );
+  const baseTranscribe = fake.transcribe;
+  fake.transcribe = async (samplesBuffer) => {
+    const isFirstCall = fake.calls.length === 0;
+    const result = await baseTranscribe(samplesBuffer);
+    if (isFirstCall) throw new Error("parakeet-ws transcription timed out");
+    return result;
+  };
+  const manager = managerWith(fake);
+
+  await assert.rejects(() => manager.transcribe(wavFromSeconds([{ seconds: 61 }])), /timed out/);
+  assert.equal(fake.calls.length, 2, "only the two already in flight ran");
+});
+
+test("cohere models segment at 30s and start the server with the resolved language", async () => {
+  const fake = fakeWsServer([{ text: "one" }, { text: "two" }]);
+  const startArgs = [];
+  fake.start = async (...args) => {
+    startArgs.push(args);
+  };
+  const manager = managerWith(fake);
+
+  const result = await manager.transcribe(wavFromSeconds([{ seconds: 31 }]), {
+    modelName: "cohere-transcribe-03-2026",
+    language: "pl",
+  });
+
+  assert.equal(result.text, "one two");
+  assert.deepEqual(fake.calls, [30 * SAMPLE_RATE * 4, 1 * SAMPLE_RATE * 4]);
+  assert.equal(startArgs.length, 1);
+  assert.equal(startArgs[0][0], "cohere-transcribe-03-2026");
+  assert.equal(startArgs[0][2], "offline");
+  assert.equal(startArgs[0][3], "pl");
+});
+
+test("cohere models fall back to English when the app language has no match", async () => {
+  const fake = fakeWsServer([{ text: "hello" }]);
+  const startArgs = [];
+  fake.start = async (...args) => {
+    startArgs.push(args);
+  };
+  const manager = managerWith(fake);
+
+  await manager.transcribe(wavFromSeconds([{ seconds: 5 }]), {
+    modelName: "cohere-transcribe-03-2026",
+    language: "auto",
+  });
+
+  assert.equal(startArgs[0][3], "en");
+});
+
+test("transducer models start the server without a language", async () => {
+  const fake = fakeWsServer([{ text: "hello" }]);
+  const startArgs = [];
+  fake.start = async (...args) => {
+    startArgs.push(args);
+  };
+  const manager = managerWith(fake);
+
+  await manager.transcribe(wavFromSeconds([{ seconds: 5 }]), { language: "pl" });
+
+  assert.equal(startArgs[0][3], null);
+});
+
+test("Orukeet removes a long silent lead while preserving speech, internal pauses and the tail", async () => {
+  const wav = wavFromSeconds([
+    { seconds: 8, silent: true },
+    { seconds: 1 },
+    { seconds: 2, silent: true },
+    { seconds: 1 },
+    { seconds: 2, silent: true },
+  ]);
+  const sent = [];
+  const fake = fakeWsServer([{ text: "Cobalt again" }]);
+  const original = fake.transcribe;
+  fake.transcribe = async (samples) => {
+    sent.push(samples);
+    return original(samples);
+  };
+  const result = await managerWith(fake).transcribe(wav, { modelName: "orukeet-v0.1.0" });
+  assert.equal(result.text, "Cobalt again");
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].equals(wavToFloat32Samples(wav).subarray(7.5 * SAMPLE_RATE * 4)));
+});
+
+test("Orukeet preserves quiet audible onsets and a half-second of preceding audio", async () => {
+  const wav = wavFromSeconds([
+    { seconds: 6, silent: true },
+    { seconds: 2, amplitude: 40 },
+    { seconds: 1 },
+  ]);
+  const fake = fakeWsServer([{ text: "quiet opening" }]);
+  const original = fake.transcribe;
+  fake.transcribe = async (samples) => {
+    assert.ok(samples.equals(wavToFloat32Samples(wav).subarray(5.5 * SAMPLE_RATE * 4)));
+    return original(samples);
+  };
+  await managerWith(fake).transcribe(wav, { modelName: "orukeet-v0.1.0" });
+});
+
+test("Orukeet leaves short leading pauses unchanged and skips wholly silent audio", async () => {
+  const fake = fakeWsServer([{ text: "hello" }]);
+  const manager = managerWith(fake);
+  await manager.transcribe(wavFromSeconds([{ seconds: 1, silent: true }, { seconds: 1 }]), {
+    modelName: "orukeet-v0.1.0",
+  });
+  const silent = await manager.transcribe(wavFromSeconds([{ seconds: 20, silent: true }]), {
+    modelName: "orukeet-v0.1.0",
+  });
+  assert.deepEqual(fake.calls, [2 * SAMPLE_RATE * 4]);
+  assert.equal(silent.text, "");
+});
+
+test("other speech models retain their original leading audio", async () => {
+  for (const modelName of ["parakeet-tdt-0.6b-v3", "cohere-transcribe-03-2026"]) {
+    const fake = fakeWsServer([{ text: "hello" }]);
+    await managerWith(fake).transcribe(
+      wavFromSeconds([{ seconds: 8, silent: true }, { seconds: 1 }]),
+      { modelName }
+    );
+    assert.deepEqual(fake.calls, [9 * SAMPLE_RATE * 4]);
+  }
+});
+
+test("Orukeet trims before segmentation without dropping later speech", async () => {
+  const fake = fakeWsServer([{ text: "one" }, { text: "two" }]);
+  const result = await managerWith(fake).transcribe(
+    wavFromSeconds([{ seconds: 20, silent: true }, { seconds: 16 }]),
+    { modelName: "orukeet-v0.1.0" }
+  );
+  assert.equal(result.text, "one two");
+  assert.deepEqual(fake.calls, [SEGMENT_BYTES, 1.5 * SAMPLE_RATE * 4]);
 });

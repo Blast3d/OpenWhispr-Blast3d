@@ -106,6 +106,9 @@ class HandsFreeSession extends EventEmitter {
       kind,
       text,
       sourceEventId,
+      // Restart recovery belongs in the inbox, not automatic speech. Preserve
+      // this through normalization; explicit replay uses its own dispatch path.
+      ...(kind === "orchestrator" ? { recovered: payload.recovered === true } : {}),
       responseType: kind === "orchestrator" && ["question", "failure"].includes(payload.responseType)
         ? payload.responseType : "final",
       sessionId,

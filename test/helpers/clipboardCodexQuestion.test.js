@@ -214,6 +214,13 @@ $headingContainer.Current.ClassName='unstyled'
 $provider.Current.ClassName='font-medium'
 if (@(Get-QuestionCandidates $root).Count -ne 0) { throw 'Heading style outside the question card accepted' }
 $provider.Current.ClassName=''
+$heading.Parent=$panel
+$panel.Items=@($header,$heading)
+if (@(Get-QuestionCandidates $root).Count -ne 1) { throw 'Direct question prompt rejected' }
+$heading.Current.Name='Reply…'
+if (@(Get-QuestionCandidates $root).Count -ne 0) { throw 'Reply placeholder accepted as prompt' }
+$heading.Parent=$headingContainer
+$heading.Current.Name='Which fixture should be used?'
 $headingContainer.Current.ClassName='px-4 text-sm font-medium'
 $heading.Current.Name='A different question'
 if (@(Get-QuestionCandidates $root)[0].Identity -eq $identity) { throw 'Question change was not detected' }
@@ -242,7 +249,7 @@ if (@(Get-QuestionCandidates $root).Count -ne 0) { throw 'Window caption accepte
 
 test("actual native paste path checks question identity and focus, with only Ctrl+V permitted", { skip: process.platform !== "win32" }, () => {
   const source = fs.readFileSync(require.resolve("../../src/helpers/windows-codex-question.ps1"), "utf8");
-  const execution = source.slice(source.indexOf("# Execute only"))
+  const execution = source.slice(source.indexOf("function Confirm-QuestionFocus"))
     .replace("[System.Windows.Automation.AutomationElement]::FromHandle($hwnd)", "$script:FixtureRoot")
     .replace("[System.Windows.Forms.SendKeys]::SendWait('^v')", "Send-FixtureKeys '^v'");
   const result = childProcess.spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
@@ -318,13 +325,13 @@ test("paste IPC handles answer selection before normal paste and clears it on ex
     process, isHermesCliTarget: () => false, isOrchestratorTarget: () => false,
     resolveAutoSubmitCommand: (text) => text === "command switch to codex" ? { action: "target" } : null,
     applyAutoSubmitCommand: () => ({ message: "Codex selected" }),
-    applySmartSpacing: ({ text }) => text,
+    applySmartSpacing: require("../../src/helpers/smartSpacing").applySmartSpacing,
     debugLogger: { info() {}, debug() {} },
   });
   assert.equal((await handler.call(context, { sender: {} }, "command answer question", { spokenCommandOnly: true })).questionFocused, true);
   assert.deepEqual(calls, [["focus", "A001"]]);
   assert.equal((await handler.call(context, { sender: {} }, "A fixture answer", {})).questionAnswer, true);
-  assert.deepEqual(calls.at(-1), ["answer", "A fixture answer", false]);
+  assert.deepEqual(calls.at(-1), ["answer", "A fixture answer ", false]);
   await handler.call(context, { sender: {} }, "command switch to codex", { spokenCommandOnly: true });
   assert.equal(armed, false);
   assert.deepEqual(calls.at(-1), ["clear"]);
@@ -365,8 +372,10 @@ test("explicit Orchestrator target never pastes into a previous agent window", a
 test("renderer answer command discards its entire utterance on successful or failed focus", async () => {
   const source = fs.readFileSync(require.resolve("../../src/hooks/useAudioRecording"), "utf8");
   const start = source.indexOf("const handleSpokenTranscriptCommand = useCallback(");
-  const body = source.slice(start, source.indexOf("const performStartRecording", start));
-  const callback = body.slice(body.indexOf("async (text, settings)"), body.lastIndexOf("}, [") + 1);
+  const end = source.indexOf("}, [setHandsFreePaused", start);
+  assert.ok(start >= 0 && end > start, "spoken command callback seam exists");
+  const body = source.slice(start, end + 1);
+  const callback = body.slice(body.indexOf("async (text, settings)"));
   for (const success of [true, false]) {
     const calls = [];
     const handler = vm.runInNewContext(`(${callback})`, {

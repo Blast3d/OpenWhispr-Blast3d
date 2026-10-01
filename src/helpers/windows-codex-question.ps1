@@ -77,7 +77,13 @@ function Get-QuestionCandidates($root) {
         $parents = @(Get-QuestionAncestors $node $panel)
         if ($parents | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -or $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button }) { continue }
         $heading = $parents | Where-Object { $_.Current.ClassName -match '\bfont-medium\b' } | Select-Object -First 1
-        if ($null -ne $heading) { $headings += $node.Current.Name }
+        # Newer Codex builds expose the question prompt as a direct Text child
+        # of the request card, without the older styled heading wrapper.
+        $directPrompt = (Get-QuestionParent $node).Equals($panel) -and
+          $node.Current.Name.Trim().Length -ge 10 -and
+          $node.Current.Name -cne 'Question' -and
+          $node.Current.Name -cne 'Reply…'
+        if ($null -ne $heading -or $directPrompt) { $headings += $node.Current.Name }
       }
     }
     if (-not $hasQuestionHeader -or $headings.Count -eq 0) { continue }
@@ -94,6 +100,18 @@ function Get-QuestionCandidates($root) {
     $candidates += [pscustomobject]@{ Element = $edit; Identity = $identity }
   }
   return $candidates
+}
+
+function Confirm-QuestionFocus($element, $hwnd) {
+  # Windows can bring VS Code forward after SetFocus returns. Keep the check
+  # bounded, and never paste unless both foreground and field focus agree.
+  for ($attempt = 0; $attempt -lt 6; $attempt++) {
+    if ([QuestionWindow]::GetForegroundWindow() -eq $hwnd -and $element.Current.HasKeyboardFocus) {
+      return $true
+    }
+    if ($attempt -lt 5) { Start-Sleep -Milliseconds 100 }
+  }
+  return $false
 }
 
 # Execute only after a unique, supported answer field has been identified.
@@ -114,8 +132,7 @@ try {
   [void][QuestionWindow]::SetForegroundWindow($hwnd)
   Start-Sleep -Milliseconds 100
   $match.Element.SetFocus()
-  Start-Sleep -Milliseconds 60
-  if ([QuestionWindow]::GetForegroundWindow() -ne $hwnd -or -not $match.Element.Current.HasKeyboardFocus) { throw 'question_focus_unconfirmed' }
+  if (-not (Confirm-QuestionFocus $match.Element $hwnd)) { throw 'question_focus_unconfirmed' }
   # Focusing an Other response can rerender the card. Verify again before paste.
   $confirmed = @(Get-QuestionCandidates $root)
   if ($confirmed.Count -ne 1 -or $confirmed[0].Identity -cne $match.Identity) { throw 'question_changed' }

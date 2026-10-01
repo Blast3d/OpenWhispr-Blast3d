@@ -22,14 +22,32 @@ function getProjectsDir() {
 
 function isTranscriptFile(relativePath) {
   const normalized = String(relativePath || "").replace(/\\/g, "/").toLowerCase();
-  return normalized.includes("agent-transcripts/") && normalized.endsWith(".jsonl");
+  const parts = normalized.split("/");
+  // A subagent completion is not the final answer for the selected chat.
+  return parts.length === 4 && parts[1] === "agent-transcripts" &&
+    parts[3] === `${parts[2]}.jsonl`;
 }
 
 class CursorReadbackWatcher {
   constructor() {
     this.watcher = null;
-    this.reader = new IncrementalJsonlReader();
+    this.reader = new IncrementalJsonlReader({ maxFiles: 2048 });
     this.pendingTimers = new Map();
+    this.startedAt = 0;
+  }
+
+  _primeExistingTranscripts(projectsDir) {
+    const directories = (dir) => {
+      try { return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()); }
+      catch { return []; }
+    };
+    for (const project of directories(projectsDir)) {
+      const transcriptsDir = path.join(projectsDir, project.name, "agent-transcripts");
+      for (const session of directories(transcriptsDir)) {
+        const file = path.join(transcriptsDir, session.name, `${session.name}.jsonl`);
+        if (fs.existsSync(file)) this.reader.poll(file, () => {});
+      }
+    }
   }
 
   start() {
@@ -42,6 +60,10 @@ class CursorReadbackWatcher {
     }
 
     try {
+      this.startedAt = Date.now();
+      // Snapshot existing sessions at EOF before any new reply is appended.
+      // The shared reader intentionally ignores a file on first observation.
+      this._primeExistingTranscripts(projectsDir);
       this.watcher = fs.watch(
         projectsDir,
         { recursive: true, persistent: false },
@@ -67,6 +89,7 @@ class CursorReadbackWatcher {
     for (const timer of this.pendingTimers.values()) clearTimeout(timer);
     this.pendingTimers.clear();
     this.reader.clear();
+    this.startedAt = 0;
   }
 
   _onChange(projectsDir, filename) {
@@ -88,6 +111,11 @@ class CursorReadbackWatcher {
 
   _readNewContent(filePath) {
     this.pendingTimers.delete(filePath);
+    let fromStart = false;
+    if (this.startedAt && !this.reader.files.has(filePath)) {
+      try { fromStart = fs.statSync(filePath).birthtimeMs >= this.startedAt; }
+      catch { return; }
+    }
     const result = this.reader.poll(filePath, (line, state) => {
       let entry;
       try { entry = JSON.parse(line); } catch { return; }
@@ -104,7 +132,7 @@ class CursorReadbackWatcher {
         sessionId: path.basename(filePath, ".jsonl"),
         project: path.basename(path.dirname(path.dirname(path.dirname(filePath)))),
       });
-    });
+    }, { fromStart });
     if (result.hasMore) {
       this.pendingTimers.set(filePath, setTimeout(() => this._readNewContent(filePath), 200));
     }

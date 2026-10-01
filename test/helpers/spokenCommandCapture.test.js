@@ -48,8 +48,12 @@ test("the real preview handler waits through incomplete controls and contact mes
 test("the real final handler discards incomplete controls and opens repeated contact selections without a body", async () => {
   const parser = await import("../../src/helpers/spokenCommands.js");
   const start = source.indexOf("const handleSpokenTranscriptCommand = useCallback(");
-  const body = source.slice(start, source.indexOf("const performStartRecording", start));
-  const callback = body.slice(body.indexOf("async (text, settings)"), body.lastIndexOf("}, [") + 1);
+  const end = source.indexOf(
+    "}, [setHandsFreePaused, setResponseReadbackActive, speakFeedback, syncDiscordContactReadback])",
+    start
+  );
+  assert.ok(start >= 0 && end > start, "find the real spoken-command callback");
+  const callback = source.slice(source.indexOf("async (text, settings)", start), end + 1);
   const pasted = [];
   const feedback = [];
   const context = {

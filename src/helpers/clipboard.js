@@ -984,7 +984,7 @@ class ClipboardManager {
           this.safeLog("⚠️ No accessibility permissions - text copied to clipboard only");
           if (allowClipboardFallback) {
             this.safeLog("✅ Clipboard fallback used (manual paste required)");
-            return { restoreComplete: Promise.resolve() };
+            return { restoreComplete: Promise.resolve(), pasted: false };
           }
           const errorMsg =
             "Accessibility permissions required for automatic pasting. Text has been copied to clipboard - please paste manually with Cmd+V.";
@@ -1247,7 +1247,12 @@ class ClipboardManager {
   async _focusWindowsChatTarget(autoSubmitInfo) {
     const { targetMode, targetWindow } = autoSubmitInfo;
     const tryWindow = async (hwnd) => {
-      const focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
+      let focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
+      if (!focus.success && isCursorAgentAutoSubmitMode(targetMode) &&
+          await this._openWindowsCursorAgentPane(hwnd)) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
+      }
       this.safeLog(
         focus.success ? "VS Code chat composer focused" : "VS Code chat composer focus failed",
         { ...focus, targetWindow: hwnd, targetMode }
@@ -1273,9 +1278,100 @@ class ClipboardManager {
         return { ...autoSubmitInfo, targetWindow: hwnd, composerRuntimeId: focus.runtimeId };
       }
     }
+    if (isCursorAgentAutoSubmitMode(targetMode) && this._launchWindowsCursorEditor()) {
+      const deadline = Date.now() + 12000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, AUTO_SUBMIT_LAUNCH_POLL_MS));
+        const editorWindows = await this._findWindowsTargetWindowsByExe(targetExes);
+        for (const hwnd of editorWindows) {
+          if (String(hwnd).toLowerCase() === String(targetWindow).toLowerCase()) continue;
+          const focus = await tryWindow(hwnd);
+          if (focus.success) {
+            return { ...autoSubmitInfo, targetWindow: hwnd, composerRuntimeId: focus.runtimeId };
+          }
+        }
+      }
+    }
     throw new Error(
       `${getVsCodeChatModeLabel(targetMode)} composer could not be focused in an open editor window. Open its chat pane and try again. Your text is on the clipboard.`
     );
+  }
+
+  _launchWindowsCursorEditor() {
+    const launchPath = String(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH || "").trim();
+    if (!launchPath || !fs.existsSync(launchPath)) return false;
+    try {
+      const child = spawn(launchPath, ["--classic"], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: false,
+      });
+      child.unref();
+      return true;
+    } catch (error) {
+      this.safeLog("Cursor editor launch failed", { error: error.message });
+      return false;
+    }
+  }
+
+  _openWindowsCursorAgentPane(targetWindow) {
+    const hwndHex = String(targetWindow || "").replace(/^0x/i, "");
+    if (!/^[0-9a-f]+$/i.test(hwndHex)) return Promise.resolve(false);
+    const script = `
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class CursorAgentPaneFocus {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+}
+"@
+$hwnd = [IntPtr]([Convert]::ToInt64('${hwndHex}', 16))
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+if ($null -eq $root) { exit 0 }
+$all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+$isEditor = $false
+for ($i = 0; $i -lt $all.Count; $i++) {
+  if ($all.Item($i).Current.ClassName -match 'monaco-workbench') { $isEditor = $true; break }
+}
+if (-not $isEditor) { exit 0 }
+$editCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+$edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCondition)
+for ($i = 0; $i -lt $edits.Count; $i++) {
+  $edit = $edits.Item($i)
+  if ($edit.Current.ClassName -match 'aislash-editor-input' -and -not $edit.Current.IsOffscreen) {
+    Write-Output 'opened'
+    exit 0
+  }
+}
+[void][CursorAgentPaneFocus]::SetForegroundWindow($hwnd)
+Start-Sleep -Milliseconds 120
+if ([CursorAgentPaneFocus]::GetForegroundWindow() -ne $hwnd) { exit 0 }
+[System.Windows.Forms.SendKeys]::SendWait('^i')
+Write-Output 'opened'
+`;
+    return new Promise((resolve) => {
+      const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+        "-ExecutionPolicy", "Bypass", "-Command", script], { windowsHide: true });
+      let output = "";
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(output.trim() === "opened");
+      };
+      child.stdout?.on("data", (data) => { output += data.toString(); });
+      child.on("error", finish);
+      child.on("close", finish);
+      const timer = setTimeout(() => {
+        try { killProcess(child, "SIGKILL"); } catch {}
+        finish();
+      }, 2500);
+    });
   }
 
   clearWindowsCodexQuestionRoute() {
@@ -1427,7 +1523,7 @@ class ClipboardManager {
     try {
       // detached + unref so the editor outlives OpenWhispr; ignoring stdio
       // keeps a slow-starting Electron app from blocking on a full pipe.
-      const child = spawn(launchPath, [], {
+      const child = spawn(launchPath, targetExes.includes("cursor.exe") ? ["--classic"] : [], {
         detached: true,
         stdio: "ignore",
         windowsHide: false,
@@ -1910,6 +2006,7 @@ for ($i = 0; $i -lt $edits.Count; $i++) {
   # word in their name. The Agents window's generic Monaco input is not the
   # selected provider's extension composer either.
   if ($class -match 'xterm') { continue }
+  if ($targetMode -eq 'cursor-agent-chat' -and $class -notmatch 'aislash-editor-input') { continue }
   if ($targetMode -ne 'cursor-agent-chat') {
     if ($class -match 'native-edit-context|monaco-editor') { continue }
     if ($name -match '^(Search|Filter|Find)' -or $automationId -match 'search|find|filter') { continue }
@@ -2708,6 +2805,22 @@ Start-Sleep -Milliseconds 50
         ? ["-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"]
         : ["-M", "ctrl", "-k", "v", "-m", "ctrl"];
 
+    // ydotool 0.1.x (Ubuntu 24.04) uses key names; 1.0.x uses raw keycodes.
+    // Wayland's physical fallback is always Shift+Insert to avoid KEY_V's layout-sensitive position.
+    const buildYdotoolArgs = () => {
+      const legacyYdotool = this._isYdotoolLegacy();
+      if (isWayland || useShiftInsert) {
+        return legacyYdotool ? ["key", "shift+Insert"] : ["key", "42:1", "110:1", "110:0", "42:0"];
+      }
+      if (isTerminalTarget) {
+        return legacyYdotool
+          ? ["key", "ctrl+shift+v"]
+          : ["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"];
+      }
+      return legacyYdotool ? ["key", "ctrl+v"] : ["key", "29:1", "47:1", "47:0", "29:0"];
+    };
+    let ydotoolAttempted = false;
+
     // Konsole on X11 silently drops simulated Ctrl+Shift+V via XTest (a long-standing
     // focus/grab quirk), and the native fast-paste binary uses XTest. Route Konsole+X11
     // through the xdotool fallback instead, which sends shift+Insert with
@@ -2861,6 +2974,27 @@ Start-Sleep -Milliseconds 50
           this.portalTokenPasteFailed = true;
         }
 
+        // GNOME: a running ydotoold already owns a persistent uinput device, so
+        // paste through it instead of the throwaway device the binary creates per
+        // paste. Mutter can take 150–500 ms to pick up a hotplugged device, but the
+        // binary destroys its device ~100 ms after creation and exits 0 regardless,
+        // so the keystrokes are dropped and the fallbacks never run (#956).
+        if (isGnome && ydotoolDaemonRunning) {
+          ydotoolAttempted = true;
+          try {
+            await this._runLinuxPasteCommand("ydotool", buildYdotoolArgs(), "ydotool");
+            this.safeLog("✅ Paste successful using ydotool");
+            debugLogger.info("Paste successful", { tool: "ydotool" }, "clipboard");
+            return { method: "ydotool", restoreComplete: restoreClipboard() };
+          } catch (error) {
+            debugLogger.warn(
+              "ydotool paste failed on GNOME, trying uinput",
+              { error: error?.message },
+              "clipboard"
+            );
+          }
+        }
+
         try {
           const uinputPaste = await tryUinputPaste();
           return { method: "uinput", ...uinputPaste };
@@ -2963,24 +3097,9 @@ Start-Sleep -Milliseconds 50
       );
     }
 
-    // ydotool 0.1.x (Ubuntu 24.04) uses key names; 1.0.x uses raw keycodes.
-    // Wayland's physical fallback is always Shift+Insert to avoid KEY_V's layout-sensitive position.
-    const legacyYdotool = this._isYdotoolLegacy();
-    let ydotoolArgs;
-    if (isWayland || useShiftInsert) {
-      ydotoolArgs = legacyYdotool
-        ? ["key", "shift+Insert"]
-        : ["key", "42:1", "110:1", "110:0", "42:0"];
-    } else if (isTerminalTarget) {
-      ydotoolArgs = legacyYdotool
-        ? ["key", "ctrl+shift+v"]
-        : ["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"];
-    } else {
-      ydotoolArgs = legacyYdotool ? ["key", "ctrl+v"] : ["key", "29:1", "47:1", "47:0", "29:0"];
-    }
-
     const xdotoolEntry = canUseXdotool ? [{ cmd: "xdotool", args: xdotoolArgs }] : [];
-    const ydotoolEntry = canUseYdotool ? [{ cmd: "ydotool", args: ydotoolArgs }] : [];
+    const ydotoolEntry =
+      canUseYdotool && !ydotoolAttempted ? [{ cmd: "ydotool", args: buildYdotoolArgs() }] : [];
 
     // Compositor-aware priority ordering. X11 and wlroots (where wtype already
     // ran): xdotool first — native on X11, no daemon needed. GNOME, KDE, or

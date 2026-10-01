@@ -104,7 +104,8 @@ test("writes reject a symlinked folder that resolves outside the mirror", (t) =>
   const outsidePath = fs.mkdtempSync(path.join(os.tmpdir(), "openwhispr-markdown-outside-"));
   t.after(() => fs.rmSync(basePath, { recursive: true, force: true }));
   t.after(() => fs.rmSync(outsidePath, { recursive: true, force: true }));
-  fs.symlinkSync(outsidePath, path.join(basePath, "linked"), "dir");
+  // Windows junctions exercise the same directory escape without symlink privilege.
+  fs.symlinkSync(outsidePath, path.join(basePath, "linked"), process.platform === "win32" ? "junction" : "dir");
 
   markdownMirror.init(basePath);
   markdownMirror.writeNote({ id: 16, title: "Escaped", content: "Body" }, "linked");
@@ -123,7 +124,15 @@ test("writes reject a symlinked note file without changing its target", (t) => {
 
   markdownMirror.init(basePath);
   markdownMirror.ensureFolder("Personal");
-  fs.symlinkSync(outsideFile, path.join(basePath, "Personal", "17-linked.md"), "file");
+  try {
+    fs.symlinkSync(outsideFile, path.join(basePath, "Personal", "17-linked.md"), "file");
+  } catch (error) {
+    if (process.platform === "win32" && (error.code === "EPERM" || error.code === "EACCES")) {
+      t.skip("Creating file symlinks requires Windows Developer Mode or elevated privileges");
+      return;
+    }
+    throw error;
+  }
   markdownMirror.writeNote({ id: 17, title: "Linked", content: "Replacement" }, "Personal");
 
   assert.equal(fs.readFileSync(outsideFile, "utf8"), "unchanged");
