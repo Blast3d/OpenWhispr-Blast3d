@@ -4,6 +4,70 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Recovery, durable receipts and test effects, October 3, 2026
+
+- **Cue:** safety-stopped speech disappears while a completion is awaiting a reply.
+  Handle forced-stop history/clipboard recovery before availability interception.
+  `test/helpers/useAudioRecordingForceStop.test.js` exercises the actual hook
+  with Busy and unclear utterances; neither triggers a notification effect.
+- **Cue:** a Relay reply returns after restart or the unread badge drops twice.
+  Archive before consuming pending state, dedupe durable source IDs, and write
+  an acknowledgment receipt before unlinking archive copies. Count the logical
+  acknowledgment once even if Windows refuses cleanup. Recovery fault injection
+  in `relayRecoveryBoundary.test.js` and `readbackArchive.test.js` verifies these
+  boundaries; it does not prove power-loss durability or live Relay delivery.
+- **Cue:** test runs open real browser tabs on Windows. An Electron shell mock
+  does not intercept `externalUrlOpener` launching Explorer. Mock the actual
+  effect boundary and assert the URL request. `oauthLoopbackFlow.test.js` now
+  refuses process-launching helper imports. Next time audit callers after an
+  effect implementation changes, before running the suite on an active desktop.
+- **Cue:** formatting breaks source-backed callback tests. Extract named callback
+  AST ranges (`test/helpers/harness/functionSource.js`) rather than dependency
+  array whitespace. Keep all behavioral assertions; never make a missing seam
+  silently skip its checks.
+
+## Packaged files and external executables, October 3, 2026
+
+Explicit builder file lists must include local startup dependencies such as
+`src/forkUpdatePolicy.js`; `test/scripts/packagedUpdater.test.js` loads the
+builder-selected files in an isolated process. External PowerShell cannot read
+inside `app.asar`, so its notification script must be unpacked and addressed by
+its actual filesystem path. Verify the assembled archive and unpacked helper,
+not only source-mode tests. Keep upstream update replacement disabled.
+
+## Authorize notifications at the effect boundary, October 3, 2026
+
+An admission-time Away/contact check becomes stale while queued or navigating.
+The controller now supplies synchronous current authority to each transport stage;
+the PowerShell helper asks for short-lived operation/stage-bound grants before
+effects. Recheck foreground, modifiers and exact draft immediately before Enter,
+after expensive UI enumeration. Distinguish literal permission denial from grant
+timeout and protocol failure; hold uncertain sends without automatic retries.
+Do not retain the clipboard serializer during the call's ring delay. Evidence:
+`test/helpers/notificationAuthorityIntegration.test.js` composes real controller,
+transport, queue and extracted production PowerShell functions with synthetic
+effects. These tests do not make OS input atomic or prove live Discord behavior.
+
+## Reconcile Relay effects by durable correlation, October 2, 2026
+
+- **Cause:** a mailbox append can succeed while its helper receipt is lost. Dropping
+  pending request/answer references then loses the eventual reply. A failed initial
+  intent save also left an in-memory record that a retry could mistake for durable.
+- **Fix:** persist intent transactionally before effects; classify only proven
+  pre-spawn failure as not sent. Preserve uncertain references, reconcile canonical
+  `client_ref` records without resending, and retain newer questions when settling
+  an answer to an older question. Explicit target switches disarm questions without
+  deleting them.
+- **Integration:** preserve Relay recovery metadata through inbox/archive loading;
+  admit Relay to the shared notification observer and suppress renderer speech on
+  `remoteDelivery`. Explicit Replay uses its separate channel.
+- **Evidence:** 21 Relay helper tests, seven actual target/IPC/broadcast/inbox/archive/
+  notification/renderer composition tests, and the real Relay target-switch IPC
+  regression pass in the isolated reconciliation candidate. No live voice, cloud
+  Relay check-in, Discord delivery, or candidate activation is established by them.
+- **Next time:** inject append-then-lost-receipt and save-before-effect failures;
+  test metadata through the entire response path and a newer-question race.
+
 ## Preserve recovery metadata through response normalization, October 1, 2026 UTC
 
 - **Cue:** a reply recovered after restart unexpectedly enters automatic speech.
@@ -176,6 +240,27 @@ may have changed.
   This verifies the running process path, not what the user heard in the headset.
 
 ## Window state while targeting an editor, September 6, 2026
+
+October 1, 2026 follow-up: a live paste popup was traced to
+`_focusWindowsVsCodeChatComposer` returning `target_not_foreground`, while editor
+enumeration and target identity succeeded. The old preserved fork used the same
+bare `SetForegroundWindow` call; an upstream removal of autofocus was not proven.
+The chat helper now uses bounded foreground input-thread attachment, following
+the existing native fast-paste helper, and detaches in `finally` before UIA or
+input. Minimized-only restoration remains. The subsequent chat paste bypasses
+blind nircmd input and checks the exact composer runtime ID, foreground HWND and
+physical modifiers immediately before Ctrl+V; only a complete paste receipt
+allows Enter. Global keyboard input still cannot make focus checks atomic.
+
+The Question IPC also still called removed `getWinTargetHwnd()` after
+SelectionManager changed to `getWinTarget()`. Tests now compose the actual
+SelectionManager with the question route, including pending capture and two
+editor windows, instead of mocking the obsolete method. Next time, inspect the
+inner focus error and actual selection interface before changing STT or cleanup.
+Evidence: 72 focused clipboard tests passed, including generated PowerShell
+against synthetic desktop state; a live focus-only probe reached Codex. The
+staging app was gracefully restarted. Full spoken background-to-chat delivery
+was still pending when this note was written.
 
 When a voice send shrinks a maximized or snapped VS Code window, inspect the focus
 helper before changing window-manager settings. `SW_RESTORE` changes those layouts
@@ -368,6 +453,24 @@ Long-duration live recording and hardware stability remain separate checks.
   and serialized message keys before changing poll timing. Keep historical
   messages baselined and require a new reply for live readback proof.
 
+## Discord call answer detection (verified October 1, 2026)
+
+An answered call remained unknown because `In a call (...)` accessibility groups
+were presence badges without participant children. The actual voice list exposes
+account handles, including a `, Muted` suffix, and can mark its focus label
+offscreen while the containing participant row/avatar are visible. Match only
+approved identity forms inside the current voice list, validate the active voice
+target and connection, and allow an offscreen label only with its visible avatar.
+Keep hidden rows, ambiguous/extra participants and unknown suffixes unverified.
+Do not bind a call token to a changing presence badge. Evidence:
+`src/helpers/windows-discord-notification.ps1`,
+`test/helpers/discordNotificationTransport.test.js`
+(thirteen actual-PowerShell desktop-tree cases), 42 focused tests passing, a live
+`answered` receipt followed by greeting playback/mic re-arm, and user confirmation
+of hearing the greeting. Full-result readback and DM delivery are separate gates.
+Next time, capture the live accessibility hierarchy and exact participant label
+before changing polling or treating local `Voice Connected` as remote-answer proof.
+
 ## Open issues, not verified fixes
 
 - **Background noise can hold final readback behind an active capture.** See the
@@ -388,3 +491,21 @@ Long-duration live recording and hardware stability remain separate checks.
   partial writes or return an empty successful inventory after truncation. Loop
   until all bytes are written; bound descriptor reads and directory enumeration;
   make incomplete inventories visible and retain protected files.
+
+
+## Idle release must account for admitted requests (October 2, 2026)
+
+When releasing an apparently idle shared worker, an empty pending-response map is
+not sufficient: a request may already have entered but still await worker startup.
+The upstream ONNX release patch could detach its port in that microtask gap. Track
+admitted requests before the first await and bind an idle probe to both the worker
+identity and the activity generation. The independent fake-worker harness reproduced
+the defect against upstream acc806b2 and passed seven admission schedules after the
+fix; lifecycle regressions also cover a completed intervening load and worker exit.
+See `test/helpers/onnxWorkerClientLifecycle.test.js`. Preserve this guard when porting
+future lifecycle updates. These deterministic checks do not prove live model latency.
+
+Package checks must inspect both ASAR and extraResources. The old explicit `.env`
+extraResource was harmless only in a checkout without that ignored file; a build
+from the canonical checkout could copy private settings. It is removed and covered
+by `test/scripts/packagedUpdater.test.js`; runtime profile settings remain local.

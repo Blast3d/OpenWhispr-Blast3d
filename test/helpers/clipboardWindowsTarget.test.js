@@ -116,7 +116,7 @@ foreach ($state in @('active', 'selected', 'checked')) {
 );
 
 test(
-  "focusing a chat composer preserves maximized and snapped windows and restores minimized ones",
+  "chat activation recovers background focus, preserves layout, detaches threads, and fails closed",
   { skip: process.platform !== "win32" },
   async () => {
     let focusScript;
@@ -131,6 +131,9 @@ test(
       focusScript.indexOf("$hwnd = [IntPtr]"),
       focusScript.indexOf("Start-Sleep -Milliseconds 120")
     );
+    const restoreMethod = focusScript.match(
+      / {2}public static bool RestoreForegroundWindow\(IntPtr target\) \{[\s\S]*?\n {2}}/
+    )[0];
     // Run the actual activation code with synthetic Win32 state. No desktop
     // window is moved, focused, clicked, or sent any text by this regression.
     const result = childProcess.spawnSync(
@@ -145,22 +148,53 @@ Add-Type @"
 using System;
 public static class User32VsCodeChatComposerFocus {
   public static string State;
+  public static string Scenario;
   public static int Restores;
-  public static int FocusCalls;
+  public static IntPtr Foreground;
+  public static System.Collections.Generic.HashSet<uint> Attached = new System.Collections.Generic.HashSet<uint>();
+  public static string Trace;
+  public static bool IsWindow(IntPtr hwnd) { return Scenario != "closed"; }
+  public static short GetAsyncKeyState(int key) { return 0; }
+  public static IntPtr GetForegroundWindow() { return Foreground; }
+  public static uint GetCurrentThreadId() { return 1; }
+  public static uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid) { return hwnd == new IntPtr(0xA001) ? 2u : 3u; }
+  public static bool AttachThreadInput(uint from, uint to, bool attach) {
+    if (from == to) throw new Exception("Cannot self attach");
+    Trace += (attach ? "+" : "-") + to;
+    if (Scenario == "attach-failed") return false;
+    if (attach) Attached.Add(to); else Attached.Remove(to);
+    return true;
+  }
+  public static bool BringWindowToTop(IntPtr hwnd) { return true; }
+  public static IntPtr SetFocus(IntPtr hwnd) {
+    if (Scenario == "throws") throw new Exception("Synthetic native failure");
+    return IntPtr.Zero;
+  }
   public static bool IsIconic(IntPtr hwnd) { return State == "minimized"; }
   public static bool ShowWindowAsync(IntPtr hwnd, int show) {
     if (show != 9) throw new Exception("Unexpected show mode");
     Restores++; State = "normal"; return true;
   }
-  public static bool SetForegroundWindow(IntPtr hwnd) { FocusCalls++; return true; }
+  public static bool SetForegroundWindow(IntPtr hwnd) {
+    if (Scenario == "easy" || (Scenario != "denied" && Attached.Contains(2) && Attached.Contains(3))) Foreground = hwnd;
+    return Foreground == hwnd;
+  }
+${restoreMethod}
 }
 "@
-foreach ($state in @('normal', 'maximized', 'snapped', 'minimized')) {
+foreach ($case in @('background:normal', 'background:maximized', 'background:snapped', 'background:minimized', 'easy:normal', 'already:normal', 'denied:normal', 'attach-failed:normal', 'throws:normal', 'closed:normal')) {
+  $scenario, $state = $case.Split(':')
+  [User32VsCodeChatComposerFocus]::Scenario = $scenario
   [User32VsCodeChatComposerFocus]::State = $state
   [User32VsCodeChatComposerFocus]::Restores = 0
-  [User32VsCodeChatComposerFocus]::FocusCalls = 0
-  ${activation}
-  '{0}:{1}:{2}:{3}' -f $state, [User32VsCodeChatComposerFocus]::State, [User32VsCodeChatComposerFocus]::Restores, [User32VsCodeChatComposerFocus]::FocusCalls
+  [User32VsCodeChatComposerFocus]::Foreground = [IntPtr]0xB002
+  if ($scenario -eq 'already') { [User32VsCodeChatComposerFocus]::Foreground = [IntPtr]0xA001 }
+  [User32VsCodeChatComposerFocus]::Attached.Clear()
+  [User32VsCodeChatComposerFocus]::Trace = ''
+  $threw = $false
+  try { ${activation} } catch { $threw = $true }
+  $focused = [User32VsCodeChatComposerFocus]::GetForegroundWindow() -eq [IntPtr]0xA001
+  '{0}:{1}:{2}:{3}:{4}:{5}:{6}' -f $scenario, [User32VsCodeChatComposerFocus]::State, [User32VsCodeChatComposerFocus]::Restores, $focused, [User32VsCodeChatComposerFocus]::Attached.Count, [User32VsCodeChatComposerFocus]::Trace, $threw
 }
 `,
       ],
@@ -168,10 +202,16 @@ foreach ($state in @('normal', 'maximized', 'snapped', 'minimized')) {
     );
     assert.equal(result.status, 0, result.stderr || result.error?.message);
     assert.deepEqual(result.stdout.trim().split(/\r?\n/), [
-      "normal:normal:0:1",
-      "maximized:maximized:0:1",
-      "snapped:snapped:0:1",
-      "minimized:normal:1:1",
+      "background:normal:0:True:0:+2+3-3-2:False",
+      "background:maximized:0:True:0:+2+3-3-2:False",
+      "background:snapped:0:True:0:+2+3-3-2:False",
+      "background:normal:1:True:0:+2+3-3-2:False",
+      "easy:normal:0:True:0::False",
+      "already:normal:0:True:0::False",
+      "denied:normal:0:False:0:+2+3-3-2:False",
+      "attach-failed:normal:0:False:0:+2+3:False",
+      "throws:normal:0:True:0:+2+3-3-2:True",
+      "closed:normal:0:False:0::False",
     ]);
   }
 );
@@ -197,6 +237,8 @@ function chatHarness({ mode = "vscode-codex-chat", enter = true } = {}) {
     return { success: hwnd === "B002" };
   };
   manager.pasteWithNircmdOrPowerShell = async (_clipboard, options) => {
+    assert.equal(options.verifiedChatTarget.targetWindow, options.targetWindow);
+    assert.equal(options.verifiedChatTarget.targetMode, mode);
     calls.push(["paste", options.targetWindow]);
     return { success: true };
   };
@@ -247,8 +289,11 @@ test("Cursor opens a verified editor pane after an Agents-window miss", async ()
     pressEnterAfterTargetPaste: false,
   });
   let launched = false;
-  manager._findWindowsTargetWindowsByExe = async () => launched ? ["A001", "B002"] : ["A001"];
-  manager._launchWindowsCursorEditor = () => { launched = true; return true; };
+  manager._findWindowsTargetWindowsByExe = async () => (launched ? ["A001", "B002"] : ["A001"]);
+  manager._launchWindowsCursorEditor = () => {
+    launched = true;
+    return true;
+  };
   manager._openWindowsCursorAgentPane = async (hwnd) => hwnd === "B002";
   let editorFocusAttempts = 0;
   manager._focusWindowsVsCodeChatComposer = async (hwnd, mode) => {

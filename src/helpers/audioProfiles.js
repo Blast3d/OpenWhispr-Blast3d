@@ -27,7 +27,9 @@ export function resolveProfileMicrophone(devices, profile) {
     devices.find(
       (device) =>
         device.kind === "audioinput" &&
-        String(device.label || "").toLowerCase().startsWith(prefix)
+        String(device.label || "")
+          .toLowerCase()
+          .startsWith(prefix)
     ) || null
   );
 }

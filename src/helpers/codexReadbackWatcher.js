@@ -2,6 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const debugLogger = require("./debugLogger");
+const { completionQuestion } = require("./completionQuestion");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
 const { shouldSpeakCodexMessage } = require("./codexReadbackFilter");
@@ -67,7 +68,8 @@ function helperCompletionIdentity(metadata, entry) {
     completed <= Math.floor(createdMs / 1000) ||
     completed < started ||
     completed > Math.floor(eventMs / 1000)
-  ) return null;
+  )
+    return null;
 
   return {
     helperSessionId,
@@ -107,10 +109,14 @@ class CodexReadbackWatcher {
       this.watcher.on("error", (error) => {
         debugLogger.warn("Codex readback watcher error", { error: error.message }, "clipboard");
       });
-      debugLogger.info("Codex readback watcher started", {
-        sessionsDir,
-        helperReadbackEnabled: isHelperReadbackEnabled(),
-      }, "clipboard");
+      debugLogger.info(
+        "Codex readback watcher started",
+        {
+          sessionsDir,
+          helperReadbackEnabled: isHelperReadbackEnabled(),
+        },
+        "clipboard"
+      );
     } catch (error) {
       debugLogger.warn(
         "Codex readback watcher unavailable (recursive fs.watch unsupported)",
@@ -165,6 +171,24 @@ class CodexReadbackWatcher {
         // that first physical header, including when it spans several polls.
         return;
       }
+      const question = completionQuestion(entry);
+      if (
+        question &&
+        !isSubagentSession(state.metadata) &&
+        state.metadataHeader?.status !== "invalid"
+      ) {
+        const sessionId = state.metadata.id || path.basename(filePath, ".jsonl");
+        broadcastToWindows("codex-response-ready", {
+          text: truncateForSpeech(question.text),
+          fullText: question.text,
+          sessionId,
+          project: state.metadata.cwd || "",
+          responseType: "question",
+          sourceEventId: `codex-question:${sessionId}:${question.id}`,
+          notificationOnly: true,
+        });
+        return;
+      }
       if (entry?.type !== "event_msg" || entry.payload?.type !== "task_complete") return;
       if (state.metadataHeader?.status === "invalid") return;
       if (isSubagentSession(state.metadata)) {
@@ -181,10 +205,14 @@ class CodexReadbackWatcher {
         const text = entry.payload.last_agent_message;
         if (typeof text !== "string" || !text.trim()) return;
         const spokenText = summarizeHelperReply(text, identity.speakerName);
-        debugLogger.info("Codex helper summary ready for readback", {
-          speakerRole: "helper",
-          textLength: spokenText.length,
-        }, "clipboard");
+        debugLogger.info(
+          "Codex helper summary ready for readback",
+          {
+            speakerRole: "helper",
+            textLength: spokenText.length,
+          },
+          "clipboard"
+        );
         broadcastToWindows("codex-response-ready", {
           text: spokenText,
           sessionId: identity.sessionId,
@@ -217,8 +245,11 @@ class CodexReadbackWatcher {
         "clipboard"
       );
       const metadata = state.metadata;
+      state.completionSequence = (state.completionSequence || 0) + 1;
       broadcastToWindows("codex-response-ready", {
         text: spokenText,
+        fullText: text,
+        sourceEventId: `codex:${metadata.id || path.basename(filePath, ".jsonl")}:${entry.payload.turn_id || `${entry.timestamp || Date.now()}:${state.offset}:${state.completionSequence}`}`,
         sessionId: metadata.id || path.basename(filePath, ".jsonl"),
         project: metadata.cwd || "",
       });

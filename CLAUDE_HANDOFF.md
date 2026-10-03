@@ -1,5 +1,140 @@
 # OpenWhispr fork handoff
 
+## Selective upstream safety update, October 2, 2026
+
+See `docs/UPSTREAM_SAFETY_20261002.md` for the selected privacy, cleanup, Gemini
+transcript and idle-resource ports layered on the audited candidate. The user
+now authorized shutting down OpenWhispr/connectors and merging locally once
+validated. Exact source, test, package, merge and activation receipts belong to
+`.orchestration/upstream-safety-fixes-20261003T023850Z-11b3f24c`; older source-only
+status below remains historical. No remote publication is part of this update.
+
+
+## Audit repair candidate, October 2-3, 2026
+
+`C:\Users\jacob\openwhispr-audit-fixes-20261002`, branch
+`fix/audit-findings-20261002`, preserves the reconciled source and adds audit
+repairs. It has its own dependencies, Electron and binary resources. Launch with
+`C:\Users\jacob\Documents\AI-Workspace\Launchers\OpenWhispr Audit Fixes.ps1`
+after quitting the current build normally. The launcher refuses to replace a
+running OpenWhispr. The existing Reconciled launcher remains the rollback.
+This repair session did not activate the candidate, merge, commit or publish.
+
+Changes cover fresh notification permissions after waits and before effects,
+ring polling outside the paste queue, final foreground verification, force-stop
+recovery before availability handling, Relay retry identity/explicit receipt,
+durable source-event dedupe and acknowledgment, and packaged startup resources.
+Dependencies were updated within the existing version families; upstream binary
+updates remain disabled for the fork. Final validation and immutable evidence:
+`C:\Users\jacob\Documents\Agent-Orchestrator\.orchestration\openwhispr-audit-fixes-20261003T013443Z-d7bf3669`.
+
+The canonical Orchestrator source has the reviewed Relay MCP 0.2 changes.
+Refresh the MCP connection/tool list before using the new write schema: each
+write requires a stable `client_ref`; read results are peeked and acknowledged
+by exact ID after receipt. Existing MCP processes were not restarted. See the
+Orchestrator's `docs/relay-dot.md`; no mailbox data or model credentials changed.
+
+The full test run exposed an old OAuth test mock that bypassed the newer Windows
+URL opener and launched `example.test/auth` tabs. The run was stopped, the actual
+browser boundary was mocked, and the corrected OAuth/URL tests passed. A later
+Firefox startup overlapped another full run; its departed parent could not be
+attributed, so that incident remains unexplained. `npm test` now preloads a
+test-only block on direct browser/Explorer process launches; the guarded full
+suite passed with no guard trips. Source callback tests use AST ranges rather than formatting.
+Home dictation and the running reconciled process remain undisturbed by activation;
+no new live phone, voice routing, readback or Discord delivery proof is claimed.
+
+## Relay reconciliation candidate, October 2, 2026
+
+`C:\Users\jacob\openwhispr-reconciled-20261002`, branch
+`reconcile/relay-notifications-20261002`, combines the original checkout's Relay
+voice target with the notification/paste work and upstream 1.10.2 integration base.
+Both producer worktrees were snapshotted and remain intact. The user subsequently
+authorized activation: PID 55360 now runs this checkout with OpenWhispr-staging,
+the previous process quit normally, the profile environment hash was preserved,
+the local bridge responds, and the visible voice state is Listening. The source
+has not been committed or published to main. Launch through the AI-Workspace
+`OpenWhispr Reconciled.ps1`; rollback by quitting normally and using the preserved
+`OpenWhispr Notifications.ps1`.
+
+Relay now participates in the same inbox, recovery, notification ownership and
+explicit replay path as Orchestrator. Unknown mailbox writes remain correlated
+without automatic resend; target switches disarm retained questions; settling an
+older answer cannot discard a newer question. Source review and synthetic tests
+do not prove cloud check-in, live voice capture, or Discord delivery.
+
+The new `relay-request-triage` skill is mirrored for Codex/Claude. Incoming Relay
+prompts require relevance/risk/authorization reasoning; material ambiguity uses an
+approved Discord clarification callback, respecting Busy/message-only mode.
+Relay's separate on-demand native lead/startup connection request is not included
+in this OpenWhispr candidate. Do not claim queue admission is native lead acceptance.
+
+## Call answer detection verified, October 1, 2026
+
+The active notification build now verifies a real answered phone call and has
+played the availability greeting. The user's subsequent "yes" confirmed hearing
+the greeting; it does not establish full-result readback. Forty-two focused tests
+passed, including thirteen desktop-tree cases executed against the actual
+PowerShell detector. The initial call was disconnected only on the user's explicit
+request. The callback remains user-controlled; no automatic hangup was added.
+
+Discord's `In a call (...)` groups are empty presence badges. The actual voice
+participant list exposes handles, sometimes with `, Muted` and an offscreen focus
+label despite a visible row/avatar. The detector uses approved identity forms in
+that list, verifies the active voice target and local connection, and rejects
+hidden rows, unknown suffixes, third participants and ambiguous layouts. Connection
+tokens no longer depend on a recipient presence badge. Call startup permits a
+brief initial idle frame before polling; it never automatically redials.
+
+The live flow reached `awaiting_availability` after greeting playback and rearmed
+the microphone. Full-result readback did not follow; fallback delivery failed
+while an existing unsent draft remained in the composer. Full-result readback and successful
+DM delivery remain unverified. `callStatus` / `callReason` now preserve the
+successful answer detection separately from that delivery failure. Preserve the
+draft and failed delivery records; do not replay them on restart.
+
+## Completion notification activation, October 1, 2026
+
+The isolated `openwhispr-notifications` build is now running with the existing
+staging profile. Its local settings enable Call mode with the `project` trigger;
+the Orchestrator producer is also enabled. Approved recipient and expected sender
+are configured privately. The earlier default-off/source-only status below is
+historical. Source remains uncommitted; no merge or push occurred.
+
+Project mode prevents ordinary final turns from duplicating an explicit project
+report. Orchestrator closeout accepts `--final-report`; its operating guide now
+requires the enabled producer to receive the lead's full final answer. Busy mode
+and explicit questions use Discord messages.
+
+Validation on this revision: 76 focused OpenWhispr tests and 52 Orchestrator tests
+passed. A real outgoing call was observed in Discord's call history; a remote
+answer, greeting audibility and spoken availability were not verified. A Windows
+file-picker held foreground focus, so message checks stopped before Enter. No
+unverified message was retried automatically, and no call was disconnected by
+OpenWhispr. Finish phone/readback and DM verification when the desktop is available.
+
+The empty Discord composer exposes a leading U+FEFF plus newline; it is now
+recognized as empty without ignoring real drafts. Every configured sender check
+uses Discord's signed-in account area, not matching names in message history.
+The exact earlier orchestration run remains held for live verification and its
+preserved failed initial memory import; the successful corrected import remains.
+
+## Away completion notification feature, October 1, 2026 UTC
+
+Worktree `C:\Users\jacob\openwhispr-notifications`, branch
+`feature/discord-completion-notifications`, based on integration commit
+`28be4ffd8b78eac6ecaad986e45556f6e413c642`. The integration checkout remains clean.
+The user requested automatic Discord completion calls, an availability greeting,
+full-message fallback and persistent Busy/message-only mode. They confirmed
+answered calls must stay connected until they hang up. A new interface and
+remote-terminal interaction are explicitly deferred.
+
+See [completion notifications](docs/COMPLETION_NOTIFICATIONS.md) for behavior,
+settings commands, the local API, trigger semantics and rollback. Source is
+uncommitted and the feature defaults off. Automated validation is separate from
+pending live phone/audio verification in the run
+`openwhispr-completion-discord-20261001T050645Z-21b8e0d4`.
+
 For Codex, Claude Code, and human collaborators. Updated September 6, 2026.
 The filename is retained for existing links; this is not a Claude-only document.
 
@@ -392,7 +527,7 @@ cannot release that capture once speech is latched. An in-memory reproduction
 using the actual auto-stop/readback callbacks applied one 0.007 spike followed
 by 0.0045 noise with no preview text: a reply stayed pending for 60 seconds.
 Simulated mute released it after the existing 2.4-second quiet interval, without
-a new question. Earlier logs show completion-to-renderer delivery in 3–6 ms
+a new question. Earlier logs show completion-to-renderer delivery in 3â€“6 ms
 while capture continued. The latest reported live occurrence remains unconfirmed
 because the newest session log was empty.
 

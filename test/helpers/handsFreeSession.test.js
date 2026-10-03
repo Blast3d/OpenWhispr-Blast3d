@@ -223,3 +223,28 @@ test("Orchestrator question and final events enter the inbox once", () => {
   assert.equal(final.conversationId, question.conversationId);
   assert.deepEqual(saved, ["voice-1:question:1", "voice-1:final:job"]);
 });
+
+test("Relay question and final are archived before readback and enter the inbox once", () => {
+  const saved = [];
+  const session = new HandsFreeSession({ archive: { count: 0, save(item) { saved.push(item.sourceEventId); return item.sourceEventId; } } });
+  const question = session.receive("relay", {
+    text: "Relay asks: Which day?", sessionId: "voice-1", responseType: "question", sourceEventId: "relay:abc123def456",
+  });
+  assert.equal(question.responseType, "question");
+  assert.equal(session.receive("relay", {
+    text: "Relay asks: Which day?", sessionId: "voice-1", responseType: "question", sourceEventId: "relay:abc123def456",
+  }), null);
+  const final = session.receive("relay", { text: "Relay says: Friday works.", sessionId: "voice-1",
+    responseType: "failure-is-not-a-relay-type", sourceEventId: "relay:fed654cba321" });
+  assert.equal(final.responseType, "final");
+  assert.equal(final.conversationId, question.conversationId);
+  assert.deepEqual(saved, ["relay:abc123def456", "relay:fed654cba321"]);
+});
+
+test("a Relay reply that cannot be saved is refused so the mailbox poll retries it", () => {
+  const session = new HandsFreeSession({ archive: null });
+  assert.throws(() => session.receive("relay", { text: "Relay says: hi", sessionId: "voice-1",
+    sourceEventId: "relay:abc123def456" }), /storage is unavailable/);
+  assert.match(session.archiveError, /A Relay reply could not be saved/);
+  assert.equal(session.items.length, 0);
+});

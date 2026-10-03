@@ -35,7 +35,8 @@ export default class FakeAudioManager {
     globalThis.__forceStopPastes.push({ text, options });
     return true;
   }
-  saveTranscription() {
+  saveTranscription(text, rawText) {
+    globalThis.__forceStopSaves.push({ text, rawText });
     return Promise.resolve(true);
   }
   shouldUseStreaming() {
@@ -77,7 +78,7 @@ export const useTranslation = () => ({ t: translate });
 
 const NOOP = () => {};
 
-async function mountHarness(t, { settings, writeClipboard } = {}) {
+async function mountHarness(t, { settings, writeClipboard, answerAvailability } = {}) {
   let root = null;
   t.after(async () => {
     if (root) await React.act(async () => root.unmount());
@@ -85,6 +86,7 @@ async function mountHarness(t, { settings, writeClipboard } = {}) {
 
   const clipboardWrites = [];
   const toasts = [];
+  const availabilityCalls = [];
   let forceStopListener = null;
   const noopDispose = () => () => {};
 
@@ -106,6 +108,10 @@ async function mountHarness(t, { settings, writeClipboard } = {}) {
         completeDictationPreview: NOOP,
         hideDictationPreview: NOOP,
         setScreenContextEnabled: NOOP,
+        async answerCompletionAvailability(text) {
+          availabilityCalls.push(text);
+          return answerAvailability ? answerAvailability(text) : { consumed: false };
+        },
         async writeClipboard(text) {
           clipboardWrites.push(text);
           return writeClipboard ? writeClipboard(text) : { success: true };
@@ -126,6 +132,7 @@ async function mountHarness(t, { settings, writeClipboard } = {}) {
     ...settings,
   };
   globalThis.__forceStopPastes = [];
+  globalThis.__forceStopSaves = [];
 
   const vite = await createRendererServer(t, {
     cachePrefix: "openwhispr-audio-recording-force-stop-",
@@ -156,6 +163,8 @@ async function mountHarness(t, { settings, writeClipboard } = {}) {
 
   return {
     clipboardWrites,
+    availabilityCalls,
+    saves: globalThis.__forceStopSaves,
     pastes: globalThis.__forceStopPastes,
     toasts,
     forceStop: async (reason) => {
@@ -182,6 +191,28 @@ async function mountHarness(t, { settings, writeClipboard } = {}) {
 
 const errorToasts = (harness) =>
   harness.toasts.filter((entry) => entry.presentation === "dictation-error");
+
+for (const reply of ["I am busy", "unclear availability answer"]) {
+  test(`force-stop preserves '${reply}' without invoking notification actions`, async (t) => {
+    const harness = await mountHarness(t, { answerAvailability: () => ({ consumed: true }) });
+    await harness.forceStop("timeout");
+    await harness.complete({ text: reply, rawText: reply });
+    assert.deepEqual(harness.availabilityCalls, []);
+    assert.deepEqual(harness.saves, [{ text: reply, rawText: reply }]);
+    assert.deepEqual(harness.clipboardWrites, [reply]);
+    assert.deepEqual(harness.pastes, []);
+    assert.equal(errorToasts(harness).length, 1);
+  });
+}
+
+test("normal availability reply is still consumed without paste", async (t) => {
+  const harness = await mountHarness(t, { answerAvailability: () => ({ consumed: true }) });
+  await harness.complete({ text: "No, go ahead" });
+  assert.equal(harness.availabilityCalls.length, 1);
+  assert.deepEqual(harness.pastes, []);
+  assert.deepEqual(harness.clipboardWrites, []);
+  assert.equal(errorToasts(harness).length, 0);
+});
 
 // The whole point of the fix: the trigger keys are still down, so the paste
 // shortcut must not be injected, and the transcript must stay recoverable.

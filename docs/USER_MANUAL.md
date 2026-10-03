@@ -1,5 +1,9 @@
 # OpenWhispr fork user manual
 
+For optional Away completion calls and Busy/message-only delivery, see
+[completion notifications](COMPLETION_NOTIFICATIONS.md). The feature branch
+defaults off; its live phone validation is tracked separately from source tests.
+
 For the Windows hands-free workflow in `Blast3d/OpenWhispr-Blast3d`.
 Checked against the local source on September 4, 2026.
 
@@ -149,6 +153,7 @@ some recognition aliases are accepted, but these are easier to troubleshoot.
 | `command switch to claude code`                    | Select the VS Code/Claude Code destination.                                                                 |
 | `command switch to cursor`                         | Select Cursor's supported composer.                                                                         |
 | `command switch to orchestrator`                   | Select the opt-in local Agent-Orchestrator gateway; start its service first.                                 |
+| `command relay` or `command switch to relay`       | Send your next utterances to Relay, your ChatGPT dot, through the Agent-Orchestrator mailbox (see below).   |
 | `command switch to discord`                        | Select Discord; this alone does not select a person.                                                        |
 | `command buddy`                                    | Open and pin the approved Discord contact whose alias is `buddy`; no message body means no message is sent. |
 | `command message buddy Are you available?`         | Select that approved contact and process the supplied message body.                                         |
@@ -172,6 +177,25 @@ readback` remains agent-only. If speech is playing, interrupt it with Page Down
 or the Back mouse button before speaking; the microphone does not listen for a
 stop command during readback. Turning a channel off keeps its unread replies
 pending for later Replay.
+
+### Relay target
+
+Relay is your always-on ChatGPT dot. It lives in OpenAI's cloud and reaches this
+PC only when it checks in through a local Codex thread, so this target is a
+mailbox, not a live chat. `command relay` selects it, and the next utterance is
+saved to `Documents\Agent-Orchestrator\runtime\relay\mailbox.jsonl` through the
+Orchestrator's `relay send` command. Answers can take minutes or hours. When one
+arrives, OpenWhispr reads it once as "Relay says: …". A question is read as
+"Relay asks: …"; say `command answer the question` to hear it again, and your next
+utterance is sent as the answer. Until you say that, your dictation stays a new
+message to Relay, so a question can't capture something you meant for later.
+Replies that reached the mailbox while OpenWhispr was closed are saved for Replay
+instead of being spoken unannounced; replies that arrive later are read normally. `command where am I` reports waiting requests and when Relay last
+wrote. If the mailbox can't be written (for example, Python or the Orchestrator
+folder is missing), the dictation is blocked and never sent anywhere else.
+Saying "relay" without the `command` prefix is ordinary dictation. The folder and
+Python can be overridden with `OPENWHISPR_RELAY_ORCHESTRATOR_ROOT` and
+`OPENWHISPR_RELAY_PYTHON`.
 
 If a held push-to-talk key reaches its safety limit or its hotkey settings are
 reset mid-hold, OpenWhispr keeps the resulting transcript for recovery instead

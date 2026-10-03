@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const { EventEmitter } = require("node:events");
 const childProcess = require("node:child_process");
 const vm = require("node:vm");
+const { extractFunctionSource } = require("./harness/functionSource");
+const SelectionManager = require("../../src/helpers/selectionManager");
 const { isCodexQuestionTarget, runQuestionAutomation } = require("../../src/helpers/windowsCodexQuestion");
 
 const IDENTITY = "a".repeat(64);
@@ -312,6 +314,8 @@ test("paste IPC handles answer selection before normal paste and clears it on ex
     .replace("async (event, text, options) =>", "async function (event, text, options)");
   const calls = [];
   let armed = false;
+  const selectionManager = new SelectionManager({ platform: "win32" });
+  selectionManager.lastTarget = { kind: "win-hwnd", id: "A001", exeName: "Code.exe" };
   const context = {
     clipboardManager: {
       focusWindowsCodexQuestion: async (hwnd) => { calls.push(["focus", hwnd]); armed = true; return { success: true, questionFocused: true }; },
@@ -319,10 +323,10 @@ test("paste IPC handles answer selection before normal paste and clears it on ex
       clearWindowsCodexQuestionRoute: () => { armed = false; calls.push(["clear"]); },
       pasteTextToWindowsCodexQuestion: async (text, options) => { calls.push(["answer", text, options.pressEnterAfterTargetPaste]); },
     },
-    selectionManager: { getWinTargetHwnd: async () => "A001" },
+    selectionManager,
   };
   const handler = vm.runInNewContext(`(${callback})`, {
-    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => false,
+    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => false, isRelayTarget: () => false,
     resolveAutoSubmitCommand: (text) => text === "command switch to codex" ? { action: "target" } : null,
     applyAutoSubmitCommand: () => ({ message: "Codex selected" }),
     applySmartSpacing: require("../../src/helpers/smartSpacing").applySmartSpacing,
@@ -335,6 +339,49 @@ test("paste IPC handles answer selection before normal paste and clears it on ex
   await handler.call(context, { sender: {} }, "command switch to codex", { spokenCommandOnly: true });
   assert.equal(armed, false);
   assert.deepEqual(calls.at(-1), ["clear"]);
+});
+
+test("question IPC waits for actual target capture and preserves the selected window through one answer", { skip: process.platform !== "win32" }, async (t) => {
+  const source = fs.readFileSync(require.resolve("../../src/helpers/ipcHandlers"), "utf8");
+  const callback = (source.match(/ipcMain\.handle\("paste-text", (async[\s\S]*?)\n {4}\}\);/)[1] + "\n}")
+    .replace("async (event, text, options) =>", "async function (event, text, options)");
+  const clipboardManager = setup(t);
+  const selectionManager = new SelectionManager({ clipboardManager, platform: "win32" });
+  const calls = [];
+  clipboardManager._findWindowsTargetWindowsByExe = async () => ["B002", "A001"];
+  clipboardManager._runWindowsCodexQuestion = async (hwnd, options) => {
+    calls.push([hwnd, options?.action || "focus", options?.identity]);
+    return { success: true, identity: IDENTITY };
+  };
+  let answerOptions;
+  clipboardManager.pasteText = async (text, options) => {
+    assert.equal(text, "Fixture answer ");
+    answerOptions = options;
+    return clipboardManager.pasteWindows(null, options);
+  };
+  let finishCapture;
+  selectionManager._probeTarget = () => new Promise((resolve) => { finishCapture = resolve; });
+  const capture = selectionManager.captureTarget();
+  const handler = vm.runInNewContext(`(${callback})`, {
+    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => false, isRelayTarget: () => false,
+    resolveAutoSubmitCommand: () => null,
+    applySmartSpacing: require("../../src/helpers/smartSpacing").applySmartSpacing,
+    debugLogger: { info() {}, debug() {} },
+  });
+  const context = { clipboardManager, selectionManager };
+  const selected = handler.call(context, { sender: {} }, "command answer question", { spokenCommandOnly: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [], "must wait for the in-flight capture");
+  finishCapture({ kind: "win-hwnd", id: "0xa001", exeName: "Code.exe", windowClass: "Chrome_WidgetWin_1" });
+  await capture;
+  assert.equal((await selected).questionFocused, true);
+  assert.deepEqual(calls, [["A001", "focus", undefined]]);
+  assert.equal((await handler.call(context, { sender: {} }, "Fixture answer", { pressEnterAfterTargetPaste: true })).questionAnswer, true);
+  assert.equal(answerOptions.pressEnterAfterTargetPaste, false);
+  assert.deepEqual(calls, [["A001", "focus", undefined], ["A001", "paste", IDENTITY]]);
+  assert.equal(clipboardManager.hasWindowsCodexQuestionRoute(), false);
+  await assert.rejects(clipboardManager.pasteWindows(null, answerOptions), /selection changed/);
+  assert.equal(calls.length, 2, "consumed answers must not be retried or fall back to chat");
 });
 
 test("explicit Orchestrator target never pastes into a previous agent window", async () => {
@@ -355,10 +402,10 @@ test("explicit Orchestrator target never pastes into a previous agent window", a
       pasteTextToWindowsCodexQuestion: () => assert.fail("must not use Codex question field"),
       pasteText: () => assert.fail("must not paste into foreground window"),
     },
-    selectionManager: { getWinTargetHwnd: async () => "A001" },
+    selectionManager: { getWinTarget: () => assert.fail("Orchestrator must not inspect a previous window") },
   };
   const handler = vm.runInNewContext(`(${callback})`, {
-    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => true,
+    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => true, isRelayTarget: () => false,
     resolveAutoSubmitCommand: () => null,
     debugLogger: { warn() {}, info() {}, debug() {} },
   });
@@ -369,13 +416,109 @@ test("explicit Orchestrator target never pastes into a previous agent window", a
   assert.deepEqual(calls.at(-1), ["answer", "main.py"]);
 });
 
+test("target switches and clear-target disarm a real Relay question until explicitly selected again", async (t) => {
+  const { RelayTarget } = require("../../src/helpers/relayTarget");
+  const path = require("node:path");
+  const directory = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "relay-question-switch-"));
+  const sent = [];
+  const target = new RelayTarget({ statePath: path.join(directory, "state.json"), emit() {}, read: () => [],
+    send: async (message) => { sent.push(message); return { id: `user00000${sent.length}`, seq: sent.length }; },
+  });
+  t.after(() => { clearInterval(target.timer); fs.rmSync(directory, { recursive: true, force: true }); });
+  target.pending["voice-old-question"] = { messageIds: ["user000000"], after: 1,
+    question: { messageId: "relay000002", text: "Which day?", armed: false } };
+  target.confirmQuestion();
+  let relaySelected = true;
+  const source = fs.readFileSync(require.resolve("../../src/helpers/ipcHandlers"), "utf8");
+  const callback = (source.match(/ipcMain\.handle\("paste-text", (async[\s\S]*?)\n {4}\}\);/)[1] + "\n}")
+    .replace("async (event, text, options) =>", "async function (event, text, options)");
+  const handler = vm.runInNewContext(`(${callback})`, {
+    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => false, isRelayTarget: () => relaySelected,
+    resolveAutoSubmitCommand: (text) => text.startsWith("command switch to ")
+      ? { action: "target", requested: text.slice("command switch to ".length) }
+      : text === "command clear target" ? { action: "off" } : null,
+    applyAutoSubmitCommand: (command) => { relaySelected = command.requested === "relay"; return { message: "Selected" }; },
+    debugLogger: { warn() {}, info() {}, debug() {} },
+  });
+  const context = { _relayTarget: target, clipboardManager: {
+    clearWindowsCodexQuestionRoute() {}, hasWindowsCodexQuestionRoute: () => false,
+    pasteText: () => assert.fail("must not paste a Relay request"),
+  } };
+  for (const command of ["command switch to codex", "command switch to relay"]) {
+    assert.equal((await handler.call(context, { sender: {} }, command, { spokenCommandOnly: true })).success, true);
+  }
+  assert.equal(target.answerableQuestion(), null);
+  assert.equal(target.currentQuestion().text, "Which day?");
+  await handler.call(context, { sender: {} }, "New project request", { autoSubmitRequestId: "voice-new-request" });
+  assert.equal(sent[0].kind, "request", "switching back cannot silently turn a new request into the old answer");
+  await handler.call(context, { sender: {} }, "command answer question", { spokenCommandOnly: true });
+  assert.equal(target.answerableQuestion().text, "Which day?");
+  await handler.call(context, { sender: {} }, "command clear target", { spokenCommandOnly: true });
+  assert.equal(target.answerableQuestion(), null);
+  assert.equal(target.currentQuestion().text, "Which day?");
+  target.confirmQuestion();
+  const originalSave = target.save;
+  target.save = () => { throw new Error("disk unavailable"); };
+  const failed = await handler.call(context, { sender: {} }, "command switch to codex", { spokenCommandOnly: true });
+  assert.equal(failed.blocked, true);
+  assert.ok(target.answerableQuestion(), "failed persistence rolls arming back without changing the target");
+  target.save = originalSave;
+});
+
+test("explicit Relay target never pastes, answers only a heard question, and blocks on failure", async () => {
+  const source = fs.readFileSync(require.resolve("../../src/helpers/ipcHandlers"), "utf8");
+  const callback = (source.match(/ipcMain\.handle\("paste-text", (async[\s\S]*?)\n {4}\}\);/)[1] + "\n}")
+    .replace("async (event, text, options) =>", "async function (event, text, options)");
+  const calls = [];
+  let question = null;
+  let failing = false;
+  const context = {
+    _orchestratorTarget: { questionCount: () => assert.fail("Relay must not use the Orchestrator target") },
+    _relayTarget: {
+      questionCount: () => question ? 1 : 0,
+      answerableQuestion: () => question?.armed ? question : null,
+      confirmQuestion: () => question && Object.assign(question, { armed: true }),
+      submit: async (text, id) => {
+        if (failing) throw new Error("python was not found");
+        calls.push(["submit", text, id]);
+        return { requestId: id };
+      },
+      answer: async (text) => { calls.push(["answer", text]); return "voice-1"; },
+    },
+    clipboardManager: {
+      hasWindowsCodexQuestionRoute: () => true,
+      pasteTextToWindowsCodexQuestion: () => assert.fail("must not use Codex question field"),
+      pasteText: () => assert.fail("must not paste into foreground window"),
+      focusWindowsCodexQuestion: () => assert.fail("must not focus a Codex question"),
+    },
+    selectionManager: { getWinTarget: () => assert.fail("Relay must not inspect a previous window") },
+  };
+  const handler = vm.runInNewContext(`(${callback})`, {
+    process, isHermesCliTarget: () => false, isOrchestratorTarget: () => false, isRelayTarget: () => true,
+    resolveAutoSubmitCommand: () => null,
+    debugLogger: { warn() {}, info() {}, debug() {} },
+  });
+  const sent = await handler.call(context, { sender: {} }, "Plan my afternoon", { autoSubmitRequestId: "voice-1" });
+  assert.deepEqual([sent.success, sent.directTarget, sent.requestId], [true, "relay", "voice-1"]);
+  question = { requestId: "voice-1", messageId: "relay0000002", text: "Which day?", armed: false };
+  await handler.call(context, { sender: {} }, "Another request", { autoSubmitRequestId: "voice-2" });
+  assert.deepEqual(calls.at(-1), ["submit", "Another request", "voice-2"], "an unarmed question must not capture dictation");
+  const asked = await handler.call(context, { sender: {} }, "command answer question", { spokenCommandOnly: true });
+  assert.equal(asked.message, "Relay asked: Which day? Say your answer next.");
+  await handler.call(context, { sender: {} }, "Friday", {});
+  assert.deepEqual(calls.at(-1), ["answer", "Friday"]);
+  question = null;
+  assert.equal((await handler.call(context, { sender: {} }, "command answer the question", { spokenCommandOnly: true })).message,
+    "There is no Relay question waiting.");
+  failing = true;
+  const blocked = await handler.call(context, { sender: {} }, "Will this send?", { autoSubmitRequestId: "voice-3" });
+  assert.deepEqual([blocked.success, blocked.blocked, blocked.message],
+    [false, true, "Relay unavailable: python was not found"]);
+});
+
 test("renderer answer command discards its entire utterance on successful or failed focus", async () => {
   const source = fs.readFileSync(require.resolve("../../src/hooks/useAudioRecording"), "utf8");
-  const start = source.indexOf("const handleSpokenTranscriptCommand = useCallback(");
-  const end = source.indexOf("}, [setHandsFreePaused", start);
-  assert.ok(start >= 0 && end > start, "spoken command callback seam exists");
-  const body = source.slice(start, end + 1);
-  const callback = body.slice(body.indexOf("async (text, settings)"));
+  const callback = extractFunctionSource(source, "handleSpokenTranscriptCommand");
   for (const success of [true, false]) {
     const calls = [];
     const handler = vm.runInNewContext(`(${callback})`, {

@@ -118,7 +118,9 @@ class DebugLogger {
 
   resolveConsoleLogging() {
     // Packaged Windows apps can inherit the launching shell's standard handles.
-    return process.platform !== "win32" || !hasElectronApp() || !app.isPackaged || hasConsoleLogOptIn();
+    return (
+      process.platform !== "win32" || !hasElectronApp() || !app.isPackaged || hasConsoleLogOptIn()
+    );
   }
 
   refreshLogLevel() {
@@ -436,4 +438,3 @@ class DebugLogger {
 const debugLogger = new DebugLogger();
 
 module.exports = debugLogger;
-

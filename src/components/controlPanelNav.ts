@@ -7,7 +7,14 @@ import { isAgentAllowed, isPolicyActionAllowed } from "../stores/policyRules";
 import { usePolicyStore } from "../stores/policyStore";
 
 export type ControlPanelView =
-  "home" | "insights" | "chat" | "personal-notes" | "dictionary" | "upload" | "integrations" | "hands-free";
+  | "home"
+  | "insights"
+  | "chat"
+  | "personal-notes"
+  | "dictionary"
+  | "upload"
+  | "integrations"
+  | "hands-free";
 
 export interface ControlPanelNavItem {
   id: ControlPanelView;

@@ -29,8 +29,7 @@ function parsesAsJsonValue(text) {
   const trimmed = text.trim();
   const first = trimmed[0];
   const last = trimmed[trimmed.length - 1];
-  const looksStructural =
-    (first === "{" && last === "}") || (first === "[" && last === "]");
+  const looksStructural = (first === "{" && last === "}") || (first === "[" && last === "]");
   if (!looksStructural) return false;
   try {
     const parsed = JSON.parse(trimmed);

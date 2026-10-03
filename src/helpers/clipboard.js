@@ -50,11 +50,7 @@ const DEFAULT_AUTO_SUBMIT_EXES = [
   "codium.exe",
 ];
 
-const VS_CODE_AUTO_SUBMIT_EXES = new Set([
-  "code.exe",
-  "code - insiders.exe",
-  "codium.exe",
-]);
+const VS_CODE_AUTO_SUBMIT_EXES = new Set(["code.exe", "code - insiders.exe", "codium.exe"]);
 // Cursor is a VS Code fork, so its agent pane is reachable with the same
 // composer-focus machinery — only the tab name and the accessible-name
 // patterns differ. It gets its own mode rather than reusing a VS Code one so
@@ -74,7 +70,9 @@ const VS_CODE_CHAT_MODE_LABELS = {
 };
 
 function normalizeVsCodeAutoSubmitMode(targetMode) {
-  const mode = String(targetMode || "").trim().toLowerCase();
+  const mode = String(targetMode || "")
+    .trim()
+    .toLowerCase();
   return mode === "vscode-terminal" ? "vscode-codex-chat" : mode;
 }
 
@@ -1185,18 +1183,19 @@ class ClipboardManager {
   }
 
   async pasteWindows(originalClipboard, options = {}) {
-    if (options.questionAnswer &&
-        (!this.hasWindowsCodexQuestionRoute() || this.codexQuestionRoute !== options.questionRoute)) {
-      throw new Error("Question selection changed while your dictation was waiting. Your text is on the clipboard. Say command answer question to retry.");
+    if (
+      options.questionAnswer &&
+      (!this.hasWindowsCodexQuestionRoute() || this.codexQuestionRoute !== options.questionRoute)
+    ) {
+      throw new Error(
+        "Question selection changed while your dictation was waiting. Your text is on the clipboard. Say command answer question to retry."
+      );
     }
     if (this.hasWindowsCodexQuestionRoute()) {
       return this._pasteWindowsCodexQuestion(originalClipboard, options);
     }
     const fastPastePath = this.resolveWindowsFastPasteBinary();
-    let shouldAutoSubmit = await this._shouldAutoSubmitWindowsTarget(
-      options.targetWindow,
-      options
-    );
+    let shouldAutoSubmit = await this._shouldAutoSubmitWindowsTarget(options.targetWindow, options);
     const targetMode = normalizeVsCodeAutoSubmitMode(shouldAutoSubmit?.targetMode);
     const windowExe = (shouldAutoSubmit?.exeName || "").toLowerCase();
     const configuredExes = this._getConfiguredWindowsAutoSubmitTargetExes();
@@ -1225,6 +1224,7 @@ class ClipboardManager {
       const result = await this.pasteWithNircmdOrPowerShell(originalClipboard, {
         ...options,
         targetWindow: shouldAutoSubmit.targetWindow,
+        verifiedChatTarget: shouldAutoSubmit,
       });
       if (shouldAutoSubmit.pressEnterAfterTargetPaste !== false) {
         await this._sendWindowsEnter(shouldAutoSubmit);
@@ -1248,8 +1248,11 @@ class ClipboardManager {
     const { targetMode, targetWindow } = autoSubmitInfo;
     const tryWindow = async (hwnd) => {
       let focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
-      if (!focus.success && isCursorAgentAutoSubmitMode(targetMode) &&
-          await this._openWindowsCursorAgentPane(hwnd)) {
+      if (
+        !focus.success &&
+        isCursorAgentAutoSubmitMode(targetMode) &&
+        (await this._openWindowsCursorAgentPane(hwnd))
+      ) {
         await new Promise((resolve) => setTimeout(resolve, 600));
         focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
       }
@@ -1267,8 +1270,8 @@ class ClipboardManager {
     // VS Code's separate Agents window shares Code.exe with its editor windows
     // but does not contain the Codex/Claude extension composer. Check other
     // windows for the selected provider before reporting a paste failure.
-    const targetExes = (autoSubmitInfo.allowedExes || [autoSubmitInfo.exeName]).filter(
-      (exe) => chatModeMatchesWindowExe(targetMode, exe)
+    const targetExes = (autoSubmitInfo.allowedExes || [autoSubmitInfo.exeName]).filter((exe) =>
+      chatModeMatchesWindowExe(targetMode, exe)
     );
     const windows = await this._findWindowsTargetWindowsByExe(targetExes);
     for (const hwnd of windows) {
@@ -1354,8 +1357,20 @@ if ([CursorAgentPaneFocus]::GetForegroundWindow() -ne $hwnd) { exit 0 }
 Write-Output 'opened'
 `;
     return new Promise((resolve) => {
-      const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-        "-ExecutionPolicy", "Bypass", "-Command", script], { windowsHide: true });
+      const child = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          script,
+        ],
+        { windowsHide: true }
+      );
       let output = "";
       let settled = false;
       const finish = () => {
@@ -1364,11 +1379,15 @@ Write-Output 'opened'
         clearTimeout(timer);
         resolve(output.trim() === "opened");
       };
-      child.stdout?.on("data", (data) => { output += data.toString(); });
+      child.stdout?.on("data", (data) => {
+        output += data.toString();
+      });
       child.on("error", finish);
       child.on("close", finish);
       const timer = setTimeout(() => {
-        try { killProcess(child, "SIGKILL"); } catch {}
+        try {
+          killProcess(child, "SIGKILL");
+        } catch {}
         finish();
       }, 2500);
     });
@@ -1403,29 +1422,76 @@ Write-Output 'opened'
     return this.runClipboardOperation(async () => {
       this.clearWindowsCodexQuestionRoute();
       if (process.platform !== "win32" || !isCodexQuestionTarget()) {
-        return { success: false, blocked: true, message: "Switch to Codex first, then say command answer question." };
+        return {
+          success: false,
+          blocked: true,
+          message: "Switch to Codex first, then say command answer question.",
+        };
       }
       // A failed or expired answer attempt stays blocked until the user repeats
       // this command or switches targets. A later answer must not fall into chat.
       const route = { targetSignature: questionTargetSignature(), blocked: true };
       this.codexQuestionRoute = route;
-      const windows = await this._findWindowsTargetWindowsByExe(this._getConfiguredWindowsAutoSubmitTargetExes());
-      const preferred = String(capturedWindow || "").replace(/^0x/i, "").toLowerCase();
+      const windows = await this._findWindowsTargetWindowsByExe(
+        this._getConfiguredWindowsAutoSubmitTargetExes()
+      );
+      const preferred = String(capturedWindow || "")
+        .replace(/^0x/i, "")
+        .toLowerCase();
       // Do not guess between conversations in different VS Code windows.
-      const targetWindow = windows.find((hwnd) => hwnd.toLowerCase() === preferred) ||
+      const targetWindow =
+        windows.find((hwnd) => hwnd.toLowerCase() === preferred) ||
         (windows.length === 1 ? windows[0] : null);
       if (!targetWindow) {
-        debugLogger.warn("Codex question selection held", { reason: "question_window_not_verified" }, "clipboard");
-        return { success: false, blocked: true, message: "Open the Codex question in the active editor, then repeat command answer question. Dictation is held until you retry or switch targets." };
+        debugLogger.warn(
+          "Codex question selection held",
+          { reason: "question_window_not_verified" },
+          "clipboard"
+        );
+        return {
+          success: false,
+          blocked: true,
+          message:
+            "Open the Codex question in the active editor, then repeat command answer question. Dictation is held until you retry or switch targets.",
+        };
       }
-      const focus = await this._runWindowsCodexQuestion(targetWindow).catch(() => ({ success: false }));
-      if (!focus.success || this.codexQuestionRoute !== route || route.targetSignature !== questionTargetSignature()) {
-        debugLogger.warn("Codex question selection held", { reason: focus.error || "question_not_verified" }, "clipboard");
-        return { success: false, blocked: true, message: "I couldn't verify one visible Codex question answer field. Open the question, then repeat command answer question, or switch targets to resume ordinary dictation." };
+      const focus = await this._runWindowsCodexQuestion(targetWindow).catch(() => ({
+        success: false,
+      }));
+      if (
+        !focus.success ||
+        this.codexQuestionRoute !== route ||
+        route.targetSignature !== questionTargetSignature()
+      ) {
+        debugLogger.warn(
+          "Codex question selection held",
+          { reason: focus.error || "question_not_verified" },
+          "clipboard"
+        );
+        return {
+          success: false,
+          blocked: true,
+          message:
+            "I couldn't verify one visible Codex question answer field. Open the question, then repeat command answer question, or switch targets to resume ordinary dictation.",
+        };
       }
-      Object.assign(route, { targetWindow, identity: focus.identity, expiresAt: Date.now() + QUESTION_ROUTE_TTL_MS, blocked: false });
-      debugLogger.info("Codex question answer selected", { expiresInMs: QUESTION_ROUTE_TTL_MS }, "clipboard");
-      return { success: true, questionFocused: true, message: "Question answer selected. Your next dictation will fill it without sending. Repeat command answer question for another dictation." };
+      Object.assign(route, {
+        targetWindow,
+        identity: focus.identity,
+        expiresAt: Date.now() + QUESTION_ROUTE_TTL_MS,
+        blocked: false,
+      });
+      debugLogger.info(
+        "Codex question answer selected",
+        { expiresInMs: QUESTION_ROUTE_TTL_MS },
+        "clipboard"
+      );
+      return {
+        success: true,
+        questionFocused: true,
+        message:
+          "Question answer selected. Your next dictation will fill it without sending. Repeat command answer question for another dictation.",
+      };
     });
   }
 
@@ -1437,13 +1503,20 @@ Write-Output 'opened'
     const route = this.codexQuestionRoute;
     if (!route || route.blocked || Date.now() >= route.expiresAt) {
       if (route) route.blocked = true;
-      throw new Error("Question answer routing needs to be selected again. Say command answer question to retry, or command switch to Codex to resume normal chat. Your text is on the clipboard.");
+      throw new Error(
+        "Question answer routing needs to be selected again. Say command answer question to retry, or command switch to Codex to resume normal chat. Your text is on the clipboard."
+      );
     }
     // Consume before any await to prevent a retry from inserting the answer twice.
     route.blocked = true;
-    const result = await this._runWindowsCodexQuestion(route.targetWindow, { action: "paste", identity: route.identity });
+    const result = await this._runWindowsCodexQuestion(route.targetWindow, {
+      action: "paste",
+      identity: route.identity,
+    });
     if (!result.success || result.identity !== route.identity) {
-      throw new Error("The selected question changed or could not be focused. Your text is on the clipboard. Repeat command answer question to retry, or command switch to Codex to resume normal chat.");
+      throw new Error(
+        "The selected question changed or could not be focused. Your text is on the clipboard. Repeat command answer question to retry, or command switch to Codex to resume normal chat."
+      );
     }
     if (this.codexQuestionRoute === route) this.clearWindowsCodexQuestionRoute();
     return {
@@ -1479,7 +1552,10 @@ Write-Output 'opened'
     const targetExes = this._getConfiguredWindowsAutoSubmitTargetExes();
     if (targetExes.length === 0) return null;
 
-    let resolvedTargetWindow = await this._findWindowsMainWindowByExe(targetExes, capturedTargetWindow);
+    let resolvedTargetWindow = await this._findWindowsMainWindowByExe(
+      targetExes,
+      capturedTargetWindow
+    );
     if (!resolvedTargetWindow) {
       // A target the user just switched to may not be running yet. When the
       // target declares a launch path, start it and wait for its window
@@ -1494,7 +1570,10 @@ Write-Output 'opened'
       return null;
     }
 
-    if (String(resolvedTargetWindow).toLowerCase() !== String(capturedTargetWindow || "").toLowerCase()) {
+    if (
+      String(resolvedTargetWindow).toLowerCase() !==
+      String(capturedTargetWindow || "").toLowerCase()
+    ) {
       this.safeLog("Routing paste to configured auto-submit target", {
         capturedTargetWindow,
         resolvedTargetWindow,
@@ -1557,7 +1636,9 @@ Write-Output 'opened'
 
   async _findWindowsMainWindowByExe(targetExes, preferredWindow = null) {
     const windows = await this._findWindowsTargetWindowsByExe(targetExes);
-    const preferred = String(preferredWindow || "").replace(/^0x/i, "").toLowerCase();
+    const preferred = String(preferredWindow || "")
+      .replace(/^0x/i, "")
+      .toLowerCase();
     return windows.find((hwnd) => hwnd.toLowerCase() === preferred) || windows[0] || null;
   }
 
@@ -1644,7 +1725,12 @@ $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index
         settled = true;
         clearTimeout(timer);
         resolve(
-          code === 0 ? stdout.trim().split(/\s+/).filter((hwnd) => /^[0-9a-f]+$/i.test(hwnd)) : []
+          code === 0
+            ? stdout
+                .trim()
+                .split(/\s+/)
+                .filter((hwnd) => /^[0-9a-f]+$/i.test(hwnd))
+            : []
         );
       };
 
@@ -1692,9 +1778,7 @@ $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index
       .split(",")
       .map((exe) => exe.trim().toLowerCase())
       .filter(Boolean);
-    const targetMode = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "")
-      .trim()
-      .toLowerCase();
+    const targetMode = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "").trim().toLowerCase();
     const allowedExes = new Set(targetExes.length > 0 ? targetExes : DEFAULT_AUTO_SUBMIT_EXES);
     const normalizedExeName = (exeName || "").toLowerCase();
     const shellExes = new Set(["powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe"]);
@@ -1719,16 +1803,18 @@ $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index
       (inferredCursorAgentMode ? CURSOR_AGENT_AUTO_SUBMIT_MODE : "");
     // A leftover Cursor mode after a Discord switch must not drive composer
     // focus or spoken status — the window hunt already used allowedExes.
-    info.targetMode = chatModeMatchesWindowExe(resolvedMode, normalizedExeName)
-      ? resolvedMode
-      : "";
-    info.enabled = allowedExes.has(normalizedExeName) || (shellExes.has(normalizedExeName) && !!matchedAncestor);
+    info.targetMode = chatModeMatchesWindowExe(resolvedMode, normalizedExeName) ? resolvedMode : "";
+    info.enabled =
+      allowedExes.has(normalizedExeName) || (shellExes.has(normalizedExeName) && !!matchedAncestor);
     info.reason = info.enabled
       ? matchedAncestor
         ? "matched_editor_parent_process"
         : "matched_target_exe"
       : "target_exe_not_allowed";
-    this.safeLog(info.enabled ? "Auto-submit enabled for Windows target" : "Auto-submit skipped", info);
+    this.safeLog(
+      info.enabled ? "Auto-submit enabled for Windows target" : "Auto-submit skipped",
+      info
+    );
     return info;
   }
 
@@ -1863,7 +1949,7 @@ $names -join ','
   _focusWindowsVsCodeChatComposer(targetWindow, targetMode = "vscode-codex-chat") {
     return new Promise((resolve) => {
       const hwndHex = String(targetWindow || "").replace(/^0x/i, "");
-      if (!hwndHex) {
+      if (!/^[0-9a-f]{1,16}$/i.test(hwndHex)) {
         resolve({ success: false, error: "Missing VS Code window handle." });
         return;
       }
@@ -1880,6 +1966,8 @@ using System;
 using System.Runtime.InteropServices;
 public static class User32VsCodeChatComposerFocus {
   [DllImport("user32.dll")]
+  public static extern bool IsWindow(IntPtr hWnd);
+  [DllImport("user32.dll")]
   public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")]
   public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
@@ -1887,10 +1975,52 @@ public static class User32VsCodeChatComposerFocus {
   public static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll")]
   public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("kernel32.dll")]
+  public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")]
+  public static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr processId);
+  [DllImport("user32.dll")]
+  public static extern bool AttachThreadInput(uint from, uint to, bool attach);
+  [DllImport("user32.dll")]
+  public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")]
+  public static extern IntPtr SetFocus(IntPtr hWnd);
+  [DllImport("user32.dll")]
+  public static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")]
   public static extern bool SetCursorPos(int X, int Y);
   [DllImport("user32.dll")]
   public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+  // Match the native fast-paste helper's foreground restoration. A background
+  // PowerShell process cannot always activate another app with a bare call.
+  // Attach only for activation, never across UIA discovery or simulated input.
+  public static bool RestoreForegroundWindow(IntPtr target) {
+    if (!IsWindow(target)) return false;
+    if (GetForegroundWindow() == target) return true;
+    // SW_RESTORE would also unmaximize/unsnap an already visible editor.
+    if (IsIconic(target)) ShowWindowAsync(target, 9);
+    SetForegroundWindow(target);
+    if (GetForegroundWindow() == target) return true;
+    uint current = GetCurrentThreadId();
+    uint targetThread = GetWindowThreadProcessId(target, IntPtr.Zero);
+    IntPtr foreground = GetForegroundWindow();
+    uint foregroundThread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, IntPtr.Zero);
+    bool targetAttached = false;
+    bool foregroundAttached = false;
+    try {
+      if (targetThread != 0 && targetThread != current)
+        targetAttached = AttachThreadInput(current, targetThread, true);
+      if (foregroundThread != 0 && foregroundThread != current && foregroundThread != targetThread)
+        foregroundAttached = AttachThreadInput(current, foregroundThread, true);
+      BringWindowToTop(target);
+      SetForegroundWindow(target);
+      SetFocus(target);
+    } finally {
+      if (foregroundAttached) AttachThreadInput(current, foregroundThread, false);
+      if (targetAttached) AttachThreadInput(current, targetThread, false);
+    }
+    return GetForegroundWindow() == target;
+  }
 }
 "@
 $mouseLeftDown = 0x0002
@@ -1905,12 +2035,12 @@ switch ($targetMode) {
   default { $targetTabName = 'Codex'; $targetLabel = 'Codex' }
 }
 $hwnd = [IntPtr]([Convert]::ToInt64('${escapedHwnd}', 16))
-# SW_RESTORE also unmaximizes/unsnaps visible windows. Restore only a
-# minimized target; focusing an open editor must preserve its layout.
-if ([User32VsCodeChatComposerFocus]::IsIconic($hwnd)) {
-  [void][User32VsCodeChatComposerFocus]::ShowWindowAsync($hwnd, 9)
+# Physical modifiers can change a subsequent tab click or paste. Do not
+# synthesize key releases or rely on state reset by AttachThreadInput.
+foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
+  if (([User32VsCodeChatComposerFocus]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { Write-Output "ERROR modifier_key_down"; exit 0 }
 }
-[void][User32VsCodeChatComposerFocus]::SetForegroundWindow($hwnd)
+[void][User32VsCodeChatComposerFocus]::RestoreForegroundWindow($hwnd)
 Start-Sleep -Milliseconds 120
 if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd) { Write-Output "ERROR target_not_foreground"; exit 0 }
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
@@ -1959,6 +2089,10 @@ function Select-TargetTab($rootElement, $tabName) {
   # Codex/Claude tab must stay open so its composer remains discoverable.
   if ($tabMatch.Class -match '\\b(active|selected|checked)\\b') {
     return ("tab_already_selected name={0}" -f $tabMatch.Name)
+  }
+  if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd) { throw "target_not_foreground" }
+  foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
+    if (([User32VsCodeChatComposerFocus]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { throw "modifier_key_down" }
   }
   [void][User32VsCodeChatComposerFocus]::SetCursorPos($tabMatch.X, $tabMatch.Y)
   [User32VsCodeChatComposerFocus]::mouse_event($mouseLeftDown, 0, 0, 0, [UIntPtr]::Zero)
@@ -2120,11 +2254,14 @@ try {
       const hwndHex = String(autoSubmitInfo.targetWindow || "").replace(/^0x/i, "");
       const chatTarget = isVsCodeChatAutoSubmitMode(autoSubmitInfo.targetMode);
       const runtimeId = String(autoSubmitInfo.composerRuntimeId || "");
-      const failure = () => new Error(
-        "Auto-send could not be confirmed. Your text may already be in the composer. Check it before sending again."
-      );
-      if (!/^[0-9a-f]{1,16}$/i.test(hwndHex) ||
-          (chatTarget && !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId))) {
+      const failure = () =>
+        new Error(
+          "Auto-send could not be confirmed. Your text may already be in the composer. Check it before sending again."
+        );
+      if (
+        !/^[0-9a-f]{1,16}$/i.test(hwndHex) ||
+        (chatTarget && !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId))
+      ) {
         reject(failure());
         return;
       }
@@ -2143,17 +2280,28 @@ try {
           `$ErrorActionPreference = 'Stop'; Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class KB { ` +
           `[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo); ` +
           `[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); ` +
+          `[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key); ` +
           `[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); }'; ` +
           `$hwnd = [IntPtr]([Convert]::ToInt64('${hwndHex}', 16)); ` +
           `[void][KB]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 40; ` +
           `${composerCheck}if ([KB]::GetForegroundWindow() -ne $hwnd) { exit 2 }; ` +
+          `foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) { if (([KB]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { exit 4 } }; ` +
           `[KB]::keybd_event(0x0D, 0, 0, 0); Start-Sleep -Milliseconds 30; ` +
           `[KB]::keybd_event(0x0D, 0, 2, 0); Write-Output 'ENTER_SENT'`;
         let child;
         try {
           child = spawn(
             "powershell.exe",
-            ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script],
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-WindowStyle",
+              "Hidden",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-Command",
+              script,
+            ],
             { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }
           );
         } catch {
@@ -2212,7 +2360,11 @@ try {
     const targetWindow = await this.resolveWindowsConfiguredAutoSubmitTargetWindow();
     const opened = await this._openWindowsProtocolUrl(open.url);
     if (!opened.success) {
-      return { success: false, error: opened.error || "discord_protocol_open_failed", method: open.method };
+      return {
+        success: false,
+        error: opened.error || "discord_protocol_open_failed",
+        method: open.method,
+      };
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
@@ -2250,9 +2402,7 @@ try {
           child.on("error", (error) => finish({ success: false, error: error.message }));
           child.on("close", (code) =>
             finish(
-              code === 0
-                ? { success: true }
-                : { success: false, error: `start exited ${code}` }
+              code === 0 ? { success: true } : { success: false, error: `start exited ${code}` }
             )
           );
         });
@@ -2261,7 +2411,9 @@ try {
 
   _clickWindowsDiscordNamedButton(targetWindow, buttonName) {
     return new Promise((resolve) => {
-      const hwndHex = String(targetWindow || "").replace(/^0x/i, "").replace(/'/g, "''");
+      const hwndHex = String(targetWindow || "")
+        .replace(/^0x/i, "")
+        .replace(/'/g, "''");
       const escapedName = String(buttonName || "").replace(/'/g, "''");
       if (!hwndHex || !escapedName) {
         resolve({ success: false, error: "invalid_target_window" });
@@ -2312,7 +2464,16 @@ Start-Sleep -Milliseconds 50
 `;
       const child = spawn(
         "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", script],
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle",
+          "Hidden",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          script,
+        ],
         { windowsHide: true }
       );
       let stdout = "";
@@ -2333,7 +2494,10 @@ Start-Sleep -Milliseconds 50
           parsed,
           stderr: stderr.trim() || undefined,
         });
-        resolve({ success: Boolean(parsed?.success), error: parsed?.error || stderr.trim() || undefined });
+        resolve({
+          success: Boolean(parsed?.success),
+          error: parsed?.error || stderr.trim() || undefined,
+        });
       };
       child.stdout?.on("data", (data) => {
         stdout += data.toString();
@@ -2443,6 +2607,8 @@ Start-Sleep -Milliseconds 50
   }
 
   async pasteWithNircmdOrPowerShell(originalClipboard, options = {}) {
+    // nircmd emits global Ctrl+V without checking the selected composer.
+    if (options.verifiedChatTarget) return this.pasteWithPowerShell(originalClipboard, options);
     const nircmdPath = this.getNircmdPath();
     if (nircmdPath) {
       return this.pasteWithNircmd(nircmdPath, originalClipboard, options);
@@ -2528,6 +2694,43 @@ Start-Sleep -Milliseconds 50
     return new Promise((resolve, reject) => {
       const pasteDelay = PASTE_DELAYS.win32_pwsh;
       const restoreDelay = RESTORE_DELAYS.win32_pwsh;
+      const chatTarget = options.verifiedChatTarget;
+      let script =
+        "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.SendKeys]::SendWait('^v')";
+      if (chatTarget) {
+        const hwnd = String(chatTarget.targetWindow || "").replace(/^0x/i, "");
+        const runtimeId = String(chatTarget.composerRuntimeId || "");
+        if (!/^[0-9a-f]{1,16}$/i.test(hwnd) || !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId)) {
+          reject(
+            new Error(
+              "The selected chat composer could not be verified. Your text is on the clipboard."
+            )
+          );
+          return;
+        }
+        script = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class ChatPasteWindow {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+}
+"@
+$hwnd = [IntPtr]([Convert]::ToInt64('${hwnd}', 16))
+$focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+if ($null -eq $focused -or -not $focused.Current.HasKeyboardFocus -or ($focused.GetRuntimeId() -join ',') -ne '${runtimeId}') { exit 3 }
+foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
+  if (([ChatPasteWindow]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { exit 4 }
+}
+if ([ChatPasteWindow]::GetForegroundWindow() -ne $hwnd) { exit 2 }
+[System.Windows.Forms.SendKeys]::SendWait('^v')
+Write-Output 'PASTE_SENT'
+`;
+      }
 
       setTimeout(() => {
         let hasTimedOut = false;
@@ -2545,12 +2748,16 @@ Start-Sleep -Milliseconds 50
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.SendKeys]::SendWait('^v')",
+            script,
           ],
           { windowsHide: true }
         );
 
         let errorOutput = "";
+        let output = "";
+        pasteProcess.stdout?.on("data", (data) => {
+          output = (output + data.toString()).slice(0, 128);
+        });
 
         pasteProcess.stderr.on("data", (data) => {
           errorOutput += data.toString();
@@ -2562,7 +2769,7 @@ Start-Sleep -Milliseconds 50
 
           const elapsed = Date.now() - startTime;
 
-          if (code === 0) {
+          if (code === 0 && (!chatTarget || output.trim() === "PASTE_SENT")) {
             this.safeLog(`✅ PowerShell paste success`, {
               elapsedMs: elapsed,
               restoreDelayMs: restoreDelay,
@@ -2585,7 +2792,11 @@ Start-Sleep -Milliseconds 50
             });
             reject(
               new Error(
-                `Windows paste failed with code ${code}. Text is copied to clipboard - please paste manually with Ctrl+V.`
+                chatTarget
+                  ? [2, 3, 4].includes(code)
+                    ? "The selected chat composer lost focus or a modifier key is held. Nothing was pasted. Your text is on the clipboard."
+                    : "Chat paste could not be confirmed. Check the composer before retrying. Your text is on the clipboard."
+                  : `Windows paste failed with code ${code}. Text is copied to clipboard - please paste manually with Ctrl+V.`
               )
             );
           }
@@ -2614,7 +2825,9 @@ Start-Sleep -Milliseconds 50
           pasteProcess.removeAllListeners();
           reject(
             new Error(
-              "Paste operation timed out. Text is copied to clipboard - please paste manually with Ctrl+V."
+              chatTarget
+                ? "Chat paste timed out and may have completed. Check the composer before retrying. Your text is on the clipboard."
+                : "Paste operation timed out. Text is copied to clipboard - please paste manually with Ctrl+V."
             )
           );
         }, 5000);

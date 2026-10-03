@@ -8,8 +8,11 @@ const RESPONSE_CHANNELS = {
   "cursor-response-ready": "cursor",
   "hermes-response-ready": "hermes",
   "orchestrator-response-ready": "orchestrator",
+  "relay-response-ready": "relay",
   "discord-response-ready": "discord",
 };
+// Mailbox-backed targets: replies are saved before acknowledgment and carry a type.
+const DURABLE_KINDS = new Set(["orchestrator", "relay"]);
 const active = (item) => ["pending", "queued", "reading"].includes(item.status);
 const clean = (value, max = 512) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
@@ -86,7 +89,11 @@ class HandsFreeSession extends EventEmitter {
     const text = boundReadbackText(payload.text);
     if (!Object.values(RESPONSE_CHANNELS).includes(kind) || !text) return null;
     const sourceEventId = clean(payload.sourceEventId, 256);
-    if (sourceEventId && this.items.some((item) => item.sourceEventId === sourceEventId)) return null;
+    if (
+      sourceEventId &&
+      this.items.some((item) => item.kind === kind && item.sourceEventId === sourceEventId)
+    )
+      return null;
     const speaker = helperMetadata(kind, payload);
     // Never turn a malformed helper summary into an ordinary lead reply.
     if (!speaker) return null;
@@ -108,9 +115,12 @@ class HandsFreeSession extends EventEmitter {
       sourceEventId,
       // Restart recovery belongs in the inbox, not automatic speech. Preserve
       // this through normalization; explicit replay uses its own dispatch path.
-      ...(kind === "orchestrator" ? { recovered: payload.recovered === true } : {}),
-      responseType: kind === "orchestrator" && ["question", "failure"].includes(payload.responseType)
-        ? payload.responseType : "final",
+      ...(DURABLE_KINDS.has(kind) ? { recovered: payload.recovered === true } : {}),
+      responseType:
+        ["orchestrator", "codex", "relay"].includes(kind) &&
+        ["question", "failure"].includes(payload.responseType)
+          ? payload.responseType
+          : "final",
       sessionId,
       conversationId,
       ...speaker,
@@ -125,14 +135,15 @@ class HandsFreeSession extends EventEmitter {
           ? "filtered"
           : "pending",
     };
-    if (kind === "orchestrator") {
+    if (DURABLE_KINDS.has(kind)) {
       try {
         if (!this.archive) throw new Error("Local readback storage is unavailable.");
-        // Commit before acknowledging the gateway event. A reply survives an app
-        // restart until the user reads or deliberately skips it.
+        if (sourceEventId && this.archive.findSourceEvent?.(kind, sourceEventId)) return null;
+        // Commit before acknowledging the gateway or mailbox event. A reply survives
+        // an app restart until the user reads or deliberately skips it.
         item.archiveKey = this.archive.save(item);
       } catch (error) {
-        this.archiveError = "An Orchestrator reply could not be saved. Check local readback storage.";
+        this.archiveError = `${kind === "relay" ? "A Relay" : "An Orchestrator"} reply could not be saved. Check local readback storage.`;
         this.changed();
         throw error;
       }
@@ -260,6 +271,13 @@ class HandsFreeSession extends EventEmitter {
       this.archiveDamagedCount = 0;
     }
     for (const item of saved) {
+      if (
+        item.sourceEventId &&
+        this.items.some(
+          (existing) => existing.kind === item.kind && existing.sourceEventId === item.sourceEventId
+        )
+      )
+        continue;
       item.status = "pending";
       item.attempt++;
       this.items.push(item);

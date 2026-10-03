@@ -6,10 +6,23 @@ const Module = require("node:module");
 
 const loopbackModulePath = require.resolve("../../src/helpers/oauthLoopbackFlow.js");
 const originalLoad = Module._load;
+const browserRequests = [];
 
 function loadLoopback() {
   delete require.cache[loopbackModulePath];
   Module._load = function loadWithElectronMock(request, parent, isMain) {
+    // Mock the actual browser boundary. The Windows implementation launches
+    // Explorer directly, so an Electron shell stub alone opens real tabs.
+    if (request === "./externalUrlOpener" && parent?.filename === loopbackModulePath) {
+      return {
+        openExternalUrl: async (url) => {
+          browserRequests.push(url);
+        },
+      };
+    }
+    if (request === "child_process" || request === "node:child_process") {
+      throw new Error("OAuth flow tests must not load process-launching helpers");
+    }
     if (request === "electron") {
       return { shell: { openExternal() {} } };
     }
@@ -184,9 +197,7 @@ async function parkPartialRequest(redirectUri, server) {
 
   return {
     complete: (path) => {
-      socket.end(
-        `${path} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nConnection: close\r\n\r\n`
-      );
+      socket.end(`${path} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nConnection: close\r\n\r\n`);
       return status;
     },
     destroy: () => socket.destroy(),
@@ -194,6 +205,7 @@ async function parkPartialRequest(redirectUri, server) {
 }
 
 test("a callback with a code and the wrong state rejects immediately", async () => {
+  const browserRequestCount = browserRequests.length;
   const { flow, getRedirectUri } = startFlow();
   const redirectUri = await waitForListen(getRedirectUri);
   const started = Date.now();
@@ -205,6 +217,7 @@ test("a callback with a code and the wrong state rejects immediately", async () 
   assert.equal(response.status, 400);
 
   await rejected;
+  assert.deepEqual(browserRequests.slice(browserRequestCount), ["https://example.test/auth"]);
   assert.ok(Date.now() - started < 5000, "must not wait for the 120s timeout");
 });
 
@@ -244,13 +257,8 @@ test("a provider error query still fails the flow immediately", async () => {
 });
 
 test("a late state mismatch cannot reject a valid callback already in progress", async () => {
-  const {
-    flow,
-    getRedirectUri,
-    getState,
-    callbackStarted,
-    releaseHandleCallback,
-  } = startBlockedFlow();
+  const { flow, getRedirectUri, getState, callbackStarted, releaseHandleCallback } =
+    startBlockedFlow();
   const redirectUri = await waitForListen(getRedirectUri);
   const flowOutcome = flow.then(
     () => "resolved",
@@ -284,13 +292,8 @@ test("a late state mismatch cannot reject a valid callback already in progress",
 });
 
 test("a late malformed request cannot reject a valid callback already in progress", async () => {
-  const {
-    flow,
-    getRedirectUri,
-    getState,
-    callbackStarted,
-    releaseHandleCallback,
-  } = startBlockedFlow();
+  const { flow, getRedirectUri, getState, callbackStarted, releaseHandleCallback } =
+    startBlockedFlow();
   const redirectUri = await waitForListen(getRedirectUri);
   const flowOutcome = flow.then(
     () => "resolved",

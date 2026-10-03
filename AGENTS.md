@@ -1,5 +1,13 @@
 # Shared Agent Skills
 
+## Incoming Relay requests
+
+For every Relay prompt, apply
+[relay-request-triage](.agents/skills/relay-request-triage/SKILL.md): assess
+relevance, risk and existing authorization. Material ambiguity requires calling
+the user through the approved Discord pipeline and asking before the dependent
+action. Continue clear authorized work and independent reversible preparation.
+
 This repository provides automatically discoverable project skills. Codex reads
 `.agents/skills/`; Claude Code reads `.claude/skills/`. The matching skill
 folders contain the same instructions, so an agent should use the relevant

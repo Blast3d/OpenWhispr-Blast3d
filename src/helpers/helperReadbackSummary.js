@@ -67,7 +67,9 @@ function proseParagraphs(text) {
       !line ||
       /^#{1,6}(?:\s|$)|^[<|]|^[-=_*]{3,}$/.test(line) ||
       /^\s*(?:={3,}|-{3,})\s*$/.test(lines[index + 1] || "") ||
-      /^(?:(?:const|let|var|function|class|import|export|return)\b|console\.|print\(|def\s)/.test(line)
+      /^(?:(?:const|let|var|function|class|import|export|return)\b|console\.|print\(|def\s)/.test(
+        line
+      )
     ) {
       flush();
       continue;
@@ -97,7 +99,11 @@ function summarizeHelperReply(text, nickname) {
     for (const part of sentences.segment(paragraph)) {
       const sentence = part.segment.trim();
       if (!/[.!?][)'\u2019\u201d]*$/.test(sentence) || !/\p{L}/u.test(sentence)) continue;
-      if (/^(?:ok(?:ay)?|sure|thanks|thank you|hello|hi|here (?:is|comes) (?:my|the) report)[.!?]$/i.test(sentence))
+      if (
+        /^(?:ok(?:ay)?|sure|thanks|thank you|hello|hi|here (?:is|comes) (?:my|the) report)[.!?]$/i.test(
+          sentence
+        )
+      )
         continue;
       const candidate = `${prefix} ${[...chosen, sentence].join(" ")}`;
       if (

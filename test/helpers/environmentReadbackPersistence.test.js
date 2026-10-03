@@ -171,6 +171,8 @@ for (const enabled of ["true", "false"]) {
       OPENWHISPR_PIPER_PATH: "C:\\Test Piper\\piper.exe",
       OPENWHISPR_PIPER_VOICE: "C:\\Test Voices\\main-cori.onnx",
       OPENWHISPR_PIPER_OUTPUT_DEVICE: "Test speakers",
+      OPENWHISPR_CONTACTS_PATH: "C:\\Test Contacts\\contacts.local.json",
+      OPENWHISPR_DISCORD_NOTIFICATION_SENDER: "ExampleRouter",
     };
     const h = harness(expected);
     const manager = new h.EnvironmentManager();

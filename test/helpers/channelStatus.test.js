@@ -90,3 +90,10 @@ test("names the Orchestrator target without a window executable", () => {
     { kind: "orchestrator", spoken: "You're sending to Orchestrator." }
   );
 });
+
+test("names the Relay target without a window executable", () => {
+  assert.deepEqual(
+    describeCurrentChannel({ autoSubmitEnabled: "true", mode: "relay", exes: [] }),
+    { kind: "relay", spoken: "You're sending to Relay." }
+  );
+});

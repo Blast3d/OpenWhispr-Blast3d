@@ -40,7 +40,6 @@ import { resolveLifecycleInputKind } from "../helpers/dictationRouting";
 import { createAssistantResponseDelivery } from "../helpers/assistantResponseDelivery";
 import { recordCleanupFailure } from "../stores/cleanupFailureStore";
 
-
 // Maps a failed selection-replacement code to its `selectionEditing.*` toast
 // detail key; unlisted codes fall back to the generic "unavailable" message.
 const SELECTION_EDIT_DETAIL_KEY_BY_CODE = {
@@ -161,26 +160,29 @@ export const useAudioRecording = (toast, options = {}) => {
     autoStopLastVoiceAtRef.current = 0;
   }, []);
 
-  const speakFeedback = useCallback(async (message, settings = getSettings(), speechOptions = {}) => {
-    if (
-      appServicesShuttingDownRef.current ||
-      !settings.handsFreeSpokenCommands ||
-      !settings.spokenFeedbackEnabled ||
-      !message
-    ) {
-      return;
-    }
-    try {
-      return await window.electronAPI?.speakText?.(message, {
-        interrupt: true,
-        piperOutputDevice: getProfilePiperOutputDevice(settings.audioProfile),
-        ...speechOptions,
-      });
-    } catch (error) {
-      logger.warn("Spoken feedback failed", { error: error?.message }, "clipboard");
-      return { success: false, error: error?.message };
-    }
-  }, []);
+  const speakFeedback = useCallback(
+    async (message, settings = getSettings(), speechOptions = {}) => {
+      if (
+        appServicesShuttingDownRef.current ||
+        !settings.handsFreeSpokenCommands ||
+        !settings.spokenFeedbackEnabled ||
+        !message
+      ) {
+        return;
+      }
+      try {
+        return await window.electronAPI?.speakText?.(message, {
+          interrupt: true,
+          piperOutputDevice: getProfilePiperOutputDevice(settings.audioProfile),
+          ...speechOptions,
+        });
+      } catch (error) {
+        logger.warn("Spoken feedback failed", { error: error?.message }, "clipboard");
+        return { success: false, error: error?.message };
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     let previousProfile = getSettings().audioProfile;
@@ -202,7 +204,9 @@ export const useAudioRecording = (toast, options = {}) => {
         store.setSelectedMicDevice(microphone.deviceId, microphone.label);
         store.setMicrophoneSelectionMode("specific");
         await speakFeedback(profile === "away" ? "Away audio active." : "Home audio active.");
-      })().catch((error) => logger.warn("Audio profile switch failed", { error: error?.message }, "audio"));
+      })().catch((error) =>
+        logger.warn("Audio profile switch failed", { error: error?.message }, "audio")
+      );
     });
     return unsubscribe;
   }, [speakFeedback]);
@@ -283,7 +287,9 @@ export const useAudioRecording = (toast, options = {}) => {
       ? await window.electronAPI?.startDiscordContactReadback?.()
       : await window.electronAPI?.stopDiscordContactReadback?.();
     logger.debug(
-      shouldWatch ? "Discord contact readback sync started" : "Discord contact readback sync stopped",
+      shouldWatch
+        ? "Discord contact readback sync started"
+        : "Discord contact readback sync stopped",
       { success: result?.success, error: result?.error },
       "clipboard"
     );
@@ -306,9 +312,15 @@ export const useAudioRecording = (toast, options = {}) => {
         if (disabledDiscord) invalidateResponseReadback("pending", "discord");
       }
       const active = activeReadbackRef.current;
-      if (active && (disabledAll || (active.kind === "discord" ? disabledDiscord : disabledResponse))) {
-        void window.electronAPI?.stopSpeech?.().catch((error) =>
-          logger.warn("Could not cancel disabled readback", { error: error?.message }));
+      if (
+        active &&
+        (disabledAll || (active.kind === "discord" ? disabledDiscord : disabledResponse))
+      ) {
+        void window.electronAPI
+          ?.stopSpeech?.()
+          .catch((error) =>
+            logger.warn("Could not cancel disabled readback", { error: error?.message })
+          );
       }
       if (
         next.handsFreeSpokenCommands !== previous.handsFreeSpokenCommands ||
@@ -336,7 +348,9 @@ export const useAudioRecording = (toast, options = {}) => {
       }
 
       logger.info(
-        enabled ? "Response readback enabled by voice command" : "Response readback disabled by voice command",
+        enabled
+          ? "Response readback enabled by voice command"
+          : "Response readback disabled by voice command",
         { channel: channel || "agent" },
         "clipboard"
       );
@@ -359,118 +373,166 @@ export const useAudioRecording = (toast, options = {}) => {
     [speakFeedback]
   );
 
-  const handleSpokenTranscriptCommand = useCallback(async (text, settings) => {
-    if (!settings.handsFreeSpokenCommands) return { text };
+  const handleSpokenTranscriptCommand = useCallback(
+    async (text, settings) => {
+      if (!settings.handsFreeSpokenCommands) return { text };
 
-    const detectedCommand = resolveSpokenTranscriptCommand(text, settings);
-    const pendingCommand = pendingSpokenCommandRef.current;
-    pendingSpokenCommandRef.current = null;
-    const command = detectedCommand || (pendingCommand ? {
-      ...pendingCommand,
-      body: trimSpokenCommandBody(text),
-    } : null);
-
-    if (command?.type === "incompleteCommand") {
-      await speakFeedback("I only heard part of that command. Please say the full command again.", settings);
-      return { discard: true };
-    }
-
-    if (command?.type === "stopReadback" || command?.type === "startReadback") {
-      await setResponseReadbackActive(command.type === "startReadback", settings, command.channel);
-      return { discard: true };
-    }
-
-    if (command?.type === "pause" || command?.type === "unpause") {
-      const wasPaused = handsFreePausedRef.current;
-      const paused = command.type === "pause";
-      setHandsFreePaused(paused);
-      logger.info(
-        paused ? "Hands-free dictation paused" : "Hands-free dictation resumed",
-        { wasPaused },
-        "clipboard"
-      );
-      await speakFeedback(paused ? "Paused." : "Listening resumed.", settings);
-      return { discard: true, paused };
-    }
-
-    if (command?.type === "channelStatus") {
-      const status = await window.electronAPI?.getChannelStatus?.().catch(() => null);
-      const message = status?.spoken || "I couldn't tell which channel you're in.";
-      logger.info("Hands-free channel status spoken", status || {}, "clipboard");
-      await speakFeedback(message, settings);
-      return { discard: true };
-    }
-
-    if (command?.type === "audioProfile") {
-      useSettingsStore.getState().setAudioProfile(command.profile);
-      logger.info("Hands-free audio profile requested", { profile: command.profile }, "audio");
-      return { discard: true };
-    }
-
-    if (command?.type === "finish") {
-      logger.info("Hands-free explicit send command handled", { hasBody: !!command.body }, "clipboard");
-      if (!command.body) {
-        await speakFeedback("Nothing to send.", settings);
+      const notificationCommand = String(text || "")
+        .toLowerCase()
+        .replace(/[.,:!?]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const notificationMode = {
+        "command busy": "message",
+        "command message only": "message",
+        "command call when done": "call",
+        "command notifications off": "off",
+      }[notificationCommand];
+      if (notificationMode) {
+        try {
+          await window.electronAPI?.setCompletionMode?.(notificationMode);
+          await speakFeedback(
+            notificationMode === "message"
+              ? "Busy mode. Results and questions will go to Discord."
+              : notificationMode === "call"
+                ? "Completion calls enabled."
+                : "Completion notifications off.",
+            settings
+          );
+        } catch {
+          await speakFeedback(
+            "Completion notifications need setup. Check your approved contact.",
+            settings
+          );
+        }
         return { discard: true };
       }
-      return { text: command.body, autoSubmitCommand: true };
-    }
 
-    if (handsFreePausedRef.current) {
-      logger.info(
-        "Hands-free dictation paused; transcript discarded",
-        { textLength: String(text || "").length },
-        "clipboard"
-      );
-      return { discard: true, paused: true };
-    }
+      const detectedCommand = resolveSpokenTranscriptCommand(text, settings);
+      const pendingCommand = pendingSpokenCommandRef.current;
+      pendingSpokenCommandRef.current = null;
+      const command =
+        detectedCommand ||
+        (pendingCommand
+          ? {
+              ...pendingCommand,
+              body: trimSpokenCommandBody(text),
+            }
+          : null);
 
-    if (!command) return { text };
-
-    if (command.type === "answerQuestion") {
-      const result = await window.electronAPI?.pasteText?.("command answer question", {
-        spokenCommandOnly: true,
-      });
-      await speakFeedback(
-        result?.message || "I couldn't select a Codex question answer field.",
-        settings
-      );
-      return { discard: true };
-    }
-
-    if (command.type === "autoSubmit") {
-      const result = await window.electronAPI?.pasteText?.("command " + command.commandText, {
-        spokenCommandOnly: true,
-      });
-      logger.info(
-        "Hands-free spoken target command handled",
-        { prefixed: command.prefixed, hasBody: !!command.body, result },
-        "clipboard"
-      );
-      if (result?.contactSelected) {
-        void syncDiscordContactReadback(settings);
-      } else if (result?.autoSubmitCommand) {
-        void window.electronAPI?.stopDiscordContactReadback?.();
+      if (command?.type === "incompleteCommand") {
+        await speakFeedback(
+          "I only heard part of that command. Please say the full command again.",
+          settings
+        );
+        return { discard: true };
       }
-      if (result?.message) {
-        await speakFeedback(result.message, settings);
+
+      if (command?.type === "stopReadback" || command?.type === "startReadback") {
+        await setResponseReadbackActive(
+          command.type === "startReadback",
+          settings,
+          command.channel
+        );
+        return { discard: true };
       }
-      // e.g. a Discord contact that isn't on the allow list - the main
-      // process already refused to touch the target or open anything, so
-      // the dictated body must be discarded here too, not pasted into
-      // whatever window happens to have focus.
-      if (result?.blocked) return { discard: true };
-      // A generic `command switch to dax` selects a contact only. The short
-      // `command dax <message>` and legacy `command message dax <message>`
-      // forms are the explicit, approved-contact send paths.
-      if (result?.contactSelected && !command.contactMessage) return { discard: true };
-      if (!command.body) return { discard: true };
-      return { text: command.body, autoSubmitCommand: true };
-    }
 
-    return { text };
-  }, [setHandsFreePaused, setResponseReadbackActive, speakFeedback, syncDiscordContactReadback]);
+      if (command?.type === "pause" || command?.type === "unpause") {
+        const wasPaused = handsFreePausedRef.current;
+        const paused = command.type === "pause";
+        setHandsFreePaused(paused);
+        logger.info(
+          paused ? "Hands-free dictation paused" : "Hands-free dictation resumed",
+          { wasPaused },
+          "clipboard"
+        );
+        await speakFeedback(paused ? "Paused." : "Listening resumed.", settings);
+        return { discard: true, paused };
+      }
 
+      if (command?.type === "channelStatus") {
+        const status = await window.electronAPI?.getChannelStatus?.().catch(() => null);
+        const message = status?.spoken || "I couldn't tell which channel you're in.";
+        logger.info("Hands-free channel status spoken", status || {}, "clipboard");
+        await speakFeedback(message, settings);
+        return { discard: true };
+      }
+
+      if (command?.type === "audioProfile") {
+        useSettingsStore.getState().setAudioProfile(command.profile);
+        logger.info("Hands-free audio profile requested", { profile: command.profile }, "audio");
+        return { discard: true };
+      }
+
+      if (command?.type === "finish") {
+        logger.info(
+          "Hands-free explicit send command handled",
+          { hasBody: !!command.body },
+          "clipboard"
+        );
+        if (!command.body) {
+          await speakFeedback("Nothing to send.", settings);
+          return { discard: true };
+        }
+        return { text: command.body, autoSubmitCommand: true };
+      }
+
+      if (handsFreePausedRef.current) {
+        logger.info(
+          "Hands-free dictation paused; transcript discarded",
+          { textLength: String(text || "").length },
+          "clipboard"
+        );
+        return { discard: true, paused: true };
+      }
+
+      if (!command) return { text };
+
+      if (command.type === "answerQuestion") {
+        const result = await window.electronAPI?.pasteText?.("command answer question", {
+          spokenCommandOnly: true,
+        });
+        await speakFeedback(
+          result?.message || "I couldn't select a Codex question answer field.",
+          settings
+        );
+        return { discard: true };
+      }
+
+      if (command.type === "autoSubmit") {
+        const result = await window.electronAPI?.pasteText?.("command " + command.commandText, {
+          spokenCommandOnly: true,
+        });
+        logger.info(
+          "Hands-free spoken target command handled",
+          { prefixed: command.prefixed, hasBody: !!command.body, result },
+          "clipboard"
+        );
+        if (result?.contactSelected) {
+          void syncDiscordContactReadback(settings);
+        } else if (result?.autoSubmitCommand) {
+          void window.electronAPI?.stopDiscordContactReadback?.();
+        }
+        if (result?.message) {
+          await speakFeedback(result.message, settings);
+        }
+        // e.g. a Discord contact that isn't on the allow list - the main
+        // process already refused to touch the target or open anything, so
+        // the dictated body must be discarded here too, not pasted into
+        // whatever window happens to have focus.
+        if (result?.blocked) return { discard: true };
+        // A generic `command switch to dax` selects a contact only. The short
+        // `command dax <message>` and legacy `command message dax <message>`
+        // forms are the explicit, approved-contact send paths.
+        if (result?.contactSelected && !command.contactMessage) return { discard: true };
+        if (!command.body) return { discard: true };
+        return { text: command.body, autoSubmitCommand: true };
+      }
+
+      return { text };
+    },
+    [setHandsFreePaused, setResponseReadbackActive, speakFeedback, syncDiscordContactReadback]
+  );
 
   // Reads only refs and the global electronAPI bridge, so a single stable
   // instance is safe to share between the mount effect (recording/processing
@@ -488,7 +550,6 @@ export const useAudioRecording = (toast, options = {}) => {
     reportedLifecycleRef.current = signature;
     window.electronAPI?.dictationLifecycleStateChanged?.(state, inputKind);
   }, []);
-
 
   const performStartRecording = useCallback(
     async ({ voiceAgentRequested = false, translationRequested = false } = {}) => {
@@ -601,7 +662,6 @@ export const useAudioRecording = (toast, options = {}) => {
             const config = await window.electronAPI.getSttConfig?.();
             if (config?.success && audioManagerRef.current === managerAtFetchStart) {
               managerAtFetchStart.setSttConfig(config);
-
             }
           })().catch((error) => {
             logger.warn("STT config fetch failed", { error: error?.message });
@@ -666,7 +726,14 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       }
     },
-    [t, toast, dismissDictationError, clearHandsFreeAutoStop, clearAlwaysListeningRestart, reportLifecycle]
+    [
+      t,
+      toast,
+      dismissDictationError,
+      clearHandsFreeAutoStop,
+      clearAlwaysListeningRestart,
+      reportLifecycle,
+    ]
   );
 
   const performStopRecording = useCallback(async () => {
@@ -711,7 +778,6 @@ export const useAudioRecording = (toast, options = {}) => {
     }
   }, [clearHandsFreeAutoStop, clearAlwaysListeningRestart]);
 
-
   const scheduleAlwaysListeningRestart = useCallback(
     (reason = "idle", attempt = 0) => {
       clearAlwaysListeningRestart();
@@ -729,7 +795,8 @@ export const useAudioRecording = (toast, options = {}) => {
         alwaysListeningRestartTimerRef.current = null;
         if (appServicesShuttingDownRef.current) return;
         const latestSettings = getSettings();
-        if (!latestSettings.alwaysListeningDictation || !latestSettings.handsFreeSpokenCommands) return;
+        if (!latestSettings.alwaysListeningDictation || !latestSettings.handsFreeSpokenCommands)
+          return;
         if (
           alwaysListeningOutputInFlightRef.current ||
           responseReadbackWaitingRef.current ||
@@ -771,13 +838,21 @@ export const useAudioRecording = (toast, options = {}) => {
           generation = alwaysListeningRestartGenerationRef.current;
           started = await starting;
         } catch (error) {
-          logger.warn("Always-listening start failed", { reason, attempt, error: error?.message }, "clipboard");
+          logger.warn(
+            "Always-listening start failed",
+            { reason, attempt, error: error?.message },
+            "clipboard"
+          );
         }
         if (started || generation !== alwaysListeningRestartGenerationRef.current) return;
         if (attempt < REARM_MAX_ATTEMPTS) {
           scheduleAlwaysListeningRestart(reason, attempt + 1);
         } else {
-          logger.warn("Always-listening start retry limit reached", { reason, attempt }, "clipboard");
+          logger.warn(
+            "Always-listening start retry limit reached",
+            { reason, attempt },
+            "clipboard"
+          );
         }
       }, delayMs);
     },
@@ -789,7 +864,13 @@ export const useAudioRecording = (toast, options = {}) => {
   const speakTargetResponseText = useCallback(
     async (text, kind, generation, entry, cancellation) => {
       while (true) {
-        if (entry?.id && !(await window.electronAPI?.canReadHandsFreeMessage?.(entry))) return "skipped";
+        if (
+          entry?.completionSpeechId &&
+          !(await window.electronAPI?.canSpeakCompletion?.(entry.completionSpeechId))
+        )
+          return "skipped";
+        if (entry?.id && !(await window.electronAPI?.canReadHandsFreeMessage?.(entry)))
+          return "skipped";
         if (cancellation.status) return cancellation.status;
         const settings = getSettings();
         if (
@@ -798,7 +879,12 @@ export const useAudioRecording = (toast, options = {}) => {
           generation !== responseReadbackGenerationRef.current ||
           !settings.handsFreeSpokenCommands ||
           !settings.spokenFeedbackEnabled ||
-          !(kind === "discord" ? settings.discordReadbackEnabled : settings.responseReadbackEnabled)
+          !(
+            kind === "completion" ||
+            (kind === "discord"
+              ? settings.discordReadbackEnabled
+              : settings.responseReadbackEnabled)
+          )
         ) {
           return generation !== responseReadbackGenerationRef.current ? "skipped" : "pending";
         }
@@ -858,11 +944,19 @@ export const useAudioRecording = (toast, options = {}) => {
         const result = await speakFeedback(text, getSettings(), {
           queue: true,
           interrupt: false,
+          ...(kind === "completion" ? { backend: "piper-only" } : {}),
           ...(entry?.speakerRole === "helper" ? { speakerRole: "helper" } : {}),
         });
         if (cancellation.status) return cancellation.status;
-        if (generation !== responseReadbackGenerationRef.current || result?.skipped) return "skipped";
-        return result?.success === false ? "error" : "read";
+        if (generation !== responseReadbackGenerationRef.current || result?.skipped)
+          return "skipped";
+        return kind === "completion"
+          ? result?.success === true
+            ? "read"
+            : "error"
+          : result?.success === false
+            ? "error"
+            : "read";
       } finally {
         activeReadbackRef.current = null;
         alwaysListeningOutputInFlightRef.current = false;
@@ -878,7 +972,8 @@ export const useAudioRecording = (toast, options = {}) => {
     (text, kind, entry) => {
       if (!text) return;
       const generation = responseReadbackGenerationRef.current;
-      const cancellation = responseReadbackTokensRef.current[kind === "discord" ? "discord" : "response"];
+      const cancellation =
+        responseReadbackTokensRef.current[kind === "discord" ? "discord" : "response"];
       responseReadbackQueueRef.current.push({ text, kind, generation, entry, cancellation });
       if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, "queued");
       responseReadbackWaitingRef.current = true;
@@ -890,13 +985,28 @@ export const useAudioRecording = (toast, options = {}) => {
         let drainGeneration = generation;
         try {
           while (responseReadbackQueueRef.current.length > 0) {
-            const { text, kind, generation, entry, cancellation } = responseReadbackQueueRef.current.shift();
+            const { text, kind, generation, entry, cancellation } =
+              responseReadbackQueueRef.current.shift();
             drainGeneration = generation;
             try {
-              const status = await speakTargetResponseText(text, kind, generation, entry, cancellation);
-              if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, status || "skipped");
+              const status = await speakTargetResponseText(
+                text,
+                kind,
+                generation,
+                entry,
+                cancellation
+              );
+              if (entry?.id)
+                window.electronAPI?.reportHandsFreeReadback?.(entry, status || "skipped");
+              if (entry?.completionSpeechId)
+                window.electronAPI?.reportCompletionSpeech?.(
+                  entry.completionSpeechId,
+                  status || "skipped"
+                );
             } catch (error) {
               if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, "error");
+              if (entry?.completionSpeechId)
+                window.electronAPI?.reportCompletionSpeech?.(entry.completionSpeechId, "error");
               logger.warn(
                 "Pushed response readback failed",
                 { kind, error: error?.message },
@@ -1082,8 +1192,13 @@ export const useAudioRecording = (toast, options = {}) => {
       onStateChange: ({ isRecording, isProcessing, isStreaming, micCaptureStatus }) => {
         if (!alwaysListeningOutputInFlightRef.current) {
           window.electronAPI?.reportHandsFreePipeline?.({
-            stage: audioManagerRef.current?.captureSafetyPaused ? "paused" :
-              isRecording ? "listening" : isProcessing ? "transcribing" : "idle",
+            stage: audioManagerRef.current?.captureSafetyPaused
+              ? "paused"
+              : isRecording
+                ? "listening"
+                : isProcessing
+                  ? "transcribing"
+                  : "idle",
           });
         }
         reportLifecycle(isRecording ? "recording" : isProcessing ? "processing" : "idle");
@@ -1169,7 +1284,7 @@ export const useAudioRecording = (toast, options = {}) => {
       onNoAudio: () => {
         setIsPreparing(false);
         setIsStopping(false);
-if (handsFreePausedRef.current) {
+        if (handsFreePausedRef.current) {
           window.electronAPI?.hideDictationPreview?.();
           if (getSettings().pauseMediaOnDictation) {
             window.electronAPI?.resumeMediaPlayback?.();
@@ -1192,14 +1307,14 @@ if (handsFreePausedRef.current) {
         });
       },
       onPartialTranscript: (text) => {
-if (handsFreePausedRef.current) {
+        if (handsFreePausedRef.current) {
           setPartialTranscript("");
           return;
         }
         onDemoEventRef.current?.({ kind: demoKindRef.current, status: "partial", text });
         setPartialTranscript(text);
         if (appServicesShuttingDownRef.current) return;
-      const settings = getSettings();
+        const settings = getSettings();
         if (
           audioManagerRef.current?.getStreamingProviderName?.() !== "tinfoil-realtime" &&
           shouldShowByokStreamingPreview(
@@ -1222,316 +1337,328 @@ if (handsFreePausedRef.current) {
       onTranscriptionComplete: async (result) => {
         alwaysListeningOutputInFlightRef.current = true;
         let outputFailed = result.success === false;
-        window.electronAPI?.reportHandsFreePipeline?.({ stage: "sending", timings: {
-          transcription: result.timings?.transcriptionProcessingDurationMs,
-          cleanup: result.timings?.reasoningProcessingDurationMs,
-        } });
+        window.electronAPI?.reportHandsFreePipeline?.({
+          stage: "sending",
+          timings: {
+            transcription: result.timings?.transcriptionProcessingDurationMs,
+            cleanup: result.timings?.reasoningProcessingDurationMs,
+          },
+        });
         try {
           if (result.success) {
-          dismissDictationError?.();
-          const transcribedText = result.text?.trim();
+            dismissDictationError?.();
+            const transcribedText = result.text?.trim();
 
-          if (!transcribedText) {
-            window.electronAPI?.hideDictationPreview?.();
-            showDictationError({
-              title: t("hooks.audioRecording.noAudio.title"),
-              description: t("hooks.audioRecording.noAudio.description"),
-            });
-            return;
-          }
-
-          const keepInClipboard = async (delivery) => {
-            try {
-              const clipboardResult = await window.electronAPI.writeClipboard(result.text);
-              if (clipboardResult?.success !== true) {
-                throw new Error("clipboard-write-failed");
-              }
-              return true;
-            } catch (error) {
-              logger.warn(
-                "Failed to keep transcription in clipboard",
-                { delivery, error: error?.message },
-                "clipboard"
-              );
-              return false;
-            }
-          };
-
-          const persistTranscription = async (text, rawText) => {
-            let saved = false;
-            try {
-              saved = await audioManagerRef.current.saveTranscription(text, rawText, {
-                clientTranscriptionId: result.clientTranscriptionId,
-              });
-            } catch (error) {
-              logger.warn(
-                "Failed to persist transcription",
-                { clientTranscriptionId: result.clientTranscriptionId, error: error?.message },
-                "audio"
-              );
-              return false;
-            }
-            if (saved === false) {
-              logger.warn(
-                "Transcription history save reported failure",
-                { clientTranscriptionId: result.clientTranscriptionId },
-                "audio"
-              );
-            }
-            return saved;
-          };
-
-          // The trigger keys were still held when the push hit its safety ceiling; any
-          // paste/route/assistant/selection action here would inject into those held
-          // keys. Recovery must happen before those side effects run, whether or not
-          // auto-paste is enabled, and before any spoken-command body is executed.
-          if (forceStoppedRef.current) {
-            forceStoppedRef.current = false;
-            outputFailed = true;
-            window.electronAPI?.hideDictationPreview?.();
-            const recoveryText = result.rawText ?? result.text;
-            await persistTranscription(recoveryText, recoveryText);
-            const keptInClipboard = await keepInClipboard("push-force-stopped");
-            showDictationError({
-              title: t("hooks.audioRecording.pushForceStopped.title"),
-              description: t(
-                keptInClipboard
-                  ? "hooks.audioRecording.pushForceStopped.description"
-                  : "hooks.audioRecording.pushForceStopped.descriptionClipboardFailed"
-              ),
-              transcript: recoveryText,
-            });
-            return;
-          }
-
-          // A selection edit must replace the model's exact result. Snippet
-          // expansion is a dictation convenience and can otherwise mutate a
-          // legitimate replacement that happens to contain a snippet trigger.
-          const settingsAfterSnippets = getSettings();
-          if (!result.selectionEdit?.sessionId) {
-            result.text = expandSnippets(result.text, settingsAfterSnippets.snippets);
-          }
-
-          if (!result.selectionEdit?.sessionId && !result.assistantConversation) {
-            const spokenCommandResult = await handleSpokenTranscriptCommand(
-              result.text,
-              settingsAfterSnippets
-            );
-            if (spokenCommandResult?.discard) {
+            if (!transcribedText) {
               window.electronAPI?.hideDictationPreview?.();
+              showDictationError({
+                title: t("hooks.audioRecording.noAudio.title"),
+                description: t("hooks.audioRecording.noAudio.description"),
+              });
               return;
             }
-            if (spokenCommandResult?.text && spokenCommandResult.text !== result.text) {
-              result.text = spokenCommandResult.text;
-            }
-          }
 
-          setTranscript(result.text);
-          if (result.assistantConversation) {
-            window.electronAPI?.hideDictationPreview?.();
-            const { screenContext, transcript, selectedContext, deliverySessionId } =
-              result.assistantConversation;
-            const command = {
-              text: expandSnippets(transcript, getSettings().snippets),
-              attachment: screenContext
-                ? { image: screenContext.data, mediaType: screenContext.mediaType }
-                : null,
-            };
-            if (localStorage.getItem("onboardingCompleted") !== "true") {
-              // The assistant panel would cover the onboarding flow, so a headless
-              // responder answers and streams the reply back as demo events.
-              onDemoEventRef.current?.({
-                kind: demoKindRef.current,
-                status: "processing",
-                text: command.text,
-              });
-              onOnboardingAssistantCommandRef.current?.(command);
-            } else {
-              // Panel-first: the command streams into the assistant panel;
-              // nothing types at the cursor and nothing lands in the clipboard.
-              // The directive's transcript is the command to send - it carries
-              // the quoted selection when the selection-without-editor fallback
-              // routed a highlighted passage here.
-              window.electronAPI?.hideDictationPreview?.();
-              const { autoPasteEnabled, keepTranscriptionInClipboard } = getSettings();
-
-              onAssistantCommandRef.current?.({
-                ...command,
-                selectedContext: selectedContext ?? null,
-                delivery: createAssistantResponseDelivery({
-                  autoPasteEnabled,
-                  deliverySessionId,
-                  restoreClipboard: !keepTranscriptionInClipboard,
-                  allowClipboardFallback: isAccessibilitySkipped(),
-                }),
-              });
-            }
-          } else {
-            onDemoEventRef.current?.({
-              kind: demoKindRef.current,
-              status: "success",
-              text: result.text,
-            });
-            window.electronAPI?.completeDictationPreview?.({ text: result.text });
-          }
-
-          if (result.warning) {
-            toast({
-              title: t("hooks.audioRecording.partialTranscription.title"),
-              description: t("hooks.audioRecording.partialTranscription.description"),
-              variant: "default",
-            });
-          }
-
-          const isStreaming = result.source?.includes("streaming");
-          const {
-            autoPasteEnabled,
-            keepTranscriptionInClipboard,
-            pressEnterAfterTargetPaste,
-          } = getSettings();
-
-          const persistencePromise = audioManagerRef.current
-            .saveTranscription(result.text, result.rawText ?? result.text, {
-              clientTranscriptionId: result.clientTranscriptionId,
-              // Spread rather than set: a result with no analytics timestamp
-              // must not gain the key as undefined, matching how audioManager
-              // carries this field and keeping the options object exactly what
-              // callers without Insights data expect.
-              ...(result.analyticsOccurredAt
-                ? { analyticsOccurredAt: result.analyticsOccurredAt }
-                : {}),
-            })
-            .then(
-              (persisted) => {
-                if (!persisted) {
-                  logger.error(
-                    "Failed to persist transcription",
-                    {
-                      clientTranscriptionId: result.clientTranscriptionId,
-                      source: result.source,
-                    },
-                    "audio"
-                  );
+            const keepInClipboard = async (delivery) => {
+              try {
+                const clipboardResult = await window.electronAPI.writeClipboard(result.text);
+                if (clipboardResult?.success !== true) {
+                  throw new Error("clipboard-write-failed");
                 }
-                return persisted;
-              },
-              (error) => {
-                logger.error(
+                return true;
+              } catch (error) {
+                logger.warn(
+                  "Failed to keep transcription in clipboard",
+                  { delivery, error: error?.message },
+                  "clipboard"
+                );
+                return false;
+              }
+            };
+
+            const persistTranscription = async (text, rawText) => {
+              let saved = false;
+              try {
+                saved = await audioManagerRef.current.saveTranscription(text, rawText, {
+                  clientTranscriptionId: result.clientTranscriptionId,
+                });
+              } catch (error) {
+                logger.warn(
                   "Failed to persist transcription",
-                  {
-                    clientTranscriptionId: result.clientTranscriptionId,
-                    error: error?.message,
-                    source: result.source,
-                  },
+                  { clientTranscriptionId: result.clientTranscriptionId, error: error?.message },
                   "audio"
                 );
                 return false;
               }
-            );
+              if (saved === false) {
+                logger.warn(
+                  "Transcription history save reported failure",
+                  { clientTranscriptionId: result.clientTranscriptionId },
+                  "audio"
+                );
+              }
+              return saved;
+            };
 
-          if (pushForceStoppedRef.current && autoPasteEnabled && !result.assistantConversation) {
-            // The push hit its safety ceiling while the trigger keys were still
-            // down. Injecting the paste shortcut into those held modifiers is
-            // what silently loses the transcript, so keep it instead.
-            const keptInClipboard = await keepInClipboard("push-force-stopped");
-            window.electronAPI?.hideDictationPreview?.();
-            showDictationError({
-              title: t("hooks.audioRecording.pushForceStopped.title"),
-              // Never promise a clipboard that rejected the write; the transcript
-              // action on this pill is the recovery path either way.
-              description: t(
-                keptInClipboard
-                  ? "hooks.audioRecording.pushForceStopped.description"
-                  : "hooks.audioRecording.pushForceStopped.descriptionClipboardFailed"
-              ),
-              transcript: result.rawText ?? result.text,
-            });
-          } else if (autoPasteEnabled && !result.assistantConversation) {
-            const pasteStart = performance.now();
-            let pasteSucceeded = true;
-            if (result.selectionEdit?.sessionId) {
-              const replacement = await window.electronAPI?.replaceSelectedText?.(
-                result.selectionEdit.sessionId,
-                result.text,
-                {
-                  restoreClipboard: !keepTranscriptionInClipboard,
-                  allowClipboardFallback: isAccessibilitySkipped(),
-                }
-              );
-              pasteSucceeded = replacement?.success === true;
-              if (!pasteSucceeded) {
+            // The trigger keys were still held when the push hit its safety ceiling; any
+            // paste/route/assistant/selection action here would inject into those held
+            // keys. Recovery must happen before those side effects run, whether or not
+            // auto-paste is enabled, and before any spoken-command body is executed.
+            if (forceStoppedRef.current) {
+              forceStoppedRef.current = false;
+              outputFailed = true;
+              window.electronAPI?.hideDictationPreview?.();
+              const recoveryText = result.rawText ?? result.text;
+              await persistTranscription(recoveryText, recoveryText);
+              const keptInClipboard = await keepInClipboard("push-force-stopped");
+              showDictationError({
+                title: t("hooks.audioRecording.pushForceStopped.title"),
+                description: t(
+                  keptInClipboard
+                    ? "hooks.audioRecording.pushForceStopped.description"
+                    : "hooks.audioRecording.pushForceStopped.descriptionClipboardFailed"
+                ),
+                transcript: recoveryText,
+              });
+              return;
+            }
+
+            // A safety-stopped capture must be preserved before a notification can
+            // consume it or interpret it as permission to read/send a result.
+            if (!result.assistantConversation && !result.selectionEdit?.sessionId) {
+              const availability = await window.electronAPI
+                ?.answerCompletionAvailability?.(result.rawText ?? result.text)
+                .catch(() => null);
+              if (availability?.consumed) {
                 window.electronAPI?.hideDictationPreview?.();
-                if (keepTranscriptionInClipboard) {
-                  await keepInClipboard("selection-edit-fallback");
-                }
-                const detailKey =
-                  SELECTION_EDIT_DETAIL_KEY_BY_CODE[replacement?.code] || "unavailable";
-                showDictationError({
-                  title: t("hooks.audioRecording.selectionEditing.notAppliedTitle"),
-                  description: t(`hooks.audioRecording.selectionEditing.${detailKey}`),
-                  transcript: result.rawText ?? result.text,
+                return;
+              }
+            }
+
+            // A selection edit must replace the model's exact result. Snippet
+            // expansion is a dictation convenience and can otherwise mutate a
+            // legitimate replacement that happens to contain a snippet trigger.
+            const settingsAfterSnippets = getSettings();
+            if (!result.selectionEdit?.sessionId) {
+              result.text = expandSnippets(result.text, settingsAfterSnippets.snippets);
+            }
+
+            if (!result.selectionEdit?.sessionId && !result.assistantConversation) {
+              const spokenCommandResult = await handleSpokenTranscriptCommand(
+                result.text,
+                settingsAfterSnippets
+              );
+              if (spokenCommandResult?.discard) {
+                window.electronAPI?.hideDictationPreview?.();
+                return;
+              }
+              if (spokenCommandResult?.text && spokenCommandResult.text !== result.text) {
+                result.text = spokenCommandResult.text;
+              }
+            }
+
+            setTranscript(result.text);
+            if (result.assistantConversation) {
+              window.electronAPI?.hideDictationPreview?.();
+              const { screenContext, transcript, selectedContext, deliverySessionId } =
+                result.assistantConversation;
+              const command = {
+                text: expandSnippets(transcript, getSettings().snippets),
+                attachment: screenContext
+                  ? { image: screenContext.data, mediaType: screenContext.mediaType }
+                  : null,
+              };
+              if (localStorage.getItem("onboardingCompleted") !== "true") {
+                // The assistant panel would cover the onboarding flow, so a headless
+                // responder answers and streams the reply back as demo events.
+                onDemoEventRef.current?.({
+                  kind: demoKindRef.current,
+                  status: "processing",
+                  text: command.text,
+                });
+                onOnboardingAssistantCommandRef.current?.(command);
+              } else {
+                // Panel-first: the command streams into the assistant panel;
+                // nothing types at the cursor and nothing lands in the clipboard.
+                // The directive's transcript is the command to send - it carries
+                // the quoted selection when the selection-without-editor fallback
+                // routed a highlighted passage here.
+                window.electronAPI?.hideDictationPreview?.();
+                const { autoPasteEnabled, keepTranscriptionInClipboard } = getSettings();
+
+                onAssistantCommandRef.current?.({
+                  ...command,
+                  selectedContext: selectedContext ?? null,
+                  delivery: createAssistantResponseDelivery({
+                    autoPasteEnabled,
+                    deliverySessionId,
+                    restoreClipboard: !keepTranscriptionInClipboard,
+                    allowClipboardFallback: isAccessibilitySkipped(),
+                  }),
                 });
               }
             } else {
-              pasteSucceeded = await audioManagerRef.current.safePaste(result.text, {
-                ...(isStreaming ? { fromStreaming: true } : {}),
-                restoreClipboard: !keepTranscriptionInClipboard,
-                allowClipboardFallback: isAccessibilitySkipped(),
-                pressEnterAfterTargetPaste,
-                autoSubmitRequestId: dictationSubmissionIdRef.current || undefined,
+              onDemoEventRef.current?.({
+                kind: demoKindRef.current,
+                status: "success",
+                text: result.text,
+              });
+              window.electronAPI?.completeDictationPreview?.({ text: result.text });
+            }
+
+            if (result.warning) {
+              toast({
+                title: t("hooks.audioRecording.partialTranscription.title"),
+                description: t("hooks.audioRecording.partialTranscription.description"),
+                variant: "default",
               });
             }
-            logger.info(
-              "Paste timing",
-              {
-                pasteMs: Math.round(performance.now() - pasteStart),
-                source: result.source,
-                textLength: result.text.length,
-                selectionEdit: !!result.selectionEdit,
-                success: pasteSucceeded,
-              },
-              "streaming"
-            );
-            outputFailed = !pasteSucceeded;
-            window.electronAPI?.reportHandsFreePipeline?.({
-              stage: pasteSucceeded ? "sending" : "error",
-              timings: { send: Math.round(performance.now() - pasteStart) },
-            });
-            if (pasteSucceeded) {
+
+            const isStreaming = result.source?.includes("streaming");
+            const { autoPasteEnabled, keepTranscriptionInClipboard, pressEnterAfterTargetPaste } =
+              getSettings();
+
+            const persistencePromise = audioManagerRef.current
+              .saveTranscription(result.text, result.rawText ?? result.text, {
+                clientTranscriptionId: result.clientTranscriptionId,
+                // Spread rather than set: a result with no analytics timestamp
+                // must not gain the key as undefined, matching how audioManager
+                // carries this field and keeping the options object exactly what
+                // callers without Insights data expect.
+                ...(result.analyticsOccurredAt
+                  ? { analyticsOccurredAt: result.analyticsOccurredAt }
+                  : {}),
+              })
+              .then(
+                (persisted) => {
+                  if (!persisted) {
+                    logger.error(
+                      "Failed to persist transcription",
+                      {
+                        clientTranscriptionId: result.clientTranscriptionId,
+                        source: result.source,
+                      },
+                      "audio"
+                    );
+                  }
+                  return persisted;
+                },
+                (error) => {
+                  logger.error(
+                    "Failed to persist transcription",
+                    {
+                      clientTranscriptionId: result.clientTranscriptionId,
+                      error: error?.message,
+                      source: result.source,
+                    },
+                    "audio"
+                  );
+                  return false;
+                }
+              );
+
+            if (pushForceStoppedRef.current && autoPasteEnabled && !result.assistantConversation) {
+              // The push hit its safety ceiling while the trigger keys were still
+              // down. Injecting the paste shortcut into those held modifiers is
+              // what silently loses the transcript, so keep it instead.
+              const keptInClipboard = await keepInClipboard("push-force-stopped");
               window.electronAPI?.hideDictationPreview?.();
-              if (result.cleanupFailure) recordCleanupFailure(result.cleanupFailure);
+              showDictationError({
+                title: t("hooks.audioRecording.pushForceStopped.title"),
+                // Never promise a clipboard that rejected the write; the transcript
+                // action on this pill is the recovery path either way.
+                description: t(
+                  keptInClipboard
+                    ? "hooks.audioRecording.pushForceStopped.description"
+                    : "hooks.audioRecording.pushForceStopped.descriptionClipboardFailed"
+                ),
+                transcript: result.rawText ?? result.text,
+              });
+            } else if (autoPasteEnabled && !result.assistantConversation) {
+              const pasteStart = performance.now();
+              let pasteSucceeded = true;
               if (result.selectionEdit?.sessionId) {
-                await speakFeedback("Replaced selection.", getSettings());
+                const replacement = await window.electronAPI?.replaceSelectedText?.(
+                  result.selectionEdit.sessionId,
+                  result.text,
+                  {
+                    restoreClipboard: !keepTranscriptionInClipboard,
+                    allowClipboardFallback: isAccessibilitySkipped(),
+                  }
+                );
+                pasteSucceeded = replacement?.success === true;
+                if (!pasteSucceeded) {
+                  window.electronAPI?.hideDictationPreview?.();
+                  if (keepTranscriptionInClipboard) {
+                    await keepInClipboard("selection-edit-fallback");
+                  }
+                  const detailKey =
+                    SELECTION_EDIT_DETAIL_KEY_BY_CODE[replacement?.code] || "unavailable";
+                  showDictationError({
+                    title: t("hooks.audioRecording.selectionEditing.notAppliedTitle"),
+                    description: t(`hooks.audioRecording.selectionEditing.${detailKey}`),
+                    transcript: result.rawText ?? result.text,
+                  });
+                }
+              } else {
+                pasteSucceeded = await audioManagerRef.current.safePaste(result.text, {
+                  ...(isStreaming ? { fromStreaming: true } : {}),
+                  restoreClipboard: !keepTranscriptionInClipboard,
+                  allowClipboardFallback: isAccessibilitySkipped(),
+                  pressEnterAfterTargetPaste,
+                  autoSubmitRequestId: dictationSubmissionIdRef.current || undefined,
+                });
               }
+              logger.info(
+                "Paste timing",
+                {
+                  pasteMs: Math.round(performance.now() - pasteStart),
+                  source: result.source,
+                  textLength: result.text.length,
+                  selectionEdit: !!result.selectionEdit,
+                  success: pasteSucceeded,
+                },
+                "streaming"
+              );
+              outputFailed = !pasteSucceeded;
+              window.electronAPI?.reportHandsFreePipeline?.({
+                stage: pasteSucceeded ? "sending" : "error",
+                timings: { send: Math.round(performance.now() - pasteStart) },
+              });
+              if (pasteSucceeded) {
+                window.electronAPI?.hideDictationPreview?.();
+                if (result.cleanupFailure) recordCleanupFailure(result.cleanupFailure);
+                if (result.selectionEdit?.sessionId) {
+                  await speakFeedback("Replaced selection.", getSettings());
+                }
+              }
+            } else if (keepTranscriptionInClipboard && !result.assistantConversation) {
+              await keepInClipboard("clipboard-only");
             }
-          } else if (keepTranscriptionInClipboard && !result.assistantConversation) {
-            await keepInClipboard("clipboard-only");
-          }
 
-          if (result.source === "openai" && getSettings().useLocalWhisper) {
-            toast({
-              title: t("hooks.audioRecording.fallback.title"),
-              description: t("hooks.audioRecording.fallback.description"),
-              variant: "default",
-            });
-          }
+            if (result.source === "openai" && getSettings().useLocalWhisper) {
+              toast({
+                title: t("hooks.audioRecording.fallback.title"),
+                description: t("hooks.audioRecording.fallback.description"),
+                variant: "default",
+              });
+            }
 
-          // Cloud usage: limit reached after this transcription
-          if (result.source === "openwhispr" && result.limitReached) {
-            // Notify control panel to show UpgradePrompt dialog
-            window.electronAPI?.notifyLimitReached?.({
-              wordsUsed: result.wordsUsed,
-              limit:
-                result.wordsRemaining !== undefined
-                  ? result.wordsUsed + result.wordsRemaining
-                  : 2000,
-            });
-          }
+            // Cloud usage: limit reached after this transcription
+            if (result.source === "openwhispr" && result.limitReached) {
+              // Notify control panel to show UpgradePrompt dialog
+              window.electronAPI?.notifyLimitReached?.({
+                wordsUsed: result.wordsUsed,
+                limit:
+                  result.wordsRemaining !== undefined
+                    ? result.wordsUsed + result.wordsRemaining
+                    : 2000,
+              });
+            }
 
-          if (audioManagerRef.current.shouldUseStreaming()) {
-            audioManagerRef.current.warmupStreamingConnection();
-          }
-          await persistencePromise;
+            if (audioManagerRef.current.shouldUseStreaming()) {
+              audioManagerRef.current.warmupStreamingConnection();
+            }
+            await persistencePromise;
           }
         } finally {
           alwaysListeningOutputInFlightRef.current = false;
@@ -1565,7 +1692,8 @@ if (handsFreePausedRef.current) {
     });
     const unsubscribeAlwaysListening = useSettingsStore.subscribe((state, previousState) => {
       const enabled = state.alwaysListeningDictation && state.handsFreeSpokenCommands;
-      const wasEnabled = previousState.alwaysListeningDictation && previousState.handsFreeSpokenCommands;
+      const wasEnabled =
+        previousState.alwaysListeningDictation && previousState.handsFreeSpokenCommands;
       if (enabled && !wasEnabled) scheduleAlwaysListeningRestart("setting-enabled");
       if (!enabled && wasEnabled) clearAlwaysListeningRestart();
     });
@@ -1618,9 +1746,11 @@ if (handsFreePausedRef.current) {
         : incoming;
 
       const command = resolveSpokenTranscriptCommand(previewCommandTextRef.current, settings);
-      if (!shouldStopForSpokenPreviewCommand(command, {
-        handsFreePaused: handsFreePausedRef.current,
-      })) {
+      if (
+        !shouldStopForSpokenPreviewCommand(command, {
+          handsFreePaused: handsFreePausedRef.current,
+        })
+      ) {
         return;
       }
       if (handsFreePausedRef.current && command?.type !== "unpause") return;
@@ -1633,8 +1763,8 @@ if (handsFreePausedRef.current) {
           : command.type === "channelStatus"
             ? "Hands-free channel status command detected; stopping recording"
             : command.type === "stopReadback" || command.type === "startReadback"
-            ? "Hands-free readback command detected; stopping recording"
-            : "Hands-free pause command detected; stopping recording",
+              ? "Hands-free readback command detected; stopping recording"
+              : "Hands-free pause command detected; stopping recording",
         { type: command.type, prefixed: command.prefixed, hasBody: !!command.body },
         "clipboard"
       );
@@ -1741,7 +1871,7 @@ if (handsFreePausedRef.current) {
     );
 
     const disposeClaudeCodeReadback = window.electronAPI.onClaudeCodeResponseReady?.((payload) => {
-      if (appServicesShuttingDownRef.current) return;
+      if (appServicesShuttingDownRef.current || payload?.remoteDelivery) return;
       const settings = getSettings();
       if (
         !settings.handsFreeSpokenCommands ||
@@ -1759,26 +1889,62 @@ if (handsFreePausedRef.current) {
     const disposeHermesReadback = window.electronAPI.onHermesResponseReady?.((payload) => {
       if (appServicesShuttingDownRef.current) return;
       const settings = getSettings();
-      if (!settings.handsFreeSpokenCommands || !settings.spokenFeedbackEnabled || !settings.responseReadbackEnabled || handsFreePausedRef.current) return;
+      if (
+        !settings.handsFreeSpokenCommands ||
+        !settings.spokenFeedbackEnabled ||
+        !settings.responseReadbackEnabled ||
+        handsFreePausedRef.current
+      )
+        return;
       const text = String(payload?.text || "").trim();
       if (text) speakPushedTargetResponse(text, "hermes", payload);
     });
-    const disposeOrchestratorReadback = window.electronAPI.onOrchestratorResponseReady?.((payload) => {
-      if (appServicesShuttingDownRef.current || payload?.recovered) return;
+    const disposeOrchestratorReadback = window.electronAPI.onOrchestratorResponseReady?.(
+      (payload) => {
+        if (appServicesShuttingDownRef.current || payload?.recovered || payload?.remoteDelivery)
+          return;
+        const settings = getSettings();
+        if (
+          !settings.handsFreeSpokenCommands ||
+          !settings.spokenFeedbackEnabled ||
+          !settings.responseReadbackEnabled ||
+          handsFreePausedRef.current
+        )
+          return;
+        const text = String(payload?.text || "").trim();
+        if (text) speakPushedTargetResponse(text, "orchestrator", payload);
+      }
+    );
+    // Relay replies are mailbox-backed like Orchestrator ones: replies recovered after
+    // a restart wait in the readback inbox instead of being spoken unannounced.
+    const disposeRelayReadback = window.electronAPI.onRelayResponseReady?.((payload) => {
+      if (appServicesShuttingDownRef.current || payload?.recovered || payload?.remoteDelivery)
+        return;
       const settings = getSettings();
-      if (!settings.handsFreeSpokenCommands || !settings.spokenFeedbackEnabled ||
-          !settings.responseReadbackEnabled || handsFreePausedRef.current) return;
+      if (
+        !settings.handsFreeSpokenCommands ||
+        !settings.spokenFeedbackEnabled ||
+        !settings.responseReadbackEnabled ||
+        handsFreePausedRef.current
+      )
+        return;
       const text = String(payload?.text || "").trim();
-      if (text) speakPushedTargetResponse(text, "orchestrator", payload);
+      if (text) speakPushedTargetResponse(text, "relay", payload);
     });
-    const disposeOrchestratorFailure = window.electronAPI.onOrchestratorRequestFailed?.((payload) => {
-      if (appServicesShuttingDownRef.current) return;
-      toast({ title: "Orchestrator request needs attention",
-        description: String(payload?.reason || "Check the Orchestrator task record before retrying."),
-        variant: "default" });
-    });
+    const disposeOrchestratorFailure = window.electronAPI.onOrchestratorRequestFailed?.(
+      (payload) => {
+        if (appServicesShuttingDownRef.current) return;
+        toast({
+          title: "Orchestrator request needs attention",
+          description: String(
+            payload?.reason || "Check the Orchestrator task record before retrying."
+          ),
+          variant: "default",
+        });
+      }
+    );
     const disposeCodexReadback = window.electronAPI.onCodexResponseReady?.((payload) => {
-      if (appServicesShuttingDownRef.current) return;
+      if (appServicesShuttingDownRef.current || payload?.remoteDelivery) return;
       const settings = getSettings();
       if (
         !settings.handsFreeSpokenCommands ||
@@ -1794,7 +1960,7 @@ if (handsFreePausedRef.current) {
     });
 
     const disposeCursorReadback = window.electronAPI.onCursorResponseReady?.((payload) => {
-      if (appServicesShuttingDownRef.current) return;
+      if (appServicesShuttingDownRef.current || payload?.remoteDelivery) return;
       const settings = getSettings();
       if (
         !settings.handsFreeSpokenCommands ||
@@ -1824,12 +1990,43 @@ if (handsFreePausedRef.current) {
       if (text) speakPushedTargetResponse(text, "discord", payload);
     });
 
+    const updateCompletionContext = () => {
+      const settings = getSettings();
+      void window.electronAPI
+        ?.updateCompletionContext?.({
+          away: settings.audioProfile === "away" && !appServicesShuttingDownRef.current,
+          canSpeak:
+            settings.handsFreeSpokenCommands &&
+            settings.spokenFeedbackEnabled &&
+            settings.alwaysListeningDictation &&
+            !handsFreePausedRef.current &&
+            !appServicesShuttingDownRef.current,
+        })
+        .catch(() => {});
+    };
+    const disposeCompletionSpeech = window.electronAPI.onCompletionSpeech?.((payload) => {
+      if (typeof payload?.id !== "string" || typeof payload?.text !== "string") return;
+      speakPushedTargetResponse(payload.text, "completion", { completionSpeechId: payload.id });
+    });
+    const disposeCompletionCancel = window.electronAPI.onCompletionSpeechCancel?.((payload) => {
+      if (activeReadbackRef.current?.completionSpeechId === payload?.id)
+        void window.electronAPI.stopSpeech?.();
+    });
+    const disposeCompletionError = window.electronAPI.onCompletionNotificationError?.((payload) => {
+      toast({ title: "Discord delivery needs attention", description: payload.message });
+    });
+    updateCompletionContext();
+    const completionContextTimer = setInterval(updateCompletionContext, 2000);
+    const unsubscribeCompletionSettings = useSettingsStore.subscribe(updateCompletionContext);
+
     const disposeInboxReplay = window.electronAPI.onHandsFreeReadbackReady?.((entry) => {
       if (entry?.text) speakPushedTargetResponse(entry.text, entry.kind, entry);
     });
     const disposeInboxCancel = window.electronAPI.onHandsFreeReadbackCancel?.((entry) => {
-      if (activeReadbackRef.current?.id === entry.id &&
-          activeReadbackRef.current?.attempt === entry.attempt) {
+      if (
+        activeReadbackRef.current?.id === entry.id &&
+        activeReadbackRef.current?.attempt === entry.attempt
+      ) {
         void window.electronAPI.stopSpeech?.();
       }
     });
@@ -1848,6 +2045,14 @@ if (handsFreePausedRef.current) {
 
     // Cleanup
     return () => {
+      clearInterval(completionContextTimer);
+      unsubscribeCompletionSettings();
+      disposeCompletionSpeech?.();
+      disposeCompletionCancel?.();
+      disposeCompletionError?.();
+      void window.electronAPI
+        ?.updateCompletionContext?.({ away: false, canSpeak: false })
+        .catch(() => {});
       invalidateResponseReadback();
       handsFreePausedRef.current = false;
       reportLifecycle("idle");
@@ -1869,6 +2074,7 @@ if (handsFreePausedRef.current) {
       disposeClaudeCodeReadback?.();
       disposeHermesReadback?.();
       disposeOrchestratorReadback?.();
+      disposeRelayReadback?.();
       disposeOrchestratorFailure?.();
       disposeCodexReadback?.();
       disposeCursorReadback?.();
@@ -1986,6 +2192,3 @@ if (handsFreePausedRef.current) {
     getAudioLevel,
   };
 };
-
-
-

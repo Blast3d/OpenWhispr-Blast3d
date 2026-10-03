@@ -35,6 +35,7 @@ const { speakText, stopSpeech } = require("./speechFeedback");
 const { getDiscordLaunchPath } = require("./discordDesktop");
 const { OutboundSubmissionGuard } = require("./outboundSubmissionGuard");
 const { OrchestratorTarget } = require("./orchestratorTarget");
+const { RelayTarget } = require("./relayTarget");
 const {
   describeContactResolutionError,
   parseDiscordMessageCommand,
@@ -85,8 +86,7 @@ const VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET = {
 function getCursorLaunchPath() {
   const override = String(process.env.OPENWHISPR_CURSOR_PATH || "").trim();
   if (override) return override;
-  const localAppData =
-    process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
   return path.join(localAppData, "Programs", "cursor", "Cursor.exe");
 }
 
@@ -103,9 +103,12 @@ const CURSOR_AGENT_AUTO_SUBMIT_TARGET = {
 
 const HERMES_CLI_AUTO_SUBMIT_TARGET = { label: "Hermes", exes: [], mode: "hermes-cli" };
 const ORCHESTRATOR_AUTO_SUBMIT_TARGET = { label: "Orchestrator", exes: [], mode: "orchestrator" };
+// The user's Relay dot (cloud ChatGPT agent) through Agent-Orchestrator's mailbox.
+const RELAY_AUTO_SUBMIT_TARGET = { label: "Relay", exes: [], mode: "relay" };
 
 const AUTO_SUBMIT_TARGETS = {
   orchestrator: ORCHESTRATOR_AUTO_SUBMIT_TARGET,
+  relay: RELAY_AUTO_SUBMIT_TARGET,
   hermes: HERMES_CLI_AUTO_SUBMIT_TARGET,
   codex: VSCODE_CODEX_AUTO_SUBMIT_TARGET,
   "codex terminal": VSCODE_CODEX_AUTO_SUBMIT_TARGET,
@@ -198,7 +201,11 @@ function resolveAutoSubmitCommand(text) {
   if (/^(auto send|autosend|auto submit|autosubmit)( off| disabled?| false)?$/.test(normalized)) {
     return { action: "off" };
   }
-  if (/^(stop auto send|disable auto send|turn off auto send|switch target off|clear target)$/.test(normalized)) {
+  if (
+    /^(stop auto send|disable auto send|turn off auto send|switch target off|clear target)$/.test(
+      normalized
+    )
+  ) {
     return { action: "off" };
   }
 
@@ -254,7 +261,10 @@ function writeEnvValue(filePath, key, value) {
     }
   }
 
-  const envText = lines.join("\n").replace(/\n{3,}/g, "\n\n").replace(/\s*$/, "\n");
+  const envText = lines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/\s*$/, "\n");
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, envText);
 }
@@ -307,15 +317,21 @@ function dispatchHermesPrompt(prompt) {
   const timeout = setTimeout(() => child?.kill("SIGKILL"), 10 * 60 * 1000);
   try {
     child = spawn(command, ["--oneshot", text], {
-      cwd: process.cwd(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      cwd: process.cwd(),
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (error) {
     clearTimeout(timeout);
     debugLogger.warn("Hermes CLI prompt failed", { error: error.message }, "clipboard");
     return;
   }
-  child.stdout?.on("data", (data) => { stdout += data.toString(); });
-  child.stderr?.on("data", (data) => { stderr += data.toString(); });
+  child.stdout?.on("data", (data) => {
+    stdout += data.toString();
+  });
+  child.stderr?.on("data", (data) => {
+    stderr += data.toString();
+  });
   child.on("error", (error) => {
     clearTimeout(timeout);
     debugLogger.warn("Hermes CLI prompt failed", { error: error.message }, "clipboard");
@@ -336,8 +352,16 @@ function isHermesCliTarget() {
   return /^hermes-cli$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "");
 }
 function isOrchestratorTarget() {
-  return /^true$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE || "") &&
-    /^orchestrator$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "");
+  return (
+    /^true$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE || "") &&
+    /^orchestrator$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "")
+  );
+}
+function isRelayTarget() {
+  return (
+    /^true$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE || "") &&
+    /^relay$/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "")
+  );
 }
 function getConfiguredAutoSubmitPlatform() {
   const exes = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "")
@@ -505,6 +529,7 @@ const {
   MEETING_MIC_SILENCE_RMS,
   MEETING_MIC_SILENCE_PEAK,
 } = require("./meetingMicGate");
+const { deriveDetectorPreferences } = require("./meetingDetectionPreferencePolicy");
 const { resolveDiarizationInput } = require("./meetingDiarizationInput");
 const { applySmartSpacing } = require("./smartSpacing");
 const { applyAutoLearnSetting } = require("./autoLearnSetting");
@@ -1001,7 +1026,7 @@ class IPCHandlers {
     this.linuxPortalAudioManager = managers.linuxPortalAudioManager;
     this.windowsLoopbackAudioManager = managers.windowsLoopbackAudioManager;
     this.meetingAecManager = managers.meetingAecManager;
-    this.getQdrantManager = managers.getQdrantManager;
+    this.getSemanticSearch = managers.getSemanticSearch;
     this.oauthProtocolRegistered = managers.oauthProtocolRegistered === true;
     this.oauthProtocol = managers.oauthProtocol || "openwhispr";
     this.sessionId = crypto.randomUUID();
@@ -1038,6 +1063,23 @@ class IPCHandlers {
       },
     });
     this._enterpriseReasoningRequests = new AgentStreamRequestRegistry();
+    // Relay answers whenever it next checks in, possibly hours later, so each
+    // reply names its source. sourceEventId is the mailbox message id: one readback.
+    this._relayTarget = new RelayTarget({
+      statePath: path.join(app.getPath("userData"), "relay-requests.json"),
+      emit: (kind, payload) => {
+        broadcastToWindows("relay-response-ready", {
+          text:
+            kind === "question"
+              ? `Relay asks: ${payload.text} To reply, say command answer the question.`
+              : `Relay says: ${payload.text}`,
+          sessionId: payload.requestId,
+          responseType: kind === "question" ? "question" : "final",
+          sourceEventId: `relay:${payload.messageId}`,
+          recovered: payload.recovered === true,
+        });
+      },
+    });
     // webContents id -> its release listener, for renderers holding the mic open.
     this._micHoldSenders = new Map();
     this.assemblyAiStreaming = null;
@@ -1066,6 +1108,9 @@ class IPCHandlers {
     this._granolaImportPending = null;
     this._analyticsHistoryBackfillPromise = null;
     this.speakerDiarizationEnabled = true;
+    // Default for the saved process-detection toggle. The engine keeps both detectors
+    // off until the renderer syncs (see meetingDetectionPreferencePolicy.js).
+    this.meetingProcessDetection = true;
     this.activeMeetingSpeakerConfig = null;
     this.whisperVadSettings = {
       dictationSileroEnabled: false,
@@ -1313,46 +1358,10 @@ class IPCHandlers {
     };
   }
 
-  _asyncVectorUpsert(note) {
-    setImmediate(() => {
-      const vectorIndex = require("./vectorIndex");
-      if (!vectorIndex.isReady()) return;
-      const { LocalEmbeddings } = require("./localEmbeddings");
-      const text = LocalEmbeddings.noteEmbedText(note.title, note.content, note.enhanced_content);
-      vectorIndex
-        .upsertNote(note.id, text, { space_id: note.space_id, folder_id: note.folder_id ?? null })
-        .catch(() => {});
-    });
-  }
-
-  _asyncVectorDelete(noteId) {
-    setImmediate(() => {
-      const vectorIndex = require("./vectorIndex");
-      if (!vectorIndex.isReady()) return;
-      vectorIndex.deleteNote(noteId).catch(() => {});
-    });
-  }
-
-  // Space vector purges are persisted (pending_vector_purges) so a purge that
-  // lands while Qdrant is booting or down is retried once the index is ready.
-  drainPendingVectorPurges() {
-    setImmediate(() => {
-      void (async () => {
-        const vectorIndex = require("./vectorIndex");
-        if (!vectorIndex.isReady()) return;
-        for (const { space_id } of this.databaseManager.getPendingVectorPurges()) {
-          if (await vectorIndex.deleteBySpace(space_id)) {
-            this.databaseManager.clearPendingVectorPurge(space_id);
-          }
-        }
-      })().catch((error) => {
-        debugLogger.error(
-          "Pending vector purge drain failed",
-          { error: error?.message || String(error) },
-          "semantic-search"
-        );
-      });
-    });
+  // Note writes are journaled by SQLite triggers (pending_vector_changes); this
+  // only wakes an active semantic index to drain them.
+  notifyVectorChanges() {
+    this.getSemanticSearch?.()?.notifyChanges();
   }
 
   _mirrorDeleteFolderIfUnshared(folderName) {
@@ -1773,7 +1782,8 @@ class IPCHandlers {
       broadcast: broadcastToWindows,
       stopSpeech,
       archiveDirectory: path.join(app.getPath("userData"), "readback-overflow"),
-      persistHelperReadbackEnabled: (enabled) => this.environmentManager.saveHelperReadbackEnabled(enabled),
+      persistHelperReadbackEnabled: (enabled) =>
+        this.environmentManager.saveHelperReadbackEnabled(enabled),
     });
     ipcMain.handle("onboarding-set-window-mode", (_event, mode) =>
       this.windowManager.setOnboardingWindowMode(mode)
@@ -2452,7 +2462,7 @@ class IPCHandlers {
         );
         if (result?.success && result?.note) {
           setImmediate(() => broadcastToWindows("note-added", result.note));
-          this._asyncVectorUpsert(result.note);
+          this.notifyVectorChanges();
           this._asyncMirrorWrite(result.note);
         }
         return result;
@@ -2479,7 +2489,7 @@ class IPCHandlers {
       userDataDirectory: app.getPath("userData"),
       onNoteSaved: (note) => {
         setImmediate(() => broadcastToWindows("note-updated", note));
-        this._asyncVectorUpsert(note);
+        this.notifyVectorChanges();
         this._asyncMirrorWrite(note);
       },
     });
@@ -2488,7 +2498,7 @@ class IPCHandlers {
       const result = this.databaseManager.updateNote(id, updates);
       if (result?.success && result?.note) {
         setImmediate(() => broadcastToWindows("note-updated", result.note));
-        this._asyncVectorUpsert(result.note);
+        this.notifyVectorChanges();
         this._asyncMirrorWrite(result.note);
         if (updates.participants) {
           this._tryAutoLabelOneOnOne(id);
@@ -2509,11 +2519,6 @@ class IPCHandlers {
     ipcMain.handle(
       "db-semantic-search-notes",
       async (event, query, limit = 5, spaceId, folderId) => {
-        const vectorIndex = require("./vectorIndex");
-        if (!vectorIndex.isReady()) {
-          return this.databaseManager.searchNotes(query, limit, spaceId, folderId);
-        }
-
         try {
           // Qdrant payload updates are best-effort. Use its space filter to
           // reduce the candidate set, then validate every scoped vector hit
@@ -2525,8 +2530,9 @@ class IPCHandlers {
               : undefined;
           const [ftsResults, vectorResults] = await Promise.all([
             this.databaseManager.searchNotes(query, overFetch, spaceId, folderId),
-            vectorIndex.search(query, overFetch, vectorFilter),
+            this.getSemanticSearch?.()?.search(query, overFetch, vectorFilter),
           ]);
+          if (vectorResults == null) return ftsResults.slice(0, limit);
           const scopedIds = new Set(
             this.databaseManager.getNoteIdsInScope(
               spaceId,
@@ -2573,20 +2579,6 @@ class IPCHandlers {
       }
     );
 
-    ipcMain.handle("db-semantic-reindex-all", async () => {
-      const vectorIndex = require("./vectorIndex");
-      if (!vectorIndex.isReady()) return { success: false, error: "Vector index not ready" };
-
-      const notes = this.databaseManager.getNotes(null, 100000);
-      let done = 0;
-      const { failed } = await vectorIndex.reindexAll(notes, (completed, total) => {
-        done = completed;
-        broadcastToWindows("semantic-reindex-progress", { done: completed, total });
-      });
-      // Report failed batches so callers only latch their done-flag on a clean pass.
-      return { success: failed === 0, indexed: done - failed };
-    });
-
     ipcMain.handle("db-update-note-cloud-id", async (event, id, cloudId) => {
       return this.databaseManager.updateNoteCloudId(id, cloudId);
     });
@@ -2621,9 +2613,7 @@ class IPCHandlers {
       const folderName = this._noteFilesEnabled ? this._getFolderName(id) : null;
       const result = this.databaseManager.deleteFolder(id);
       if (result?.success) {
-        for (const noteId of result.noteIds ?? []) {
-          this._asyncVectorDelete(noteId);
-        }
+        this.notifyVectorChanges();
         // Other accounts' notes were released to the space root; their mirror
         // files leave with the folder directory, so rewrite the live ones.
         for (const note of result.relocatedNotes ?? []) {
@@ -2655,10 +2645,8 @@ class IPCHandlers {
     ipcMain.handle("db-move-folder-to-space", async (event, id, spaceId) => {
       const result = this.databaseManager.moveFolderToSpace(id, spaceId);
       if (result?.success) {
-        // Qdrant payloads carry space_id — refresh the moved notes' vectors.
-        for (const note of result.notes ?? []) {
-          this._asyncVectorUpsert(note);
-        }
+        // Qdrant payloads carry space_id — the triggers journaled the moved notes.
+        this.notifyVectorChanges();
         if (result.folder) {
           setImmediate(() => broadcastToWindows("folder-synced", result.folder));
         }
@@ -2725,8 +2713,8 @@ class IPCHandlers {
       }
       try {
         const result = this.databaseManager.deleteAccountData(accountId);
+        this.notifyVectorChanges();
         for (const noteId of result.deletedNoteIds) {
-          this._asyncVectorDelete(noteId);
           this._asyncMirrorDelete(noteId);
         }
         return { success: true, ...result };
@@ -2757,10 +2745,10 @@ class IPCHandlers {
       const result = this.databaseManager.purgeSpace(id, options);
       if (result?.success) {
         if (!result.preservedForOtherAccounts) {
+          // The purge row and the relocated notes' trigger rows drain together.
           this.databaseManager.addPendingVectorPurge(result.spaceId);
-          this.drainPendingVectorPurges();
+          this.notifyVectorChanges();
           for (const note of result.relocatedNotes ?? []) {
-            this._asyncVectorUpsert(note);
             this._asyncMirrorWrite(note);
           }
           for (const noteId of result.noteIds ?? []) {
@@ -2943,7 +2931,7 @@ class IPCHandlers {
       const note = this.databaseManager.upsertNoteFromCloud(cloudNote, localFolderId, localSpaceId);
       if (note) {
         setImmediate(() => broadcastToWindows("note-synced", note));
-        this._asyncVectorUpsert(note);
+        this.notifyVectorChanges();
       }
       return note;
     });
@@ -2988,7 +2976,7 @@ class IPCHandlers {
     ipcMain.handle("db-hard-delete-note", (_, id) => {
       const result = this.databaseManager.hardDeleteNote(id);
       if (result?.success) {
-        this._asyncVectorDelete(id);
+        this.notifyVectorChanges();
         this._asyncMirrorDelete(id);
         setImmediate(() => broadcastToWindows("note-deleted", { id }));
       }
@@ -3029,8 +3017,8 @@ class IPCHandlers {
     ipcMain.handle("db-restore-folder-after-denied-delete", (_, id) => {
       const result = this.databaseManager.restoreFolderAfterDeniedDelete(id);
       if (result?.success) {
+        this.notifyVectorChanges();
         for (const note of result.notes ?? []) {
-          this._asyncVectorUpsert(note);
           this._asyncMirrorWrite(note);
         }
         setImmediate(() => {
@@ -3045,9 +3033,7 @@ class IPCHandlers {
     ipcMain.handle("db-hard-delete-folder", (_, id) => {
       const result = this.databaseManager.hardDeleteFolder(id);
       if (result?.success) {
-        for (const noteId of result.noteIds ?? []) {
-          this._asyncVectorDelete(noteId);
-        }
+        this.notifyVectorChanges();
         // Other accounts' notes were released to the space root; their mirror
         // files leave with the folder directory, so rewrite the live ones.
         for (const note of result.relocatedNotes ?? []) {
@@ -3063,14 +3049,13 @@ class IPCHandlers {
     ipcMain.handle("db-relocate-revoked-folder", (_, id, privateSpaceId, preserveFolder) => {
       const result = this.databaseManager.relocateRevokedFolder(id, privateSpaceId, preserveFolder);
       if (result?.success) {
-        // Qdrant payloads carry space_id and the markdown mirror files by
-        // folder — refresh relocated notes, drop the server-owned ones.
+        // The triggers journaled the relocated and deleted notes. Mirror files live by
+        // folder, so rewrite the relocated notes and drop the server-owned ones.
+        this.notifyVectorChanges();
         for (const note of result.relocatedNotes ?? []) {
-          this._asyncVectorUpsert(note);
           this._asyncMirrorWrite(note);
         }
         for (const noteId of result.deletedNoteIds ?? []) {
-          this._asyncVectorDelete(noteId);
           this._asyncMirrorDelete(noteId);
         }
         setImmediate(() => {
@@ -3439,6 +3424,8 @@ class IPCHandlers {
 
     ipcMain.handle("get-channel-status", () => {
       const status = describeCurrentChannelFromEnv();
+      if (status.kind === "relay")
+        status.spoken = `${status.spoken} ${this._relayTarget.statusPhrase()}`;
       if (
         status.kind === "discord" &&
         /cursor-agent-chat/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "")
@@ -3488,20 +3475,53 @@ class IPCHandlers {
         return { success: true, pasted: false };
       }
 
-      if (options?.spokenCommandOnly && !isOrchestratorTarget() && /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())) {
-        const capturedWindow = (await this.selectionManager?.getWinTargetHwnd?.()) ?? null;
+      if (
+        options?.spokenCommandOnly &&
+        isRelayTarget() &&
+        /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
+      ) {
+        const question =
+          this._relayTarget.questionCount() > 1 ? null : this._relayTarget.confirmQuestion();
+        return {
+          success: !!question,
+          message: question
+            ? `Relay asked: ${question.text} Say your answer next.`
+            : this._relayTarget.questionCount() > 1
+              ? "Several Relay questions are waiting. Answer them in the Relay mailbox."
+              : "There is no Relay question waiting.",
+        };
+      }
+      if (
+        options?.spokenCommandOnly &&
+        !isOrchestratorTarget() &&
+        !isRelayTarget() &&
+        /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
+      ) {
+        const capturedTarget = (await this.selectionManager?.getWinTarget?.()) ?? null;
+        const capturedWindow = capturedTarget?.kind === "win-hwnd" ? capturedTarget.id : null;
         return this.clipboardManager.focusWindowsCodexQuestion(capturedWindow);
       }
-      if (options?.spokenCommandOnly && isOrchestratorTarget() && /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())) {
+      if (
+        options?.spokenCommandOnly &&
+        isOrchestratorTarget() &&
+        /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
+      ) {
         const question = this._orchestratorTarget.currentQuestion();
-        return { success: !!question, message: question
-          ? `Orchestrator asked: ${question.text} Say your answer next.`
-          : "There is no Orchestrator question waiting." };
+        return {
+          success: !!question,
+          message: question
+            ? `Orchestrator asked: ${question.text} Say your answer next.`
+            : "There is no Orchestrator question waiting.",
+        };
       }
 
       // Hermes runs directly through its local one-shot CLI. No target window
       // is focused, pasted into, or scraped; stdout is final-response-only.
-      if (isHermesCliTarget() && !options?.spokenCommandOnly && !this.clipboardManager.hasWindowsCodexQuestionRoute?.()) {
+      if (
+        isHermesCliTarget() &&
+        !options?.spokenCommandOnly &&
+        !this.clipboardManager.hasWindowsCodexQuestionRoute?.()
+      ) {
         dispatchHermesPrompt(text);
         return { success: true, directTarget: "hermes" };
       }
@@ -3527,16 +3547,25 @@ class IPCHandlers {
       }
 
       const autoSubmitCommand = resolveAutoSubmitCommand(text);
-      if (autoSubmitCommand) this.clipboardManager.clearWindowsCodexQuestionRoute?.();
+      if (autoSubmitCommand) {
+        try {
+          this._relayTarget?.disarmQuestions?.();
+        } catch (error) {
+          return {
+            success: false,
+            blocked: true,
+            message: `Target unchanged: Relay question state could not be saved. ${error.message}`,
+          };
+        }
+        this.clipboardManager.clearWindowsCodexQuestionRoute?.();
+      }
       if (autoSubmitCommand?.action === "contact" || autoSubmitCommand?.action === "message") {
         const alias = autoSubmitCommand.alias;
         const isMessage = autoSubmitCommand.action === "message";
         const openedContact = await openApprovedDiscordContact(this.clipboardManager, alias);
         if (!openedContact.success) {
           debugLogger.warn(
-            isMessage
-              ? "Blocked message-contact command"
-              : "Blocked contact switch command",
+            isMessage ? "Blocked message-contact command" : "Blocked contact switch command",
             { alias, error: openedContact.error },
             "clipboard"
           );
@@ -3567,22 +3596,59 @@ class IPCHandlers {
         return { success: true, autoSubmitCommand: true, message: result.message };
       }
       if (options?.spokenCommandOnly) {
-        return { success: false, autoSubmitCommand: false, message: "No spoken command recognized" };
+        return {
+          success: false,
+          autoSubmitCommand: false,
+          message: "No spoken command recognized",
+        };
       }
 
       if (isOrchestratorTarget()) {
         try {
           if (this._orchestratorTarget.questionCount() > 1) {
-            throw new Error("Multiple Orchestrator questions are waiting. Voice answers are paused until one is resolved in the task record.");
+            throw new Error(
+              "Multiple Orchestrator questions are waiting. Voice answers are paused until one is resolved in the task record."
+            );
           }
           const pendingQuestion = this._orchestratorTarget.currentQuestion();
           const request = pendingQuestion
             ? await this._orchestratorTarget.answer(text)
             : await this._orchestratorTarget.submit(text, options?.autoSubmitRequestId);
-          return { success: true, directTarget: "orchestrator", requestId: request?.request_id || request };
+          return {
+            success: true,
+            directTarget: "orchestrator",
+            requestId: request?.request_id || request,
+          };
         } catch (error) {
-          debugLogger.warn("Orchestrator request was not accepted", { error: error.message }, "clipboard");
-          return { success: false, blocked: true, message: `Orchestrator unavailable: ${error.message}` };
+          debugLogger.warn(
+            "Orchestrator request was not accepted",
+            { error: error.message },
+            "clipboard"
+          );
+          return {
+            success: false,
+            blocked: true,
+            message: `Orchestrator unavailable: ${error.message}`,
+          };
+        }
+      }
+
+      // Relay never falls back to pasting into a window: a failed mailbox write is blocked.
+      if (isRelayTarget()) {
+        try {
+          if (this._relayTarget.questionCount() > 1) {
+            throw new Error(
+              "Several Relay questions are waiting. Voice messages are paused until Relay resolves them."
+            );
+          }
+          const answerable = this._relayTarget.answerableQuestion();
+          const request = answerable
+            ? await this._relayTarget.answer(text)
+            : await this._relayTarget.submit(text, options?.autoSubmitRequestId);
+          return { success: true, directTarget: "relay", requestId: request?.requestId || request };
+        } catch (error) {
+          debugLogger.warn("Relay message was not accepted", { error: error.message }, "clipboard");
+          return { success: false, blocked: true, message: `Relay unavailable: ${error.message}` };
         }
       }
 
@@ -3604,10 +3670,14 @@ class IPCHandlers {
           options?.autoSubmitRequestId &&
           !this._outboundSubmissionGuard.claim(options.autoSubmitRequestId)
         ) {
-          debugLogger.warn("Stopped duplicate pinned-Discord submission", {
-            alias: pinnedAlias,
-            submissionId: options.autoSubmitRequestId,
-          }, "clipboard");
+          debugLogger.warn(
+            "Stopped duplicate pinned-Discord submission",
+            {
+              alias: pinnedAlias,
+              submissionId: options.autoSubmitRequestId,
+            },
+            "clipboard"
+          );
           return {
             success: false,
             duplicate: true,
@@ -3617,10 +3687,14 @@ class IPCHandlers {
 
         const routedContact = await routeToPinnedDiscordContact(this.clipboardManager);
         if (!routedContact.success) {
-          debugLogger.warn("Pinned Discord contact could not be opened", {
-            alias: pinnedAlias,
-            error: routedContact.error,
-          }, "clipboard");
+          debugLogger.warn(
+            "Pinned Discord contact could not be opened",
+            {
+              alias: pinnedAlias,
+              error: routedContact.error,
+            },
+            "clipboard"
+          );
           return {
             success: false,
             blocked: true,
@@ -3642,13 +3716,17 @@ class IPCHandlers {
       let targetWindow = null;
       if (process.platform === "win32") {
         const winTarget = (await this.selectionManager?.getWinTarget?.()) ?? null;
-        const capturedTargetWindow = winTarget && isRestorablePasteTarget({
-          target: winTarget,
-          ownExeName: path.basename(process.execPath),
-          ownWindowHandles: BrowserWindow.getAllWindows()
-            .filter((win) => !win.isDestroyed())
-            .map((win) => win.getNativeWindowHandle()),
-        }) ? winTarget.id : null;
+        const capturedTargetWindow =
+          winTarget &&
+          isRestorablePasteTarget({
+            target: winTarget,
+            ownExeName: path.basename(process.execPath),
+            ownWindowHandles: BrowserWindow.getAllWindows()
+              .filter((win) => !win.isDestroyed())
+              .map((win) => win.getNativeWindowHandle()),
+          })
+            ? winTarget.id
+            : null;
         const configuredTargetWindow =
           (await this.clipboardManager.resolveWindowsConfiguredAutoSubmitTargetWindow?.(
             capturedTargetWindow
@@ -4545,7 +4623,7 @@ class IPCHandlers {
         errors.push(`Diarization stop: ${e.message}`);
       }
       try {
-        await this.getQdrantManager?.()?.stop();
+        await this.getSemanticSearch?.()?.stop();
       } catch (e) {
         errors.push(`Vector index stop: ${e.message}`);
       }
@@ -12028,23 +12106,6 @@ class IPCHandlers {
       return crypto.createHash("md5").update(text.toLowerCase().trim()).digest("hex");
     });
 
-    ipcMain.handle("meeting-detection-get-preferences", async () => {
-      try {
-        return { success: true, preferences: this.meetingDetectionEngine.getPreferences() };
-      } catch (error) {
-        return { success: false, error: error.message };
-      }
-    });
-
-    ipcMain.handle("meeting-detection-set-preferences", async (_event, prefs) => {
-      try {
-        this.meetingDetectionEngine.setPreferences(prefs);
-        return { success: true };
-      } catch (error) {
-        return { success: false, error: error.message };
-      }
-    });
-
     const NOTIFICATION_PREF_KEYS = new Set([
       "notificationsEnabled",
       "notifyMeetingDetection",
@@ -12056,17 +12117,23 @@ class IPCHandlers {
         if (!prefs || typeof prefs !== "object") {
           return { success: false, error: "Invalid preferences" };
         }
-        for (const [k, v] of Object.entries(prefs)) {
-          if (NOTIFICATION_PREF_KEYS.has(k)) {
-            this.windowManager.notificationPrefs[k] = !!v;
+        for (const [key, value] of Object.entries(prefs)) {
+          if (NOTIFICATION_PREF_KEYS.has(key)) {
+            this.windowManager.notificationPrefs[key] = !!value;
           }
         }
-        // Detection only serves the notification, so the toggle also gates the detector.
+        if (typeof prefs.meetingProcessDetection === "boolean") {
+          this.meetingProcessDetection = prefs.meetingProcessDetection;
+        }
         const { notificationsEnabled, notifyMeetingDetection } =
           this.windowManager.notificationPrefs;
-        this.meetingDetectionEngine?.setPreferences({
-          audioDetection: notificationsEnabled && notifyMeetingDetection,
-        });
+        this.meetingDetectionEngine?.setPreferences(
+          deriveDetectorPreferences({
+            notificationsEnabled,
+            notifyMeetingDetection,
+            meetingProcessDetection: this.meetingProcessDetection,
+          })
+        );
         return { success: true };
       } catch (error) {
         return { success: false, error: error.message };
@@ -12338,23 +12405,12 @@ class IPCHandlers {
       try {
         const result = this.databaseManager.importNotes(pending.notes);
         if (result.imported > 0) {
-          const importedIds = result.noteIds;
-          // One-shot side effects: batched vector upsert of just the new notes
-          // and a single mirror rebuild — never per-note work (sync storm /
-          // O(notes × files) mirror scans).
+          // One-shot side effects: a single index wake-up (the SQLite triggers
+          // already journaled every imported note) and a single mirror rebuild —
+          // never per-note work (sync storm / O(notes × files) mirror scans).
           setImmediate(() => {
             try {
-              const vectorIndex = require("./vectorIndex");
-              if (vectorIndex.isReady()) {
-                const importedNotes = importedIds
-                  .map((id) => this.databaseManager.getNote(id))
-                  .filter(Boolean);
-                vectorIndex
-                  .reindexAll(importedNotes, (done, total) => {
-                    broadcastToWindows("semantic-reindex-progress", { done, total });
-                  })
-                  .catch(() => {});
-              }
+              this.notifyVectorChanges();
               if (this._noteFilesEnabled) this._rebuildMirror();
             } catch (sideEffectError) {
               debugLogger.error(
@@ -12965,7 +13021,7 @@ class IPCHandlers {
     const result = this.databaseManager.deleteNote(id);
     if (result?.success) {
       setImmediate(() => broadcastToWindows("note-deleted", { id }));
-      this._asyncVectorDelete(id);
+      this.notifyVectorChanges();
       this._asyncMirrorDelete(id);
     }
     return result;

@@ -20,7 +20,20 @@ function isAllowedAppNavigation(url, appUrl) {
 }
 
 function isExternalBrowserUrl(url) {
-  return url.startsWith("http://") || url.startsWith("https://");
+  try {
+    if (typeof url !== "string") return false;
+    const parsed = new URL(url);
+    return ["http:", "https:"].includes(parsed.protocol) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
 }
 
-module.exports = { isAllowedAppNavigation, isExternalBrowserUrl };
+// Same allowlist as the open-external IPC. shell.openExternal launches whatever
+// it is given, and a relative link resolves against the file:// page, so
+// `/C:/Windows/System32/cmd.exe` would otherwise run a local program.
+function isExternalOpenUrl(url) {
+  return isExternalBrowserUrl(url) || (typeof url === "string" && /^mailto:/i.test(url));
+}
+
+module.exports = { isAllowedAppNavigation, isExternalBrowserUrl, isExternalOpenUrl };

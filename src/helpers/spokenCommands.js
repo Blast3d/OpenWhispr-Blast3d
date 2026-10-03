@@ -28,12 +28,18 @@ const SPOKEN_TARGET_PATTERN =
   // "curser" is how dictation usually renders Cursor; the optional suffix
   // lets "switch to cursor agent/chat/composer" land on the same target.
   "(?:cursors?|curser)(?:\\s+(?:agent|chat|composer|ai))?" +
-  "|orchestrator|hermes|windsurf|discord|teams|notepad|chrome|edge|browser|" +
+  "|orchestrator|relay|hermes|windsurf|discord|teams|notepad|chrome|edge|browser|" +
   SPOKEN_CONTACT_ALIAS_PATTERN +
   ")";
-const SPOKEN_TARGET_COMMAND_PATTERN =
-  "(?:switch(?:\\s+target)?\\s+to|set(?:\\s+auto\\s*send|\\s+autosend)?(?:\\s+target)?\\s+to|auto\\s*send\\s+to|autosend\\s+to|send\\s+to|sent\\s+to|send|sent)\\s+(?:the\\s+)?" +
-  SPOKEN_TARGET_PATTERN;
+const SPOKEN_TARGET_VERB_PATTERN =
+  "(?:switch(?:\\s+target)?\\s+to|set(?:\\s+auto\\s*send|\\s+autosend)?(?:\\s+target)?\\s+to|auto\\s*send\\s+to|autosend\\s+to|send\\s+to|sent\\s+to|send|sent)\\s+(?:the\\s+)?";
+const SPOKEN_TARGET_COMMAND_PATTERN = SPOKEN_TARGET_VERB_PATTERN + SPOKEN_TARGET_PATTERN;
+// "relay" is an ordinary English verb ("send relay ..."), so the Relay dot is
+// only ever selected with the deliberate `command` prefix.
+const SPOKEN_BARE_TARGET_COMMAND_PATTERN =
+  SPOKEN_TARGET_VERB_PATTERN + "(?!relay\\b)" + SPOKEN_TARGET_PATTERN;
+// `command Relay` alone selects the Relay dot; the next utterance is the message.
+const SPOKEN_RELAY_SHORT_COMMAND_PATTERN = "relay";
 const SPOKEN_OFF_COMMAND_PATTERN =
   "(?:(?:auto\\s*send|autosend|auto\\s*submit|autosubmit)(?:\\s+(?:off|disabled?|false))?|stop\\s+auto\\s*send|disable\\s+auto\\s*send|turn\\s+off\\s+auto\\s*send|switch\\s+target\\s+off|clear\\s+target)";
 const SPOKEN_PAUSE_COMMAND_PATTERN =
@@ -113,6 +119,8 @@ const SPOKEN_ANY_COMMAND_PATTERN =
   SPOKEN_OFF_COMMAND_PATTERN +
   "|" +
   SPOKEN_TARGET_COMMAND_PATTERN +
+  "|" +
+  SPOKEN_RELAY_SHORT_COMMAND_PATTERN +
   ")";
 const SPOKEN_PREFIXED_COMMAND_AT_END = new RegExp(
   "^([\\s\\S]*?)(?:^|[\\s,.;:!?])command(?:\\s*[:;,.-]\\s*|\\s+)(" +
@@ -130,10 +138,13 @@ const SPOKEN_BARE_TARGET_COMMAND_AT_END = new RegExp(
   "^([\\s\\S]*?)(?:^|[\\s,.;:!?])(" +
     SPOKEN_OFF_COMMAND_PATTERN +
     "|" +
-    SPOKEN_TARGET_COMMAND_PATTERN +
+    SPOKEN_BARE_TARGET_COMMAND_PATTERN +
     ")\\s*[.!?]*$",
   "i"
 );
+// `command Relay, <message>` in one finished transcript goes to Relay, never to
+// the Discord-contact shortcut below (Relay is not a Discord contact).
+const SPOKEN_RELAY_AT_START = /^\s*command(?:\s*[:;,.-]\s*|\s+)relay(?:[\s,.;:!?]+([\s\S]+))?$/i;
 // Prefix-anchored: the recipient is named before any optional body.
 // Single-word aliases only — multi-word names are not disambiguated from
 // the start of the message body.
@@ -255,6 +266,9 @@ function classifySpokenCommand(commandText) {
   if (new RegExp("^" + SPOKEN_FINISH_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "finish" };
   }
+  if (normalized === SPOKEN_RELAY_SHORT_COMMAND_PATTERN) {
+    return { type: "autoSubmit", commandText: "switch to relay" };
+  }
   if (
     new RegExp(
       "^(?:" + SPOKEN_OFF_COMMAND_PATTERN + "|" + SPOKEN_TARGET_COMMAND_PATTERN + ")$",
@@ -307,6 +321,15 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
         body: "",
         prefixed: true,
         contactMessage: true,
+      };
+    }
+    const relayMatch = source.match(SPOKEN_RELAY_AT_START);
+    if (relayMatch) {
+      return {
+        type: "autoSubmit",
+        commandText: "switch to relay",
+        body: trimSpokenCommandBody(relayMatch[1]),
+        prefixed: true,
       };
     }
     const directContactMatch = source.match(SPOKEN_DIRECT_CONTACT_AT_START);

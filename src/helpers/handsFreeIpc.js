@@ -30,7 +30,14 @@ function reconcileDiscordReadback() {
   }
 }
 
-function registerHandsFreeIpc({ ipcMain, windowManager, broadcast, stopSpeech, archiveDirectory, persistHelperReadbackEnabled }) {
+function registerHandsFreeIpc({
+  ipcMain,
+  windowManager,
+  broadcast,
+  stopSpeech,
+  archiveDirectory,
+  persistHelperReadbackEnabled,
+}) {
   if (archiveDirectory) {
     try {
       const { ReadbackArchive } = require("./readbackArchive");
@@ -100,7 +107,10 @@ function registerHandsFreeIpc({ ipcMain, windowManager, broadcast, stopSpeech, a
       // Stop only helper attempts. Main replies and contact messages keep their
       // own queue entries; the renderer stops audio only for a matching item.
       for (const item of session.items) {
-        if (item.speakerRole === "helper" && ["pending", "queued", "reading"].includes(item.status)) {
+        if (
+          item.speakerRole === "helper" &&
+          ["pending", "queued", "reading"].includes(item.status)
+        ) {
           session.skip(item.id);
         }
       }

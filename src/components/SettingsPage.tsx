@@ -1308,6 +1308,7 @@ export default function SettingsPage({
     setWhisperVadSamplesOverlap,
   } = useSettings();
 
+  const meetingProcessDetection = useSettingsStore((state) => state.meetingProcessDetection);
   const voiceAgentKey = useSettingsStore((s) => s.voiceAgentKey);
   const setVoiceAgentKey = useSettingsStore((s) => s.setVoiceAgentKey);
   const translationKey = useSettingsStore((s) => s.translationKey);
@@ -1632,8 +1633,14 @@ export default function SettingsPage({
       notificationsEnabled,
       notifyMeetingDetection,
       notifyCalendarReminders,
+      meetingProcessDetection,
     });
-  }, [notificationsEnabled, notifyMeetingDetection, notifyCalendarReminders]);
+  }, [
+    notificationsEnabled,
+    notifyMeetingDetection,
+    notifyCalendarReminders,
+    meetingProcessDetection,
+  ]);
 
   const handleAutoStartChange = async (enabled: boolean) => {
     if (!window.electronAPI?.setAutoStartEnabled) return;
@@ -3221,9 +3228,7 @@ export default function SettingsPage({
                 <SettingsPanelRow>
                   <SettingsRow
                     label={t("settingsPage.general.clipboard.spokenFeedback")}
-                    description={t(
-                      "settingsPage.general.clipboard.spokenFeedbackDescription"
-                    )}
+                    description={t("settingsPage.general.clipboard.spokenFeedbackDescription")}
                   >
                     <Toggle
                       checked={spokenFeedbackEnabled}
@@ -3235,9 +3240,7 @@ export default function SettingsPage({
                 <SettingsPanelRow>
                   <SettingsRow
                     label={t("settingsPage.general.clipboard.responseReadback")}
-                    description={t(
-                      "settingsPage.general.clipboard.responseReadbackDescription"
-                    )}
+                    description={t("settingsPage.general.clipboard.responseReadbackDescription")}
                   >
                     <Toggle
                       checked={responseReadbackEnabled}
@@ -3248,15 +3251,15 @@ export default function SettingsPage({
                 </SettingsPanelRow>
                 <SettingsPanelRow>
                   <HelperReadbackSettings
-                    disabled={!handsFreeSpokenCommands || !spokenFeedbackEnabled || !responseReadbackEnabled}
+                    disabled={
+                      !handsFreeSpokenCommands || !spokenFeedbackEnabled || !responseReadbackEnabled
+                    }
                   />
                 </SettingsPanelRow>
                 <SettingsPanelRow>
                   <SettingsRow
                     label={t("settingsPage.general.clipboard.discordReadback")}
-                    description={t(
-                      "settingsPage.general.clipboard.discordReadbackDescription"
-                    )}
+                    description={t("settingsPage.general.clipboard.discordReadbackDescription")}
                   >
                     <Toggle
                       checked={discordReadbackEnabled}
@@ -3548,13 +3551,31 @@ export default function SettingsPage({
 
             {/* Microphone */}
             <div>
-              <SectionHeader title="Audio profile" description="Switch microphone and Piper readback together." />
+              <SectionHeader
+                title="Audio profile"
+                description="Switch microphone and Piper readback together."
+              />
               <SettingsPanel>
                 <SettingsPanelRow>
-                  <SettingsRow label="Current audio profile" description="Home uses your Arctis Nova. Away uses the Discord virtual-audio route.">
+                  <SettingsRow
+                    label="Current audio profile"
+                    description="Home uses your Arctis Nova. Away uses the Discord virtual-audio route."
+                  >
                     <div className="flex gap-2">
-                      <Button variant={audioProfile === "home" ? "default" : "outline"} size="sm" onClick={() => setAudioProfile("home")}>Home</Button>
-                      <Button variant={audioProfile === "away" ? "default" : "outline"} size="sm" onClick={() => setAudioProfile("away")}>Away</Button>
+                      <Button
+                        variant={audioProfile === "home" ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setAudioProfile("home")}
+                      >
+                        Home
+                      </Button>
+                      <Button
+                        variant={audioProfile === "away" ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => setAudioProfile("away")}
+                      >
+                        Away
+                      </Button>
                     </div>
                   </SettingsRow>
                 </SettingsPanelRow>
@@ -4696,11 +4717,11 @@ EOF`,
                         ? t("settingsPage.general.updates.devMode")
                         : updateStatus.isForkBuild
                           ? "Customized fork: review upstream releases before building an update."
-                        : !updateStatus.isSupported
-                          ? t("settingsPage.general.updates.managedByPackageManager")
-                          : isUpdateAvailable
-                            ? t("settingsPage.general.updates.newVersionAvailable")
-                            : t("settingsPage.general.updates.latestVersion")
+                          : !updateStatus.isSupported
+                            ? t("settingsPage.general.updates.managedByPackageManager")
+                            : isUpdateAvailable
+                              ? t("settingsPage.general.updates.newVersionAvailable")
+                              : t("settingsPage.general.updates.latestVersion")
                     }
                   >
                     <div className="flex items-center gap-2.5">
@@ -4746,7 +4767,9 @@ EOF`,
                       variant="outline"
                       size="sm"
                       className="w-full"
-                      onClick={() => window.open("https://github.com/OpenWhispr/openwhispr/releases", "_blank")}
+                      onClick={() =>
+                        window.open("https://github.com/OpenWhispr/openwhispr/releases", "_blank")
+                      }
                     >
                       Review upstream releases
                     </Button>

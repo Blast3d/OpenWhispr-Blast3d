@@ -17,6 +17,15 @@ import type { CalendarAvailabilityRequest, CalendarAvailabilityResult } from "./
 
 export type LocalTranscriptionProvider = "whisper" | "nvidia" | "cohere";
 
+export interface TargetResponsePayload {
+  text: string;
+  sessionId?: string;
+  sourceEventId?: string;
+  responseType?: "question" | "final" | "failure";
+  recovered?: boolean;
+  remoteDelivery?: boolean;
+}
+
 export interface MainWindowInputRegion {
   viewportWidth: number;
   viewportHeight: number;
@@ -1120,8 +1129,27 @@ declare global {
         }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
+      updateCompletionContext?: (value: {
+        away: boolean;
+        canSpeak: boolean;
+      }) => Promise<{ enabled: boolean }>;
+      answerCompletionAvailability?: (
+        text: string
+      ) => Promise<{ consumed: boolean; understood?: boolean }>;
+      setCompletionMode?: (mode: "off" | "call" | "message") => Promise<unknown>;
+      canSpeakCompletion?: (id: string) => Promise<boolean>;
+      reportCompletionSpeech?: (id: string, status: string) => void;
+      onCompletionSpeech?: (
+        callback: (payload: { id: string; text: string }) => void
+      ) => () => void;
+      onCompletionSpeechCancel?: (callback: (payload: { id: string }) => void) => () => void;
+      onCompletionNotificationError?: (
+        callback: (payload: { message: string }) => void
+      ) => () => void;
       getHelperReadbackSettings?: () => Promise<{ enabled: boolean; available: boolean }>;
-      setHelperReadbackEnabled?: (enabled: boolean) => Promise<{ enabled: boolean; available: boolean }>;
+      setHelperReadbackEnabled?: (
+        enabled: boolean
+      ) => Promise<{ enabled: boolean; available: boolean }>;
       onHelperReadbackSettingsChanged?: (
         callback: (settings: { enabled: boolean; available: boolean }) => void
       ) => () => void;
@@ -1175,6 +1203,10 @@ declare global {
       // Pushed from the CLI bridge when a Claude Code Stop hook reports a
       // turn's final answer (see scripts/claude-code-stop-hook.js).
       onClaudeCodeResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
+      onOrchestratorResponseReady?: (
+        callback: (payload: TargetResponsePayload) => void
+      ) => () => void;
+      onRelayResponseReady?: (callback: (payload: TargetResponsePayload) => void) => () => void;
       onHermesResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
       // Pushed when Codex CLI's own session transcript records a finished
       // turn (see src/helpers/codexReadbackWatcher.js).
@@ -1561,10 +1593,6 @@ declare global {
         spaceId?: number | null,
         folderId?: number | null
       ) => Promise<NoteItem[]>;
-      semanticReindexAll: () => Promise<{ success: boolean; indexed?: number; error?: string }>;
-      onSemanticReindexProgress: (
-        callback: (data: { done: number; total: number }) => void
-      ) => () => void;
       updateNoteCloudId: (id: number, cloudId: string) => Promise<NoteItem>;
       updateNoteShareState: (
         id: number,
@@ -3201,13 +3229,12 @@ declare global {
       ) => () => void;
       onAcalEventsSynced?: (callback: (data: any) => void) => () => void;
 
-      meetingDetectionGetPreferences?: () => Promise<{ success: boolean; preferences?: any }>;
-      meetingDetectionSetPreferences?: (
-        prefs: Record<string, boolean>
-      ) => Promise<{ success: boolean }>;
-      syncNotificationPreferences?: (
-        prefs: Record<string, boolean>
-      ) => Promise<{ success: boolean }>;
+      syncNotificationPreferences?: (prefs: {
+        notificationsEnabled: boolean;
+        notifyMeetingDetection: boolean;
+        notifyCalendarReminders: boolean;
+        meetingProcessDetection: boolean;
+      }) => Promise<{ success: boolean }>;
       setSpeakerDiarizationEnabled?: (
         enabled: boolean
       ) => Promise<{ success: boolean; error?: string }>;

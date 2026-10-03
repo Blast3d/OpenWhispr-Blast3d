@@ -31,6 +31,7 @@
     "src/utils.js",
     "src/utils/**/*",
     "src/updater.js",
+    "src/forkUpdatePolicy.js",
     "src/components.json",
     "!node_modules/.cache/**/*",
     "!src/node_modules/**/*",
@@ -88,6 +89,7 @@
     "!**/node_modules/**/.github/**"
   ],
   "asarUnpack": [
+    "src/helpers/windows-discord-notification.ps1",
     "**/node_modules/ffmpeg-static/**/*",
     "**/node_modules/ps-list/**/*",
     "**/node_modules/better-sqlite3/**/*",
@@ -96,7 +98,6 @@
     "src/workers/**/*"
   ],
   "extraResources": [
-    ".env",
     {
       "from": "src/assets",
       "to": "src/assets",

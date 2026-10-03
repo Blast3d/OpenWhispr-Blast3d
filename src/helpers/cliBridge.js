@@ -393,6 +393,18 @@ class CliBridge {
 
     return [
       exact("GET", "/v1/health", () => ({ data: { ok: true, version: 1 } })),
+      exact("GET", "/v1/completion-notifications", () => ({
+        data: ipc.completionNotifications.status(),
+      })),
+      exact("PUT", "/v1/completion-notifications/settings", ({ body }) => ({
+        data: ipc.completionNotifications.configure(body),
+      })),
+      exact(
+        "POST",
+        "/v1/completion-notifications",
+        ({ body }) => ({ data: ipc.completionNotifications.submit(body) }),
+        202
+      ),
       // Pushed by a Claude Code `Stop` hook (see scripts/claude-code-stop-hook.js)
       // once a turn's final answer is known. Sidesteps UI-Automation scraping
       // entirely for the Claude Code hands-free readback target: the renderer
@@ -411,6 +423,7 @@ class CliBridge {
           }
           broadcastToWindows("claude-code-response-ready", {
             text: truncateForSpeech(text),
+            fullText: text,
             sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 512) : "",
             project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
           });
@@ -432,6 +445,7 @@ class CliBridge {
           }
           broadcastToWindows("cursor-response-ready", {
             text: truncateForSpeech(text),
+            fullText: text,
             sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 512) : "",
             project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
           });
@@ -481,7 +495,7 @@ class CliBridge {
           );
           const note = unwrapMutationResult(result, "note");
           setImmediate(() => broadcastToWindows("note-added", note));
-          ipc._asyncVectorUpsert(note);
+          ipc.notifyVectorChanges();
           ipc._asyncMirrorWrite(note);
           return { data: note };
         },
@@ -492,7 +506,7 @@ class CliBridge {
         const result = db.updateNote(id, body || {});
         const note = unwrapMutationResult(result, "note");
         setImmediate(() => broadcastToWindows("note-updated", note));
-        ipc._asyncVectorUpsert(note);
+        ipc.notifyVectorChanges();
         ipc._asyncMirrorWrite(note);
         return { data: note };
       }),

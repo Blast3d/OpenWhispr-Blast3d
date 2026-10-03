@@ -81,24 +81,50 @@ contextBridge.exposeInMainWorld("electronAPI", {
   pasteText: (text, options) => ipcRenderer.invoke("paste-text", text, options),
   speakText: (text, options) => ipcRenderer.invoke("speak-text", text, options),
   stopSpeech: () => ipcRenderer.invoke("stop-speech"),
+  updateCompletionContext: (value) => ipcRenderer.invoke("completion-context", value),
+  answerCompletionAvailability: (text) => ipcRenderer.invoke("completion-transcript", text),
+  setCompletionMode: (mode) => ipcRenderer.invoke("completion-mode", mode),
+  canSpeakCompletion: (id) => ipcRenderer.invoke("completion-can-speak", id),
+  reportCompletionSpeech: (id, status) => ipcRenderer.send("completion-speech-result", id, status),
+  onCompletionSpeech: registerListener(
+    "completion-speech",
+    (cb) => (_event, payload) => cb(payload)
+  ),
+  onCompletionSpeechCancel: registerListener(
+    "completion-speech-cancel",
+    (cb) => (_event, payload) => cb(payload)
+  ),
+  onCompletionNotificationError: registerListener(
+    "completion-notification-error",
+    (cb) => (_event, payload) => cb(payload)
+  ),
   saveRecordingRecovery: (parts) => ipcRenderer.invoke("save-recording-recovery", parts),
   getChannelStatus: () => ipcRenderer.invoke("get-channel-status"),
   getHandsFreeState: (since) => ipcRenderer.invoke("hands-free-state", since),
   getHelperReadbackSettings: () => ipcRenderer.invoke("helper-readback-settings"),
   setHelperReadbackEnabled: (enabled) => ipcRenderer.invoke("helper-readback-set-enabled", enabled),
-  onHelperReadbackSettingsChanged: registerListener("helper-readback-settings-changed", (cb) => (_event, settings) => cb(settings)),
+  onHelperReadbackSettingsChanged: registerListener(
+    "helper-readback-settings-changed",
+    (cb) => (_event, settings) => cb(settings)
+  ),
   handsFreeAction: (action) => ipcRenderer.invoke("hands-free-action", action),
   canReadHandsFreeMessage: (ref) => ipcRenderer.invoke("hands-free-can-read", ref),
-  reportHandsFreeReadback: (ref, status) => ipcRenderer.send("hands-free-readback-state", ref, status),
+  reportHandsFreeReadback: (ref, status) =>
+    ipcRenderer.send("hands-free-readback-state", ref, status),
   reportHandsFreePipeline: (update) => ipcRenderer.send("hands-free-pipeline", update),
   readApprovedContacts: () => ipcRenderer.invoke("approved-contacts-read"),
   saveApprovedContacts: (input) => ipcRenderer.invoke("approved-contacts-save", input),
   onHandsFreeState: registerListener("hands-free-state", (cb) => (_event, value) => cb(value)),
-  onHandsFreeReadbackReady: registerListener("hands-free-readback-ready", (cb) => (_event, value) => cb(value)),
-  onHandsFreeReadbackCancel: registerListener("hands-free-readback-cancel", (cb) => (_event, value) => cb(value)),
+  onHandsFreeReadbackReady: registerListener(
+    "hands-free-readback-ready",
+    (cb) => (_event, value) => cb(value)
+  ),
+  onHandsFreeReadbackCancel: registerListener(
+    "hands-free-readback-cancel",
+    (cb) => (_event, value) => cb(value)
+  ),
   onApprovedContactsChanged: registerListener("approved-contacts-changed", (cb) => () => cb()),
-  captureResponseReadbackBaseline: () =>
-    ipcRenderer.invoke("capture-response-readback-baseline"),
+  captureResponseReadbackBaseline: () => ipcRenderer.invoke("capture-response-readback-baseline"),
   readLatestTargetResponse: (baseline, options) =>
     ipcRenderer.invoke("read-latest-target-response", baseline, options),
   startDiscordContactReadback: () => ipcRenderer.invoke("start-discord-contact-readback"),
@@ -125,6 +151,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "orchestrator-request-failed",
     (callback) => (_event, payload) => callback(payload)
   ),
+  onRelayResponseReady: registerListener(
+    "relay-response-ready",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   // Pushed by codexReadbackWatcher.js when Codex CLI's own session
   // transcript records a finished turn's final answer.
   onCodexResponseReady: registerListener(
@@ -137,10 +167,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "cursor-response-ready",
     (callback) => (_event, payload) => callback(payload)
   ),
-  onAppServicesShutdown: registerListener(
-    "app-services-shutdown",
-    (callback) => () => callback()
-  ),
+  onAppServicesShutdown: registerListener("app-services-shutdown", (callback) => () => callback()),
   setPressEnterAfterTargetPaste: (enabled) =>
     ipcRenderer.invoke("set-press-enter-after-target-paste", enabled),
   captureSelectedText: (options) => ipcRenderer.invoke("capture-selected-text", options),
@@ -284,9 +311,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("db-get-notes", noteType, limit, folderId, spaceId),
   getSpaceNotes: (spaceId, limit) => ipcRenderer.invoke("db-get-space-notes", spaceId, limit),
   updateNote: (id, updates) => ipcRenderer.invoke("db-update-note", id, updates),
-  saveMeetingTranscriptSnapshot: (request) => ipcRenderer.invoke("meeting-transcript-save", request),
+  saveMeetingTranscriptSnapshot: (request) =>
+    ipcRenderer.invoke("meeting-transcript-save", request),
   listMeetingTranscriptRecovery: () => ipcRenderer.invoke("meeting-transcript-recovery-list"),
-  retryMeetingTranscriptRecovery: (ref) => ipcRenderer.invoke("meeting-transcript-recovery-retry", ref),
+  retryMeetingTranscriptRecovery: (ref) =>
+    ipcRenderer.invoke("meeting-transcript-recovery-retry", ref),
   deleteNote: (id) => ipcRenderer.invoke("db-delete-note", id),
   exportNote: (noteId, format) => ipcRenderer.invoke("export-note", noteId, format),
   exportTranscript: (noteId, format) => ipcRenderer.invoke("export-transcript", noteId, format),
@@ -295,12 +324,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("db-search-notes", query, limit, spaceId, folderId),
   semanticSearchNotes: (query, limit, spaceId, folderId) =>
     ipcRenderer.invoke("db-semantic-search-notes", query, limit, spaceId, folderId),
-  semanticReindexAll: () => ipcRenderer.invoke("db-semantic-reindex-all"),
-  onSemanticReindexProgress: (callback) => {
-    const listener = (_event, data) => callback?.(data);
-    ipcRenderer.on("semantic-reindex-progress", listener);
-    return () => ipcRenderer.removeListener("semantic-reindex-progress", listener);
-  },
   updateNoteCloudId: (id, cloudId) => ipcRenderer.invoke("db-update-note-cloud-id", id, cloudId),
   updateNoteShareState: (id, state) => ipcRenderer.invoke("db-update-note-share-state", id, state),
 
@@ -1390,9 +1413,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
 
   // Meeting detection
-  meetingDetectionGetPreferences: () => ipcRenderer.invoke("meeting-detection-get-preferences"),
-  meetingDetectionSetPreferences: (prefs) =>
-    ipcRenderer.invoke("meeting-detection-set-preferences", prefs),
   syncNotificationPreferences: (prefs) =>
     ipcRenderer.invoke("sync-notification-preferences", prefs),
   setSpeakerDiarizationEnabled: (enabled) =>
@@ -1426,7 +1446,3 @@ contextBridge.exposeInMainWorld("electronAPI", {
     (callback) => () => callback()
   ),
 });
-
-
-
-

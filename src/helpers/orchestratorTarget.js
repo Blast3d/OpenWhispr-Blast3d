@@ -5,16 +5,27 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
 function descriptorPath() {
-  return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"),
-    "Agent-Orchestrator", "voice-gateway.json");
+  return path.join(
+    process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"),
+    "Agent-Orchestrator",
+    "voice-gateway.json"
+  );
 }
 
 function connection() {
   const descriptor = JSON.parse(fs.readFileSync(descriptorPath(), "utf8"));
   const url = new URL(descriptor.url);
-  if (descriptor.schema_version !== 1 || url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
-      url.pathname !== "/" || url.search || url.hash || !/^\d+$/.test(url.port) ||
-      typeof descriptor.token !== "string" || descriptor.token.length < 32) {
+  if (
+    descriptor.schema_version !== 1 ||
+    url.protocol !== "http:" ||
+    url.hostname !== "127.0.0.1" ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash ||
+    !/^\d+$/.test(url.port) ||
+    typeof descriptor.token !== "string" ||
+    descriptor.token.length < 32
+  ) {
     throw new Error("Invalid Orchestrator gateway descriptor.");
   }
   return descriptor;
@@ -24,13 +35,17 @@ async function gatewayRequest(method, route, body) {
   const { url, token } = connection();
   const response = await fetch(url + route, {
     method,
-    headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
     ...(body ? { body: JSON.stringify(body) } : {}),
     redirect: "error",
     signal: AbortSignal.timeout(5000),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || `Orchestrator gateway returned ${response.status}.`);
+  if (!response.ok)
+    throw new Error(result.error || `Orchestrator gateway returned ${response.status}.`);
   return result;
 }
 
@@ -44,11 +59,21 @@ class OrchestratorTarget {
     try {
       const saved = JSON.parse(fs.readFileSync(statePath, "utf8"));
       if (saved && typeof saved === "object" && !Array.isArray(saved)) {
-        this.pending = Object.fromEntries(Object.entries(saved).filter(([id, value]) =>
-          /^[a-zA-Z0-9_-]{8,128}$/.test(id) && value && Number.isSafeInteger(value.after) && value.after >= 0)
-          .map(([id, value]) => [id, { ...value, recovered: true }]));
+        this.pending = Object.fromEntries(
+          Object.entries(saved)
+            .filter(
+              ([id, value]) =>
+                /^[a-zA-Z0-9_-]{8,128}$/.test(id) &&
+                value &&
+                Number.isSafeInteger(value.after) &&
+                value.after >= 0
+            )
+            .map(([id, value]) => [id, { ...value, recovered: true }])
+        );
       }
-    } catch { /* first run or damaged state: gateway remains the canonical record */ }
+    } catch {
+      /* first run or damaged state: gateway remains the canonical record */
+    }
     this.timer = null;
     this.polling = false;
     if (Object.keys(this.pending).length) this.arm();
@@ -63,7 +88,9 @@ class OrchestratorTarget {
 
   arm() {
     if (this.timer) return;
-    this.timer = setInterval(() => { void this.poll().catch(() => {}); }, this.intervalMs);
+    this.timer = setInterval(() => {
+      void this.poll().catch(() => {});
+    }, this.intervalMs);
     this.timer.unref?.();
   }
 
@@ -84,7 +111,9 @@ class OrchestratorTarget {
 
   currentQuestion() {
     const questions = Object.entries(this.pending).filter(([, value]) => value?.question);
-    return questions.length === 1 ? { requestId: questions[0][0], ...questions[0][1].question } : null;
+    return questions.length === 1
+      ? { requestId: questions[0][0], ...questions[0][1].question }
+      : null;
   }
 
   questionCount() {
@@ -94,8 +123,10 @@ class OrchestratorTarget {
   async answer(text) {
     const question = this.currentQuestion();
     if (!question) throw new Error("No single Orchestrator question is awaiting an answer.");
-    await this.request("POST", `/v1/requests/${question.requestId}/answers`,
-      { question_id: question.questionId, text: String(text).trim() });
+    await this.request("POST", `/v1/requests/${question.requestId}/answers`, {
+      question_id: question.questionId,
+      text: String(text).trim(),
+    });
     this.pending[question.requestId].question = null;
     this.save();
     return question.requestId;
@@ -105,33 +136,48 @@ class OrchestratorTarget {
     if (this.polling) return;
     this.polling = true;
     try {
-    for (const [id, state] of Object.entries(this.pending)) {
-      if (!state || !Number.isSafeInteger(state.after) || state.after < 0) continue;
-      let result;
-      try { result = await this.request("GET", `/v1/requests/${id}/events?after=${state.after}`); }
-      catch { continue; }
-      for (const event of result.events || []) {
-        if (event.seq <= state.after) continue;
-        if (event.type === "question") {
-          state.question = { questionId: event.payload.question_id, text: event.payload.text };
-          this.emit("question", { requestId: id, text: event.payload.text, questionId: event.payload.question_id,
-            recovered: state.recovered === true });
-        } else if (event.type === "final") {
-          this.emit("final", { requestId: id, text: event.payload.text, jobId: event.payload.job_id,
-            recovered: state.recovered === true });
-        } else if (["failed", "outcome_unknown", "cancelled"].includes(event.type)) {
-          this.emit("failure", { requestId: id, type: event.type, reason: event.payload.reason,
-            recovered: state.recovered === true });
+      for (const [id, state] of Object.entries(this.pending)) {
+        if (!state || !Number.isSafeInteger(state.after) || state.after < 0) continue;
+        let result;
+        try {
+          result = await this.request("GET", `/v1/requests/${id}/events?after=${state.after}`);
+        } catch {
+          continue;
         }
-        state.after = event.seq;
-        this.save();
-        if (["final", "failed", "outcome_unknown", "cancelled"].includes(event.type)) {
-          delete this.pending[id];
+        for (const event of result.events || []) {
+          if (event.seq <= state.after) continue;
+          if (event.type === "question") {
+            state.question = { questionId: event.payload.question_id, text: event.payload.text };
+            this.emit("question", {
+              requestId: id,
+              text: event.payload.text,
+              questionId: event.payload.question_id,
+              recovered: state.recovered === true,
+            });
+          } else if (event.type === "final") {
+            this.emit("final", {
+              requestId: id,
+              text: event.payload.text,
+              jobId: event.payload.job_id,
+              recovered: state.recovered === true,
+            });
+          } else if (["failed", "outcome_unknown", "cancelled"].includes(event.type)) {
+            this.emit("failure", {
+              requestId: id,
+              type: event.type,
+              reason: event.payload.reason,
+              recovered: state.recovered === true,
+            });
+          }
+          state.after = event.seq;
           this.save();
-          break;
+          if (["final", "failed", "outcome_unknown", "cancelled"].includes(event.type)) {
+            delete this.pending[id];
+            this.save();
+            break;
+          }
         }
       }
-    }
     } finally {
       this.polling = false;
     }

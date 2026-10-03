@@ -1847,11 +1847,8 @@ if (typeof window !== "undefined") {
       // Main can send this event before its stop IPC resolves. The final raw
       // write must settle before enrichment reads/updates the same transcript.
       await meetingRecordingStopBarrier.waitForPendingStop();
-      const {
-        diarizationSessionId,
-        isRecording,
-        recordingNoteId,
-      } = useMeetingRecordingStore.getState();
+      const { diarizationSessionId, isRecording, recordingNoteId } =
+        useMeetingRecordingStore.getState();
       const { targetNoteId } = resolveDiarizationTarget({
         payloadNoteId: data?.noteId,
         payloadSessionId: data?.sessionId,

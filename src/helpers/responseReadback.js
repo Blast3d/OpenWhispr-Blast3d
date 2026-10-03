@@ -13,7 +13,9 @@ const CODEX_TIMEOUT_MS = 300000;
 const DISCORD_TIMEOUT_MS = 30000;
 
 function normalizeText(text) {
-  return String(text || "").replace(/\s+/g, " ").trim();
+  return String(text || "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function normalizeDiscordAuthor(author) {
@@ -35,7 +37,9 @@ function normalizeCapturedDiscordMessages(messages) {
 }
 
 function normalizeDiscordReadbackAuthors(authors) {
-  return [...new Set((Array.isArray(authors) ? authors : []).map(normalizeDiscordAuthor).filter(Boolean))];
+  return [
+    ...new Set((Array.isArray(authors) ? authors : []).map(normalizeDiscordAuthor).filter(Boolean)),
+  ];
 }
 
 function getUnseenDiscordMessages(messages, seenKeys) {
@@ -305,8 +309,10 @@ function getConfiguredDiscordReadbackContact() {
   if (!alias) return { success: false, error: "approved_discord_contact_not_selected" };
 
   const contact = resolveApprovedContact(alias, "discord");
-  if (!contact.success) return { success: false, error: contact.error || "approved_discord_contact_invalid" };
-  if (contact.readbackEnabled === false) return { success: false, error: "contact_readback_disabled" };
+  if (!contact.success)
+    return { success: false, error: contact.error || "approved_discord_contact_invalid" };
+  if (contact.readbackEnabled === false)
+    return { success: false, error: "contact_readback_disabled" };
 
   const expectedAuthors = normalizeDiscordReadbackAuthors(contact.readbackAuthors);
   if (expectedAuthors.length === 0) {
@@ -315,9 +321,14 @@ function getConfiguredDiscordReadbackContact() {
   return { success: true, contact, expectedAuthors };
 }
 
-async function captureDiscordContactMessages({ clipboardManager, targetWindow, expectedAuthors } = {}) {
+async function captureDiscordContactMessages({
+  clipboardManager,
+  targetWindow,
+  expectedAuthors,
+} = {}) {
   const resolvedTargetWindow =
-    targetWindow || (await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null));
+    targetWindow ||
+    (await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null));
   if (!resolvedTargetWindow) return { success: false, error: "target_window_not_found" };
   return captureTargetResponse("discord", resolvedTargetWindow, { expectedAuthors });
 }
@@ -327,7 +338,8 @@ async function captureResponseReadbackBaseline({ clipboardManager } = {}) {
   if (!kind) return { success: false, error: "unsupported_or_unconfigured_target" };
   const discordContact = kind === "discord" ? getConfiguredDiscordReadbackContact() : null;
   if (discordContact && !discordContact.success) return discordContact;
-  const targetWindow = await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null);
+  const targetWindow =
+    await clipboardManager?.resolveWindowsConfiguredAutoSubmitTargetWindow?.(null);
   if (!targetWindow) return { success: false, error: "target_window_not_found", kind };
   const capture = await captureTargetResponse(kind, targetWindow, {
     expectedAuthors: discordContact?.expectedAuthors,
@@ -347,7 +359,8 @@ async function readLatestTargetResponse(baseline = {}, options = {}) {
   const targetWindow = baseline.targetWindow;
   if (!kind || !targetWindow) return { success: false, error: "missing_readback_target" };
 
-  const timeoutMs = Number(options.timeoutMs) || (kind === "discord" ? DISCORD_TIMEOUT_MS : CODEX_TIMEOUT_MS);
+  const timeoutMs =
+    Number(options.timeoutMs) || (kind === "discord" ? DISCORD_TIMEOUT_MS : CODEX_TIMEOUT_MS);
   const intervalMs = Number(options.intervalMs) || DEFAULT_INTERVAL_MS;
   const stableMs = Number(options.stableMs) || DEFAULT_STABLE_MS;
   const baselineText = normalizeText(baseline.baselineText);

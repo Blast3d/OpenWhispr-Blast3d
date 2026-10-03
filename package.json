@@ -75,7 +75,7 @@
     "format": "npm run format:js",
     "format:check": "eslint . && cd src && eslint . && prettier --check \"**/*.{js,jsx,ts,tsx,json,css,md}\"",
     "lint": "eslint . && cd src && eslint .",
-    "test": "node --import tsx --test \"test/**/*.test.js\"",
+    "test": "node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test \"test/**/*.test.js\"",
     "typecheck": "cd src && tsc --noEmit",
     "quality-check": "npm run format:check && npm run typecheck",
     "i18n:check": "node scripts/check-i18n.js",
@@ -106,7 +106,7 @@
     "autoprefixer": "^10.5.0",
     "concurrently": "^10.0.3",
     "cross-env": "^10.0.0",
-    "electron": "^41.2.0",
+    "electron": "^41.10.6",
     "electron-builder": "^26.4.0",
     "emojibase-data": "^17.0.0",
     "eslint": "^10.7.0",
@@ -194,6 +194,9 @@
     "zustand": "^5.0.11"
   },
   "overrides": {
+    "app-builder-lib": {
+      "@electron/get": "^5.1.0"
+    },
     "adm-zip": "^0.6.0",
     "@tiptap/extension-blockquote": "3.31.3",
     "@tiptap/extension-bold": "3.31.3",
@@ -224,7 +227,7 @@
     "fast-xml-builder": "1.2.0",
     "fast-xml-parser": "5.7.2",
     "ip-address": "10.2.0",
-    "markdown-it": "14.2.0",
+    "markdown-it": "14.3.1",
     "tmp": "0.2.7"
   }
 }

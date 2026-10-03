@@ -2,23 +2,17 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const test = require("node:test");
 const vm = require("node:vm");
+const { extractFunctionSource } = require("./harness/functionSource");
 
 const load = () => import("../../src/helpers/spokenCommands.js");
 const hookSource = fs.readFileSync(require.resolve("../../src/hooks/useAudioRecording"), "utf8");
 
 function extractSetResponseReadbackActive() {
-  const start = hookSource.indexOf("const setResponseReadbackActive = useCallback(");
-  const end = hookSource.indexOf("const handleSpokenTranscriptCommand = useCallback(", start);
-  const body = hookSource.slice(start, end);
-  return `(() => { const useCallback = (fn) => fn; ${body} return setResponseReadbackActive; })()`;
+  return extractFunctionSource(hookSource, "setResponseReadbackActive");
 }
 
 function extractHandleSpokenTranscriptCommand() {
-  const start = hookSource.indexOf("const handleSpokenTranscriptCommand = useCallback(");
-  const end = hookSource.indexOf("}, [setHandsFreePaused", start);
-  assert.ok(start >= 0 && end > start, "spoken command callback seam exists");
-  const body = hookSource.slice(start, end + 1);
-  return body.slice(body.indexOf("async (text, settings)"));
+  return extractFunctionSource(hookSource, "handleSpokenTranscriptCommand");
 }
 
 test("generic start/stop readback stay agent-only and keep the legacy parse shape", async () => {

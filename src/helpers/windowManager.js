@@ -10,7 +10,7 @@ const MainWindowPlacementCoordinator = require("./mainWindowPlacementCoordinator
 const MenuManager = require("./menuManager");
 const DevServerManager = require("./devServerManager");
 const { isTrustedAppNavigation } = require("./appNavigation");
-const { isExternalBrowserUrl } = require("./navigationGuard");
+const { isExternalOpenUrl } = require("./navigationGuard");
 const dockManager = require("./dockManager");
 const { i18nMain } = require("./i18nMain");
 const { NotificationDismissTimer, getNotificationTimeoutMs } = require("./notificationTimer");
@@ -124,6 +124,7 @@ class WindowManager {
     this.setMainWindowInteractivity(false);
     this.registerMainWindowEvents();
     this.registerAssistantSelectionContextMenu();
+    this.registerExternalLinkHandlers(this.mainWindow, false);
 
     // Register load event handlers BEFORE loading to catch all events
     this.mainWindow.webContents.on(
@@ -1287,6 +1288,44 @@ class WindowManager {
     });
   }
 
+  // Keep fork navigation trust checks on both renderer surfaces. External
+  // links never become privileged app windows or local executable launches.
+  registerExternalLinkHandlers(window, isControlPanel) {
+    window.webContents.on("will-navigate", (event, url) => {
+      if (
+        isTrustedAppNavigation(url, {
+          appUrl: DevServerManager.getAppUrl(isControlPanel),
+          appFilePath: DevServerManager.getAppFilePath(isControlPanel)?.path,
+        })
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      if (isExternalOpenUrl(url)) {
+        this.openExternalUrl(url);
+      } else {
+        debugLogger.debug("Blocked untrusted navigation", { url }, "window");
+      }
+    });
+
+    window.webContents.setWindowOpenHandler(({ url }) => {
+      if (isExternalOpenUrl(url)) {
+        this.openExternalUrl(url);
+      } else {
+        debugLogger.debug("Blocked untrusted window open", { url }, "window");
+      }
+      return { action: "deny" };
+    });
+
+    window.webContents.on("did-create-window", (childWindow, details) => {
+      childWindow.close();
+      if (details.url && isExternalOpenUrl(details.url)) {
+        this.openExternalUrl(details.url, false);
+      }
+    });
+  }
+
   async createControlPanelWindow() {
     if (this.controlPanelWindow && !this.controlPanelWindow.isDestroyed()) {
       if (this.controlPanelWindow.isMinimized()) {
@@ -1305,35 +1344,7 @@ class WindowManager {
     this._onboardingWindowMode = null;
     this._onboardingWindowState = null;
 
-    this.controlPanelWindow.webContents.on("will-navigate", (event, url) => {
-      if (
-        isTrustedAppNavigation(url, {
-          appUrl: DevServerManager.getAppUrl(true),
-          appFilePath: DevServerManager.getAppFilePath(true)?.path,
-        })
-      ) {
-        return;
-      }
-
-      event.preventDefault();
-      if (isExternalBrowserUrl(url)) {
-        this.openExternalUrl(url);
-      } else {
-        debugLogger.debug("Blocked untrusted navigation", { url }, "window");
-      }
-    });
-
-    this.controlPanelWindow.webContents.setWindowOpenHandler(({ url }) => {
-      this.openExternalUrl(url);
-      return { action: "deny" };
-    });
-
-    this.controlPanelWindow.webContents.on("did-create-window", (childWindow, details) => {
-      childWindow.close();
-      if (details.url && !details.url.startsWith("devtools://")) {
-        this.openExternalUrl(details.url, false);
-      }
-    });
+    this.registerExternalLinkHandlers(this.controlPanelWindow, true);
 
     // Nothing else shows this window: ready-to-show deliberately doesn't, so the
     // renderer can pick the onboarding size first and avoid a visible

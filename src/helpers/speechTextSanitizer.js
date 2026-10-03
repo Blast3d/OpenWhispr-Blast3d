@@ -30,10 +30,7 @@ const ANSI_PATTERN = new RegExp(
 const PAIRED_NEWLINE_ESCAPES = new RegExp("`r`n|\\\\r\\\\n", "g");
 const LONE_ESCAPES = /\\[nr]/g;
 const LITERAL_TAB_ESCAPES = /\\t/g;
-const CONTROL_CHARS = new RegExp(
-  "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]",
-  "g"
-);
+const CONTROL_CHARS = new RegExp("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]", "g");
 
 const FENCED_CODE = /(^|\n)[ \t]*(```|~~~)[^\n]*\n?[\s\S]*?(?:\n[ \t]*\2[^\n]*|$)/g;
 
@@ -46,16 +43,20 @@ const EMOJI =
 
 // A path only reads well as its last segment: "src/helpers/clipboard.js"
 // should be "clipboard.js", not eleven spoken letters and two "slash"es.
-const PATH_LIKE = /(?<![\w`])(?:~|\.{1,2}|[A-Za-z]:|[\w@.-]+)?(?:[\\/][\w@.-]+){1,}[\\/]?(?![\w`])/g;
+const PATH_LIKE =
+  /(?<![\w`])(?:~|\.{1,2}|[A-Za-z]:|[\w@.-]+)?(?:[\\/][\w@.-]+){1,}[\\/]?(?![\w`])/g;
 
 const PUNCTUATION_ONLY = /^[\s\p{P}\p{S}]*$/u;
-const SPOKEN_PUNCTUATION_WORD = "(?:gamma|yen|colon|period|dot|full stop|exclamation(?: point)?|question mark)";
+const SPOKEN_PUNCTUATION_WORD =
+  "(?:gamma|yen|colon|period|dot|full stop|exclamation(?: point)?|question mark)";
 const SPOKEN_PUNCTUATION_RUN = new RegExp(
   `(^|[\\s,.;:!?()[\\]{}])(?:(?:gamma|yen)\\s+${SPOKEN_PUNCTUATION_WORD}|(?:colon|period|dot|full stop|exclamation(?: point)?|question mark)\\s+${SPOKEN_PUNCTUATION_WORD})(?:\\s+${SPOKEN_PUNCTUATION_WORD})*(?=\\s|$|[,.!?;:])`,
   "gi"
 );
-const SPOKEN_PUNCTUATION_ARTIFACT = /(^|[\s,.;:!?()[\]{}])(?:gamma|yen|colon|period|dot|full stop|exclamation(?: point)?|question mark)(?=\s*(?:[-\u2013\u2014_=*~#\u00a5\uffe5]|$|[,.!?;:]))/gi;
-const SPOKEN_PUNCTUATION_ONLY = /^(?:\s*(?:gamma|yen|colon|period|dot|full stop|exclamation(?: point)?|question mark)\s*)+$/i;
+const SPOKEN_PUNCTUATION_ARTIFACT =
+  /(^|[\s,.;:!?()[\]{}])(?:gamma|yen|colon|period|dot|full stop|exclamation(?: point)?|question mark)(?=\s*(?:[-\u2013\u2014_=*~#\u00a5\uffe5]|$|[,.!?;:]))/gi;
+const SPOKEN_PUNCTUATION_ONLY =
+  /^(?:\s*(?:gamma|yen|colon|period|dot|full stop|exclamation(?: point)?|question mark)\s*)+$/i;
 
 function stripFencedCode(text) {
   // Unwrap fenced blocks so their useful text still goes through the same
@@ -128,13 +129,16 @@ function cleanLine(rawLine) {
 
   if (line.includes("|")) {
     // Table row: the outer pipes are borders, the inner ones are separators.
-    line = line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").replace(/\s*\|\s*/g, ", ");
+    line = line
+      .replace(/^\s*\|/, "")
+      .replace(/\|\s*$/, "")
+      .replace(/\s*\|\s*/g, ", ");
   }
   line = stripMarkdown(line);
   if (NOISE_LINE.test(line)) return "";
   line = shortenPaths(line);
   line = line.replace(EMOJI, " ");
-  line = line.replace(/[“”"]/g, "");
+  line = line.replace(/[ï¿½ï¿½"]/g, "");
   line = line.replace(/(^|\W)'([^']*)'(\W|$)/g, "$1$2$3");
   const andOrToken = "__OPENWHISPR_AND_OR__";
   line = line.replace(/\band\/or\b/gi, andOrToken);
@@ -181,7 +185,8 @@ function joinLines(lines) {
 }
 
 // Internal source trailers are metadata, not spoken answer content.
-const MEMORY_CITATION = /(?:^|\n)[ \t]*<oai-mem-citation>[ \t]*(?:\r?\n|$)[\s\S]*?(?:<\/oai-mem-citation\s*>|$)/gi;
+const MEMORY_CITATION =
+  /(?:^|\n)[ \t]*<oai-mem-citation>[ \t]*(?:\r?\n|$)[\s\S]*?(?:<\/oai-mem-citation\s*>|$)/gi;
 
 function toSpokenText(text) {
   let working = String(text ?? "");

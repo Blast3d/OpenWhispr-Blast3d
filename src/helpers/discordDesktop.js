@@ -23,8 +23,7 @@ function buildDiscordOpenUrl({ channelId, userId } = {}) {
 }
 
 function getDiscordInstallRoot() {
-  const localAppData =
-    process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
   return path.join(localAppData, "Discord");
 }
 

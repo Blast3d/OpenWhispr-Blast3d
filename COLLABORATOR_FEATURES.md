@@ -1,5 +1,10 @@
 # What this OpenWhispr fork adds
 
+The isolated notification feature adds optional Away completion calls, an
+availability greeting and persistent Busy/message-only delivery. See
+[completion notifications](docs/COMPLETION_NOTIFICATIONS.md) for the exact
+trigger, supported question sources, private delivery ledger and live-test limits.
+
 Updated September 6, 2026. For operating instructions, start with the
 [user manual](docs/USER_MANUAL.md). For the next development session, use the
 [current handoff](CLAUDE_HANDOFF.md).

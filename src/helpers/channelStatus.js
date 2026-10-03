@@ -27,13 +27,18 @@ function describeCurrentChannel({
   const normalizedMode = String(mode || "")
     .trim()
     .toLowerCase();
-  const exeList = Array.isArray(exes) ? exes.map((exe) => String(exe).toLowerCase()) : parseExeList(exes);
+  const exeList = Array.isArray(exes)
+    ? exes.map((exe) => String(exe).toLowerCase())
+    : parseExeList(exes);
 
   if (normalizedMode === "hermes-cli") {
     return { kind: "hermes", spoken: "You're sending to Hermes." };
   }
   if (normalizedMode === "orchestrator") {
     return { kind: "orchestrator", spoken: "You're sending to Orchestrator." };
+  }
+  if (normalizedMode === "relay") {
+    return { kind: "relay", spoken: "You're sending to Relay." };
   }
 
   // Paste finds the target window by EXE, not by mode. Status has to follow
@@ -63,7 +68,11 @@ function describeCurrentChannel({
     return { kind: "teams", spoken: "You're in Teams." };
   }
 
-  if (exeList.some((exe) => exe === "code.exe" || exe === "code - insiders.exe" || exe === "codium.exe")) {
+  if (
+    exeList.some(
+      (exe) => exe === "code.exe" || exe === "code - insiders.exe" || exe === "codium.exe"
+    )
+  ) {
     return { kind: "vscode", spoken: "You're in VS Code." };
   }
 
@@ -75,7 +84,12 @@ function describeCurrentChannel({
     return { kind: "windsurf", spoken: "You're in Windsurf." };
   }
 
-  if (exeList.includes("chrome.exe") || exeList.includes("msedge.exe") || exeList.includes("firefox.exe") || exeList.includes("brave.exe")) {
+  if (
+    exeList.includes("chrome.exe") ||
+    exeList.includes("msedge.exe") ||
+    exeList.includes("firefox.exe") ||
+    exeList.includes("brave.exe")
+  ) {
     return { kind: "browser", spoken: "You're in the browser." };
   }
 

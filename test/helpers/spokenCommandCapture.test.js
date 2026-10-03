@@ -2,13 +2,13 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const test = require("node:test");
 const vm = require("node:vm");
+const { extractFunctionSource } = require("./harness/functionSource");
 
 const source = fs.readFileSync(require.resolve("../../src/hooks/useAudioRecording"), "utf8");
 
 test("the real preview handler waits through incomplete controls and contact message bodies", async () => {
   const parser = await import("../../src/helpers/spokenCommands.js");
-  const start = source.indexOf("const handleDictationCommandPreview =");
-  const end = source.indexOf("const disposeToggle", start);
+  const callback = extractFunctionSource(source, "handleDictationCommandPreview");
   const stops = [];
   const context = {
     ...parser,
@@ -22,10 +22,7 @@ test("the real preview handler waits through incomplete controls and contact mes
     logger: { info() {} },
     performStopRecording: () => stops.push("stop"),
   };
-  vm.runInNewContext(
-    source.slice(start, end) + "globalThis.preview = handleDictationCommandPreview;",
-    context
-  );
+  context.preview = vm.runInNewContext(`(${callback})`, context);
   for (const text of [
     "command switch",
     "command switch to",
@@ -47,13 +44,7 @@ test("the real preview handler waits through incomplete controls and contact mes
 
 test("the real final handler discards incomplete controls and opens repeated contact selections without a body", async () => {
   const parser = await import("../../src/helpers/spokenCommands.js");
-  const start = source.indexOf("const handleSpokenTranscriptCommand = useCallback(");
-  const end = source.indexOf(
-    "}, [setHandsFreePaused, setResponseReadbackActive, speakFeedback, syncDiscordContactReadback])",
-    start
-  );
-  assert.ok(start >= 0 && end > start, "find the real spoken-command callback");
-  const callback = source.slice(source.indexOf("async (text, settings)", start), end + 1);
+  const callback = extractFunctionSource(source, "handleSpokenTranscriptCommand");
   const pasted = [];
   const feedback = [];
   const context = {

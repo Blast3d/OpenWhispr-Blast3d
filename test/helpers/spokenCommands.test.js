@@ -57,6 +57,43 @@ test("recognizes the explicit Orchestrator target", async () => {
   assert.equal(result?.commandText, "switch to orchestrator");
 });
 
+test("command Relay selects the Relay dot and stops so the next utterance is the message", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const settings of [{ spokenCommandPrefixRequired: true }, { spokenCommandPrefixRequired: false }]) {
+    for (const text of ["command Relay", "Command relay.", "COMMAND: RELAY!", "command switch to Relay",
+      "command switch to the relay", "command send to relay", "command relay, thanks"]) {
+      const result = resolveSpokenTranscriptCommand(text, settings);
+      assert.equal(result?.type, "autoSubmit", text);
+      assert.equal(result?.commandText.replace(/^switch to the /, "switch to "),
+        text.includes("send to") ? "send to relay" : "switch to relay", text);
+      assert.equal(result?.body, "", text);
+      assert.equal(result?.contactMessage, undefined, text);
+      assert.equal(shouldStopForSpokenPreviewCommand(result), true, text);
+    }
+  }
+});
+
+test("a finished command Relay transcript with words goes to Relay, not a Discord contact", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const result = resolveSpokenTranscriptCommand("command Relay, what's on my calendar today?", {});
+  assert.deepEqual(result, { type: "autoSubmit", commandText: "switch to relay",
+    body: "what's on my calendar today", prefixed: true });
+  const trailing = resolveSpokenTranscriptCommand("Book the table command relay", {});
+  assert.equal(trailing.commandText, "switch to relay");
+  assert.equal(trailing.body, "Book the table");
+});
+
+test("ordinary dictated mentions of relay stay dictation", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  for (const text of ["I'll relay the message to the team", "Relay", "relay", "please relay this",
+    "we should switch to relay", "send relay", "the relay race starts at noon", "commander relay"]) {
+    assert.equal(resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false }), null, text);
+  }
+  // Other bare targets keep their existing prefix-free behavior.
+  assert.equal(resolveSpokenTranscriptCommand("switch to codex", { spokenCommandPrefixRequired: false })?.commandText,
+    "switch to codex");
+});
+
 test("recognizes command switch to an approved-contact alias", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand("command switch to Manny", {

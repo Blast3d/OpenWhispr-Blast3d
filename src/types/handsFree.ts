@@ -3,6 +3,10 @@ export interface ReadbackItem {
   attempt: number;
   kind: string;
   text: string;
+  sourceEventId?: string;
+  responseType?: "question" | "final" | "failure";
+  recovered?: boolean;
+  remoteDelivery?: boolean;
   sessionId: string;
   conversationId: string;
   speakerRole?: "helper";

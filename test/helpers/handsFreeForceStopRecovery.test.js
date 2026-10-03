@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { extractFunctionSource } = require("./harness/functionSource");
 
 const source = fs.readFileSync(
   path.join(__dirname, "../../src/hooks/useAudioRecording.js"),
@@ -10,25 +11,11 @@ const source = fs.readFileSync(
 );
 
 function extractOnTranscriptionComplete() {
-  const start = source.indexOf("      onTranscriptionComplete: async (result) => {");
-  const end = source.indexOf("\n      onTranslationFallback:", start);
-  assert.ok(start >= 0 && end > start, "onTranscriptionComplete test seam exists");
-  const raw = source.slice(start, end);
-  const fnBody = raw.slice(raw.indexOf("async (result)"));
-  const closeIndex = fnBody.lastIndexOf("}");
-  return fnBody.slice(0, closeIndex + 1);
+  return extractFunctionSource(source, "onTranscriptionComplete");
 }
 
 function extractPerformStartRecording() {
-  const start = source.indexOf("  const performStartRecording = useCallback(");
-  const marker =
-    "[t, toast, dismissDictationError, clearHandsFreeAutoStop, clearAlwaysListeningRestart, reportLifecycle]";
-  const end = source.indexOf(marker, start);
-  assert.ok(start >= 0 && end > start, "performStartRecording test seam exists");
-  const raw = source.slice(start, end);
-  const fnBody = raw.slice(raw.indexOf("async ({"));
-  const closeIndex = fnBody.lastIndexOf("}");
-  return fnBody.slice(0, closeIndex + 1);
+  return extractFunctionSource(source, "performStartRecording");
 }
 
 function buildCompletionHarness(overrides = {}) {

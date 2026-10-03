@@ -365,8 +365,8 @@ export default function HandsFreeDashboard({
           </p>
           <p className="text-xs text-muted-foreground">
             Say “command start Discord readback” or “command stop agent readback” to control them
-            separately. Use “command stop all readback” for both. Interrupt current speech with
-            Page Down or the Back mouse button before speaking a command.
+            separately. Use “command stop all readback” for both. Interrupt current speech with Page
+            Down or the Back mouse button before speaking a command.
           </p>
           {state.archive?.error && (
             <p role="alert" className="text-sm text-destructive">
@@ -417,7 +417,8 @@ export default function HandsFreeDashboard({
           <p className="text-xs text-muted-foreground">
             Conversations appear as new final replies arrive. Switching cancels queued replies from
             other agents; it never changes the send target. Unidentified sources cannot be separated
-            until their hook supplies a session ID. A Codex conversation includes its helper summaries.
+            until their hook supplies a session ID. A Codex conversation includes its helper
+            summaries.
           </p>
           {error && (
             <p role="alert" className="text-sm text-destructive">

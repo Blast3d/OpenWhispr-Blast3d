@@ -164,7 +164,8 @@ class UpdateManager {
       if (!upstreamInAppUpdatesAllowed) {
         return {
           updateAvailable: false,
-          message: "In-app updates are disabled for this customized fork. Review upstream releases before installing a fork build.",
+          message:
+            "In-app updates are disabled for this customized fork. Review upstream releases before installing a fork build.",
         };
       }
       if (process.env.NODE_ENV === "development") {
@@ -209,7 +210,10 @@ class UpdateManager {
   async downloadUpdate() {
     try {
       if (!upstreamInAppUpdatesAllowed) {
-        return { success: false, message: "Upstream update downloads are disabled for this customized fork" };
+        return {
+          success: false,
+          message: "Upstream update downloads are disabled for this customized fork",
+        };
       }
       if (process.env.NODE_ENV === "development") {
         return {
@@ -248,7 +252,10 @@ class UpdateManager {
   async installUpdate() {
     try {
       if (!upstreamInAppUpdatesAllowed) {
-        return { success: false, message: "Upstream update installation is disabled for this customized fork" };
+        return {
+          success: false,
+          message: "Upstream update installation is disabled for this customized fork",
+        };
       }
       if (process.env.NODE_ENV === "development") {
         return {
@@ -361,7 +368,11 @@ class UpdateManager {
   }
 
   checkForUpdatesOnStartup() {
-    if (upstreamInAppUpdatesAllowed && process.env.NODE_ENV !== "development" && isUpdaterSupported) {
+    if (
+      upstreamInAppUpdatesAllowed &&
+      process.env.NODE_ENV !== "development" &&
+      isUpdaterSupported
+    ) {
       setTimeout(() => {
         this._autoCheckForUpdates("Startup");
       }, 3000);

@@ -1,9 +1,20 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { createHash, randomUUID } = require("node:crypto");
 const { MAX_READBACK_CHARS } = require("./readbackText");
 
 const KEY = /^\d{13}-[a-f0-9-]{36}\.json$/;
-const KINDS = new Set(["codex", "claude-code", "cursor", "hermes", "orchestrator", "discord"]);
+const KINDS = new Set([
+  "codex",
+  "claude-code",
+  "cursor",
+  "hermes",
+  "orchestrator",
+  "relay",
+  "discord",
+]);
+// Mailbox-backed kinds keep their reply type and source event for de-duplication.
+const TYPED_KINDS = new Set(["orchestrator", "relay"]);
 const MAX_ENTRY_BYTES = 128 * 1024;
 const MAX_TEXT = MAX_READBACK_CHARS;
 const MAX_FIELD = 512;
@@ -22,17 +33,82 @@ function boundedString(value, max) {
   return value.trim();
 }
 
+function eventToken(item) {
+  const source = boundedString(item?.sourceEventId, 256);
+  return TYPED_KINDS.has(item?.kind) && source
+    ? createHash("sha256")
+        .update(JSON.stringify([item.kind, source]))
+        .digest("hex")
+    : null;
+}
+
 // Overflow only, in the app's private userData directory. No growing index or
 // transcript is loaded into RAM. Loading is explicit and does not acknowledge
 // a reply: its durable copy stays until it is read or deliberately skipped.
-// Directory metadata is scanned linearly each call; only a bounded candidate
-// key list (inspect budget) is retained in memory. That scan is not O(1).
+// Event identity is checked against durable records, including legacy records.
+// A tiny receipt remains after an explicit read/skip so a delayed mailbox retry
+// cannot resurrect it. No text is stored in those receipts. Startup briefly
+// keeps identity hashes to count legacy duplicates, never transcript contents.
 class ReadbackArchive {
   constructor(directory) {
     this.directory = directory;
     this.count = 0;
     fs.mkdirSync(directory, { recursive: true });
-    this.scan(() => this.count++);
+    const seen = new Set();
+    this.scan((key) => {
+      const token = eventToken(this.readRecord(key));
+      if (token && (seen.has(token) || this.eventAcknowledged(token))) return;
+      if (token) seen.add(token);
+      this.count++;
+    });
+  }
+
+  eventAcknowledged(token) {
+    const file = path.join(this.directory, "event-receipts", `${token}.json`);
+    try {
+      const st = fs.lstatSync(file);
+      if (st.isSymbolicLink() || !st.isFile() || st.size > 1024)
+        throw new Error("Invalid saved event receipt.");
+      const receipt = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (receipt.event !== token || receipt.acknowledged !== true)
+        throw new Error("Invalid saved event receipt.");
+      return true;
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
+  }
+
+  acknowledgeEvent(token) {
+    const directory = path.join(this.directory, "event-receipts");
+    fs.mkdirSync(directory, { recursive: true });
+    const file = path.join(directory, `${token}.json`);
+    const temporary = `${file}.${randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temporary, JSON.stringify({ event: token, acknowledged: true }), {
+        flag: "wx",
+        mode: 0o600,
+      });
+      fs.renameSync(temporary, file);
+    } finally {
+      try {
+        fs.unlinkSync(temporary);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+  }
+
+  findSourceEvent(kind, sourceEventId) {
+    const token = eventToken({ kind, sourceEventId });
+    if (!token) return null;
+    if (this.eventAcknowledged(token)) return { acknowledged: true, key: null };
+    let key = null;
+    this.scan((candidate) => {
+      if (key !== null && candidate >= key) return;
+      if (eventToken(this.readRecord(candidate)) === token) key = candidate;
+    });
+    return key ? { key, acknowledged: false } : null;
   }
 
   scan(visit) {
@@ -59,6 +135,8 @@ class ReadbackArchive {
   }
 
   save(item) {
+    const previous = this.findSourceEvent(item.kind, item.sourceEventId);
+    if (previous) return previous.key;
     const key = `${String(item.receivedAt).padStart(13, "0")}-${item.id}.json`;
     const file = this.file(key);
     const body = JSON.stringify(item);
@@ -127,8 +205,12 @@ class ReadbackArchive {
       inspected++;
       lastKey = key;
       const item = this.readRecord(key);
-      if (item) items.push(item);
-      else damagedCount++;
+      if (item) {
+        // Old builds may have saved the same source event under several UUIDs.
+        // Keep the oldest valid copy visible, across pages and process restarts.
+        const previous = this.findSourceEvent(item.kind, item.sourceEventId);
+        if (!previous || previous.key === key) items.push(item);
+      } else damagedCount++;
     }
 
     const stoppedEarly =
@@ -250,7 +332,9 @@ class ReadbackArchive {
     if (item.kind === "discord" && !contactAlias && !contactUserId) return null;
 
     const speaker = {};
-    if (["speakerRole", "speakerName", "helperSessionId"].some((field) => item[field] !== undefined)) {
+    if (
+      ["speakerRole", "speakerName", "helperSessionId"].some((field) => item[field] !== undefined)
+    ) {
       const speakerName = boundedString(item.speakerName, MAX_SPEAKER_NAME);
       const helperSessionId = boundedString(item.helperSessionId, MAX_FIELD);
       if (
@@ -291,11 +375,13 @@ class ReadbackArchive {
       contactUserId,
       receivedAt: item.receivedAt,
       archiveKey: key,
-      ...(item.kind === "orchestrator" ? { recovered: item.recovered === true } : {}),
-      ...(item.kind === "orchestrator" && ["question", "final", "failure"].includes(item.responseType)
-        ? { responseType: item.responseType } : {}),
-      ...(item.kind === "orchestrator" && boundedString(item.sourceEventId, 256)
-        ? { sourceEventId: boundedString(item.sourceEventId, 256) } : {}),
+      ...(TYPED_KINDS.has(item.kind) ? { recovered: item.recovered === true } : {}),
+      ...(TYPED_KINDS.has(item.kind) && ["question", "final", "failure"].includes(item.responseType)
+        ? { responseType: item.responseType }
+        : {}),
+      ...(TYPED_KINDS.has(item.kind) && boundedString(item.sourceEventId, 256)
+        ? { sourceEventId: boundedString(item.sourceEventId, 256) }
+        : {}),
     };
     if (
       Object.prototype.hasOwnProperty.call(item, "status") &&
@@ -310,12 +396,35 @@ class ReadbackArchive {
 
   remove(key) {
     const file = this.file(key);
-    try {
-      fs.unlinkSync(file);
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+    const token = eventToken(this.readRecord(key));
+    const files = [file];
+    if (token) {
+      // Receipt before deletion: a crash cannot make an acknowledged event new.
+      // Existing archive copies are kept if writing this receipt fails.
+      if (!this.eventAcknowledged(token)) {
+        this.acknowledgeEvent(token);
+        // Count logical unread events, not physical files. A leftover file is
+        // already excluded after restart and must not decrement count again.
+        this.count = Math.max(0, this.count - 1);
+      }
+      this.scan((candidate) => {
+        if (candidate !== key && eventToken(this.readRecord(candidate)) === token)
+          files.push(this.file(candidate));
+      });
     }
-    this.count = Math.max(0, this.count - 1);
+    let removed = false;
+    for (const entry of files) {
+      try {
+        fs.unlinkSync(entry);
+        removed = true;
+      } catch (error) {
+        // A durable receipt completes read/skip even if Windows temporarily
+        // holds the archived file open. Its leftover copy stays ineligible;
+        // cleanup can be retried without changing the logical count.
+        if (error.code !== "ENOENT" && !token) throw error;
+      }
+    }
+    if (removed && !token) this.count = Math.max(0, this.count - 1);
   }
 }
 

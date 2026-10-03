@@ -66,6 +66,7 @@ function harness({ helpersEnabled = false } = {}) {
     os: { homedir: () => "synthetic-home" },
     path,
     "./debugLogger": { debug() {}, info() {}, warn() {} },
+    "./completionQuestion": require("../../src/helpers/completionQuestion"),
     "./windowBroadcast": {
       broadcastToWindows: (channel, payload) => events.push({ channel, ...payload }),
     },
@@ -453,5 +454,20 @@ test("helper reports use short fallback for machine-only finals without changing
   h.append(complete("Ordinary root reply"));
   assert.deepEqual({ ...h.events[1] }, {
     channel: "codex-response-ready", text: "Ordinary root reply", sessionId: "session", project: "",
+    fullText: "Ordinary root reply", sourceEventId: h.events[1].sourceEventId,
   });
+  assert.match(h.events[1].sourceEventId, /^codex:session:/);
+});
+
+test("explicit user questions are offered only to remote notifications and never emitted for helpers", () => {
+  const question = JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "q-1", arguments: JSON.stringify({ questions: [{ title: "Choose the destination", options: ["A", "B"] }] }) } }) + "\n";
+  const h = harness();
+  h.append(question);
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].responseType, "question");
+  assert.equal(h.events[0].notificationOnly, true);
+  assert.equal(h.events[0].fullText, "Choose the destination\n- A\n- B");
+  h.write(sessionMeta(helperMeta()), "helper.jsonl");
+  h.append(question, "helper.jsonl");
+  assert.equal(h.events.length, 1);
 });

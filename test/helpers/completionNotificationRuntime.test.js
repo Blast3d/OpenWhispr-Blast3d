@@ -1,0 +1,221 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const Module = require("node:module");
+const windows = [];
+const originalLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === "electron") return { BrowserWindow: { getAllWindows: () => windows } };
+  return originalLoad.call(this, request, parent, isMain);
+};
+const {
+  registerCompletionNotifications,
+  createStore,
+} = require("../../src/helpers/completionNotificationRuntime");
+const { broadcastToWindows } = require("../../src/helpers/windowBroadcast");
+const { handsFreeSession } = require("../../src/helpers/handsFreeSession");
+Module._load = originalLoad;
+
+async function waitFor(predicate) {
+  const deadline = Date.now() + 2000;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error("Expected notification state was not reached");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+}
+
+function fixture(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "completion-runtime-"));
+  const contacts = path.join(directory, "contacts.json");
+  fs.writeFileSync(
+    contacts,
+    JSON.stringify({
+      contacts: [
+        {
+          alias: "self",
+          discord: {
+            displayName: "Self",
+            userId: "123456789012345678",
+            channelId: "234567890123456789",
+          },
+        },
+      ],
+    })
+  );
+  const previousContacts = process.env.OPENWHISPR_CONTACTS_PATH;
+  process.env.OPENWHISPR_CONTACTS_PATH = contacts;
+  const handlers = new Map();
+  const listeners = new Map();
+  const emitted = [];
+  const messages = [];
+  const calls = [];
+  const webContents = {
+    mainFrame: {},
+    send: (channel, payload) => emitted.push({ channel, payload }),
+  };
+  const win = { isDestroyed: () => false, webContents };
+  windows.splice(0, windows.length, win);
+  handsFreeSession.items = [];
+  handsFreeSession.conversations.clear();
+  handsFreeSession.selectedConversation = "all";
+  const frame = { sender: webContents, senderFrame: webContents.mainFrame };
+  const runtime = registerCompletionNotifications({
+    directory,
+    windowManager: { mainWindow: win },
+    ipcMain: {
+      handle: (key, fn) => handlers.set(key, fn),
+      on: (key, fn) => listeners.set(key, fn),
+    },
+    transport: {
+      call: async () => {
+        calls.push("call");
+        return { status: "answered" };
+      },
+      send: async (_contact, text) => {
+        messages.push(text);
+        return { success: true };
+      },
+    },
+  });
+  t.after(() => {
+    runtime.stop();
+    if (previousContacts === undefined) delete process.env.OPENWHISPR_CONTACTS_PATH;
+    else process.env.OPENWHISPR_CONTACTS_PATH = previousContacts;
+    windows.length = 0;
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const invoke = (channel, value) => handlers.get(channel)(frame, value);
+  invoke("completion-context", { away: true, canSpeak: true });
+  return { directory, runtime, invoke, handlers, listeners, frame, emitted, messages, calls };
+}
+
+test("real broadcast/inbox/notification composition sends the full original and suppresses automatic readback", async (t) => {
+  const f = fixture(t);
+  f.runtime.configure({ mode: "message", contactAlias: "self" });
+  const text = "**Full original**\n" + "Long result. ".repeat(1800);
+  broadcastToWindows("codex-response-ready", {
+    text: "Speech excerpt",
+    fullText: text,
+    sessionId: "s",
+    sourceEventId: "event-1",
+    project: "Project",
+  });
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  assert.equal(f.messages.map((part) => part.slice(part.indexOf("\n") + 1)).join(""), text);
+  assert.ok(f.messages.every((part) => part.startsWith("Result - Project (")));
+  assert.equal(
+    f.emitted.find((e) => e.channel === "codex-response-ready").payload.remoteDelivery,
+    true
+  );
+  assert.equal(handsFreeSession.items[0].text, "Speech excerpt");
+  broadcastToWindows("codex-response-ready", {
+    text: "Speech excerpt",
+    fullText: text,
+    sessionId: "s",
+    sourceEventId: "event-1",
+    project: "Project",
+  });
+  assert.equal(f.runtime.status().deliveries.length, 1);
+  assert.equal(f.calls.length, 0);
+});
+
+test("speech completion and spoken busy answer must come from the actual dictation frame", async (t) => {
+  const f = fixture(t);
+  f.runtime.configure({ mode: "call", contactAlias: "self" });
+  f.runtime.submit({ id: "c", text: "Complete result" });
+  await waitFor(() => f.emitted.some((e) => e.channel === "completion-speech"));
+  const greeting = f.emitted.find((e) => e.channel === "completion-speech").payload;
+  assert.equal(greeting.text, "Hey, are you busy?");
+  assert.equal(f.handlers.get("completion-can-speak")({}, greeting.id), false);
+  assert.throws(() => f.handlers.get("completion-transcript")({}, "yes"), /Unauthorized/);
+  f.listeners.get("completion-speech-result")({}, greeting.id, "read");
+  assert.equal(f.runtime.status().awaitingAvailability, false);
+  f.listeners.get("completion-speech-result")(f.frame, greeting.id, "read");
+  await waitFor(() => f.runtime.status().awaitingAvailability);
+  assert.equal(f.invoke("completion-transcript", "Yes, I'm busy").consumed, true);
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  assert.equal(f.messages[0], "Result\nComplete result");
+});
+
+test("mode change cancels pending speech by ID and falls back to DM", async (t) => {
+  const f = fixture(t);
+  f.runtime.configure({ mode: "call", contactAlias: "self" });
+  f.runtime.submit({ id: "c", text: "Complete result" });
+  await waitFor(() => f.emitted.some((e) => e.channel === "completion-speech"));
+  const id = f.emitted.find((e) => e.channel === "completion-speech").payload.id;
+  f.runtime.configure({ mode: "message" });
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  assert.ok(f.emitted.some((e) => e.channel === "completion-speech-cancel" && e.payload.id === id));
+  assert.equal(f.invoke("completion-can-speak", id), false);
+});
+
+test("filtered and helper replies do not enter remote delivery", async (t) => {
+  const f = fixture(t);
+  f.runtime.configure({ mode: "message", contactAlias: "self" });
+  handsFreeSession.selectedConversation = JSON.stringify(["codex", "chosen"]);
+  broadcastToWindows("codex-response-ready", { text: "Other project", sessionId: "other" });
+  broadcastToWindows("codex-response-ready", {
+    text: "Helper",
+    sessionId: "chosen",
+    speakerRole: "helper",
+    speakerName: "Helper",
+    helperSessionId: "child",
+  });
+  assert.equal(f.runtime.status().deliveries.length, 0);
+});
+
+test("explicit questions stay silent at Home but route in Away Busy mode", async (t) => {
+  const f = fixture(t);
+  f.runtime.configure({ mode: "message", contactAlias: "self" });
+  f.invoke("completion-context", { away: false, canSpeak: false });
+  broadcastToWindows("codex-response-ready", {
+    text: "Question one?",
+    responseType: "question",
+    notificationOnly: true,
+    sourceEventId: "q1",
+    sessionId: "s",
+  });
+  assert.equal(f.emitted.filter((e) => e.channel === "codex-response-ready").length, 0);
+  f.invoke("completion-context", { away: true, canSpeak: true });
+  broadcastToWindows("codex-response-ready", {
+    text: "Question two?",
+    responseType: "question",
+    notificationOnly: true,
+    sourceEventId: "q2",
+    sessionId: "s",
+  });
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  assert.equal(f.messages[0], "Question\nQuestion two?");
+  assert.equal(f.calls.length, 0);
+});
+
+test("atomic private store preserves valid old data when serialization fails", (t) => {
+  const f = fixture(t);
+  const store = createStore(path.join(f.directory, "store.json"));
+  store.save({ version: 1, value: "original" });
+  const circular = {};
+  circular.self = circular;
+  assert.throws(() => store.save(circular));
+  assert.deepEqual(store.load(), { version: 1, value: "original" });
+});
+
+test("project trigger keeps turn finals in the inbox and admits one explicit report plus questions", async (t) => {
+  const f = fixture(t);
+  f.runtime.configure({ mode: "message", contactAlias: "self", trigger: "project" });
+  broadcastToWindows("codex-response-ready", { text: "Intermediate final", sessionId: "s", sourceEventId: "turn-1" });
+  assert.equal(f.runtime.status().deliveries.length, 0);
+  assert.equal(handsFreeSession.items[0].text, "Intermediate final");
+  assert.equal(f.emitted.find((e) => e.channel === "codex-response-ready").payload.remoteDelivery, true);
+  f.runtime.submit({ id: "orchestrator:project:final", text: "Full verified result" });
+  f.runtime.submit({ id: "orchestrator:project:final", text: "Full verified result" });
+  broadcastToWindows("codex-response-ready", { text: "Which drawing?", responseType: "question", notificationOnly: true, sourceEventId: "question-1", sessionId: "s" });
+  await waitFor(() => f.runtime.status().deliveries.length === 2 && f.runtime.status().deliveries.every((d) => d.status === "messaged"));
+  assert.equal(f.messages.length, 2);
+  assert.equal(f.calls.length, 0);
+  f.runtime.configure({ mode: "call" });
+  assert.equal(f.runtime.status().settings.trigger, "project");
+  const stored = createStore(path.join(f.directory, "completion-notifications.json")).load();
+  assert.equal(stored.settings.trigger, "project");
+});

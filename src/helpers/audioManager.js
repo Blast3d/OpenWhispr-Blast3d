@@ -1,5 +1,6 @@
 import ReasoningService from "../services/ReasoningService";
 import logger from "../utils/logger";
+import { assertValidCleanupOutput } from "../utils/cleanupOutput";
 import { isAzureOpenAIEndpoint } from "../utils/urlUtils";
 import { withSessionRefresh } from "../lib/auth";
 import { getBaseLanguageCode, getLanguageLabel } from "../utils/languageSupport";
@@ -397,6 +398,9 @@ const STREAMING_PROVIDERS = {
     // audioStreamEnd before its own disconnect gives up.
     awaitsFinalTranscript: true,
     finalCeilingMs: 3000,
+    // Its stop result supersedes the streamed finals: it also carries a last
+    // turn the server never finalized.
+    preferStopTranscript: true,
     warmup: (opts) => window.electronAPI.geminiStreamingWarmup(opts),
     start: (opts) => window.electronAPI.geminiStreamingStart(opts),
     send: (buf) => window.electronAPI.geminiStreamingSend(buf),
@@ -1436,7 +1440,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // Online models stream+commit during capture, so PCM runs even with preview off.
       const streamingCommit = useLocalWhisper && isNvidia && isOnlineParakeetModel(parakeetModel);
       this._streamingCommitActive = false;
-      if (useLocalWhisper && (showTranscriptionPreview || streamingCommit || handsFreeSpokenCommands)) {
+      if (
+        useLocalWhisper &&
+        (showTranscriptionPreview || streamingCommit || handsFreeSpokenCommands)
+      ) {
         try {
           this._previewAudioContext = new AudioContext({ sampleRate: 16000 });
           this._previewSource = this._previewAudioContext.createMediaStreamSource(micStream);
@@ -1791,7 +1798,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         parts.push({ buffer: await blob.arrayBuffer(), mimeType: blob.type || "audio/webm" });
       }
       const result = await window.electronAPI.saveRecordingRecovery?.(parts);
-      if (!result?.success) throw new Error(result?.error || "Recovery storage is unavailable. Restart after updating the app.");
+      if (!result?.success)
+        throw new Error(
+          result?.error || "Recovery storage is unavailable. Restart after updating the app."
+        );
       this._safetyRecording = null;
       return result;
     } catch (error) {
@@ -1804,7 +1814,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (this._safetyPausePromise) await this._safetyPausePromise;
     const result = await this.saveSafetyRecovery();
     if (!result.success) {
-      this.onError?.({ title: "Recording is safely paused", description: `Audio remains in memory. Free disk space and retry before starting again. ${result.error}` });
+      this.onError?.({
+        title: "Recording is safely paused",
+        description: `Audio remains in memory. Free disk space and retry before starting again. ${result.error}`,
+      });
       return false;
     }
     this.captureSafetyPaused = false;
@@ -1823,7 +1836,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const streaming = this.isStreaming;
     const recorder = streaming ? this.streamingFallbackRecorder : this.mediaRecorder;
     const chunks = streaming ? this.streamingFallbackChunks : this.audioChunks;
-    const previous = [...(streaming ? this._streamingFallbackSegments : this._batchSegments) || []];
+    const previous = [
+      ...((streaming ? this._streamingFallbackSegments : this._batchSegments) || []),
+    ];
     if (streaming) this.cleanupStreamingListeners(this._activeStreamingSessionId);
     this.onStateChange?.({ isRecording: false, isProcessing: true, isStreaming: streaming });
     const pause = (async () => {
@@ -1832,13 +1847,26 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       if (recorder?.state === "recording" || recorder?.state === "paused") {
         await new Promise((resolve) => {
           const timer = setTimeout(resolve, 1500);
-          recorder.onstop = () => { clearTimeout(timer); resolve(); };
-          try { recorder.stop(); } catch { clearTimeout(timer); resolve(); }
+          recorder.onstop = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          try {
+            recorder.stop();
+          } catch {
+            clearTimeout(timer);
+            resolve();
+          }
         });
       }
       recorder?.stream?.getTracks().forEach((track) => track.stop());
-      if (recorder) { recorder.ondataavailable = null; recorder.onstop = null; }
-      const tail = new Blob(chunks || [], { type: recorder?.mimeType || this.recordingMimeType || "audio/webm" });
+      if (recorder) {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+      }
+      const tail = new Blob(chunks || [], {
+        type: recorder?.mimeType || this.recordingMimeType || "audio/webm",
+      });
       this._safetyRecording = [...previous, tail].filter((part) => part?.size > 0);
       if (streaming) await this.cancelStreamingRecording();
       else {
@@ -1851,7 +1879,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this.recordingStartTime = null;
       this._markCaptureStreamReleased();
       const result = await this.saveSafetyRecovery();
-      logger.warn("Capture safety limit reached; audio not sent", { reason, recovered: result.success }, "audio");
+      logger.warn(
+        "Capture safety limit reached; audio not sent",
+        { reason, recovered: result.success },
+        "audio"
+      );
       this.onError?.({
         title: "Listening paused at the recording safety limit",
         description: result.success
@@ -3015,13 +3047,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   async runTranslationChain({ text, settings, agentName, route, cleanup }) {
     const runCleanup = async (currentText) => {
       if (cleanup.mode === "cloudReason") {
+        const customPrompt = this.getCustomPrompt();
         const reasonResult = await withSessionRefresh(async () => {
           const res = await window.electronAPI.cloudReason(currentText, {
             agentName,
             promptMode: "cleanup",
             purpose: "cleanup",
             customDictionary: getDictionaryHintWords(settings),
-            customPrompt: this.getCustomPrompt(),
+            customPrompt,
             language: this.getCleanupLanguage(settings),
             locale: settings.uiLanguage || "en",
             ...(cleanup.meta || {}),
@@ -3033,6 +3066,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           }
           return res;
         });
+        if (!customPrompt && hasTextContent(reasonResult.text)) {
+          assertValidCleanupOutput(currentText, reasonResult.text);
+        }
         return reasonResult.success && reasonResult.text ? reasonResult.text : null;
       }
       const cleanupModel = cleanup.model;
@@ -3499,13 +3535,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           );
           if (hasTextContent(reasoned)) processedText = reasoned;
         } else if (route.kind === "cleanup" && cleanupCloudMode === "openwhispr") {
+          const customPrompt = this.getCustomPrompt();
           const reasonResult = await withSessionRefresh(async () => {
             const res = await window.electronAPI.cloudReason(processedText, {
               agentName,
               promptMode: "cleanup",
               purpose: "cleanup",
               customDictionary: getDictionaryHintWords(settings),
-              customPrompt: this.getCustomPrompt(),
+              customPrompt,
               language: this.getCleanupLanguage(settings),
               locale: settings.uiLanguage || "en",
               sttProvider: result.sttProvider,
@@ -3527,6 +3564,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
           // Cloud cleanup can return success with empty text; keep the raw transcription instead of wiping it.
           if (reasonResult.success && hasTextContent(reasonResult.text)) {
+            if (!customPrompt) assertValidCleanupOutput(processedText, reasonResult.text);
             processedText = reasonResult.text;
           }
         } else if (route.kind === "cleanup") {
@@ -4073,7 +4111,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     try {
       const result = await window.electronAPI.pasteText(text, options);
       if (result?.success === false || result?.blocked === true) {
-        logger.warn("Paste declined", { reason: result.message || "target_unavailable" }, "clipboard");
+        logger.warn(
+          "Paste declined",
+          { reason: result.message || "target_unavailable" },
+          "clipboard"
+        );
         this.onError?.({
           title: result.duplicate ? "Duplicate send stopped" : "Paste Error",
           description:
@@ -5122,7 +5164,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     });
     const tTerminate = performance.now();
 
-    finalText = this.streamingFinalText || "";
+    finalText =
+      (provider.preferStopTranscript && stopResult?.text) || this.streamingFinalText || "";
 
     if (!finalText && this.streamingPartialText) {
       finalText = this.streamingPartialText;
@@ -5210,13 +5253,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             "streaming"
           );
         } else if (route.kind === "cleanup" && cleanupCloudMode === "openwhispr") {
+          const customPrompt = this.getCustomPrompt();
           const reasonResult = await withSessionRefresh(async () => {
             const res = await window.electronAPI.cloudReason(finalText, {
               agentName,
               promptMode: "cleanup",
               purpose: "cleanup",
               customDictionary: getDictionaryHintWords(stSettings),
-              customPrompt: this.getCustomPrompt(),
+              customPrompt,
               language: this.getCleanupLanguage(stSettings),
               locale: stSettings.uiLanguage || "en",
               sttProvider: this.getStreamingProviderName(),
@@ -5236,10 +5280,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             return res;
           });
 
+          usedCloudReasoning = true;
           if (reasonResult.success && hasTextContent(reasonResult.text)) {
+            if (!customPrompt) assertValidCleanupOutput(finalText, reasonResult.text);
             finalText = reasonResult.text;
           }
-          usedCloudReasoning = true;
 
           logger.info(
             "Streaming reasoning complete",
@@ -5399,10 +5444,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         text: finalText,
         rawText: batchFallbackResult?.rawText || rawStreamingText || finalText,
         source: batchFallbackResult?.source || `${this.getStreamingProviderName()}-streaming`,
-        timings: usedBatchFallback ? fallbackTimings : {
-          transcriptionProcessingDurationMs: streamingSttProcessingMs,
-          reasoningProcessingDurationMs: streamingCleanupMs,
-        },
+        timings: usedBatchFallback
+          ? fallbackTimings
+          : {
+              transcriptionProcessingDurationMs: streamingSttProcessingMs,
+              reasoningProcessingDurationMs: streamingCleanupMs,
+            },
         clientTranscriptionId,
         analyticsOccurredAt: resultAnalyticsOccurredAt,
         ...this._takePendingResultExtras(),
