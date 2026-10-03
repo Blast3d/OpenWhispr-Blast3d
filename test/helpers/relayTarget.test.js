@@ -393,6 +393,52 @@ test("a question recovered after a restart is answered only after the user asks 
   assert.equal(sent[0].replyTo, "relay0000002");
 });
 
+test("damaged saved questions cannot arm replies and retain their pending request", async (t) => {
+  for (const question of [
+    { messageId: "wrong/id", text: "Which day?" },
+    { messageId: ["relay0000002"], text: "Which day?" },
+    { messageId: "relay0000002", text: { secret: "invalid shape" } },
+    { messageId: "relay0000002", text: " " },
+    { messageId: "relay0000002", text: "x".repeat(16 * 1024 + 1) },
+  ]) {
+    await t.test(JSON.stringify(question).slice(0, 80), async (t) => {
+      const { target, sent } = harness(t, {
+        saved: {
+          "voice-1234": {
+            messageIds: ["user00000001"],
+            after: 2,
+            question: { ...question, armed: true },
+          },
+        },
+      });
+      assert.deepEqual(target.pending["voice-1234"], {
+        messageIds: ["user00000001"],
+        after: 2,
+        question: null,
+      });
+      assert.equal(target.currentQuestion(), null);
+      assert.equal(target.confirmQuestion(), null);
+      await assert.rejects(target.answer("Friday"), /No single Relay question/);
+      assert.equal(sent.length, 0);
+    });
+  }
+});
+
+test("saved question text at the mailbox limit remains available but unarmed", (t) => {
+  const text = "x".repeat(16 * 1024);
+  const { target } = harness(t, {
+    saved: {
+      "voice-1234": {
+        messageIds: ["user00000001"],
+        after: 2,
+        question: { messageId: "relay0000002", text, armed: true },
+      },
+    },
+  });
+  assert.equal(target.currentQuestion().text, text);
+  assert.equal(target.answerableQuestion(), null);
+});
+
 test("disarming retains every question, persists once, and rolls back on save failure", (t) => {
   const { target, statePath } = harness(t);
   target.pending = {

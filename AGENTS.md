@@ -17,6 +17,20 @@ Keep `.agents/skills/` as the canonical source when changing a skill. Update
 the matching `.claude/skills/` entry in the same change so both agents remain
 consistent. Do not put project-specific skills in a user-level profile.
 
+## Installed skill compatibility
+
+For substantial work, use the installed `multi-model-orchestrator` and the exact
+recorded run's startup/closeout workflow. Vibe and `autonomous-builder` are
+alternate workflows only when explicitly selected; they cannot establish a second
+lead, override current permissions, or authorize force pushes.
+
+Imported Cursor/Cowork skills apply only when their host and named tools are
+available. `automate`, `origin`, and Claude.ai connector examples are not VS Code
+or Codex commands. Never adapt a skill by replacing every occurrence of one
+provider name with another. Restore a drifted mirror from its maintained source.
+For `gh-fix-ci`, reuse the user's existing instruction to fix the issue as
+implementation authorization; clarify only a material scope change.
+
 ## Current fork documentation
 
 Use [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md) for the current handoff for either agent,

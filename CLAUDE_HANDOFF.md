@@ -1,5 +1,17 @@
 # OpenWhispr fork handoff
 
+## Maintenance cleanup, October 2-3, 2026
+
+See [the cleanup record](docs/MAINTENANCE_CLEANUP_20261003.md) for deprecated
+renderer removals, backed-up global skill deduplication/repair, Relay saved-question
+hardening, current orchestration guidance and the verified Linux helper compile
+repair. Both repositories' main branches have been published; later cleanup
+receipts belong to the same exact review run. The repaired Relay desktop source
+passes final integration validation: 5,416 tests pass with zero failures, including
+required database tests; formatting, typecheck and renderer build also pass.
+A fresh explicit binding is required before dictation; real composer availability,
+UI delivery, cloud receipt and spoken acceptance remain unverified.
+
 ## Main integration review, October 2-3, 2026
 
 The user authorized reviewing Relay fixes and publishing both OpenWhispr and
@@ -547,7 +559,7 @@ cannot release that capture once speech is latched. An in-memory reproduction
 using the actual auto-stop/readback callbacks applied one 0.007 spike followed
 by 0.0045 noise with no preview text: a reply stayed pending for 60 seconds.
 Simulated mute released it after the existing 2.4-second quiet interval, without
-a new question. Earlier logs show completion-to-renderer delivery in 3â€“6 ms
+a new question. Earlier logs show completion-to-renderer delivery in 3Ã¢â‚¬â€œ6 ms
 while capture continued. The latest reported live occurrence remains unconfirmed
 because the newest session log was empty.
 

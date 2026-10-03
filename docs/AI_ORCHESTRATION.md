@@ -1,8 +1,10 @@
 # Codex and Claude Code collaboration workflow
 
-Updated September 4, 2026. Either agent can work on this repository directly.
-There is no required Hermes coordinator, global skill package, or multi-agent
-installation. Standalone Hermes is an optional legacy target, not an app dependency.
+Updated October 2, 2026. Either agent can work on this repository directly.
+Standalone Hermes is an optional legacy target, not an app dependency.
+For this configured workspace, substantial work uses the installed
+`multi-model-orchestrator` workflow and maintained Agent-Orchestrator startup.
+Small self-contained tasks can stay with the current lead.
 
 ## Orient before changing anything
 
@@ -40,11 +42,16 @@ voice app, send a real message, or install system software from a review request
 6. Update the manual, feature inventory, and handoff when behavior changes. Add a
    project lesson only for verified reusable knowledge not already documented.
 
-A second agent is optional, not automatic. If the user asks for parallel agent
-work or a second review, assign bounded non-overlapping ownership or read-only
-review and provide the exact files, acceptance criteria, and test results. Do not
-silently send private transcripts, logs, contacts, or credentials to another tool.
-Resolve disagreements with evidence and the user when a product choice remains.
+Before substantial coding, research or multi-agent work, start a scoped run or
+resume its exact owner/session/generation with `orchestrator.py start`. Read the
+returned operating guide and scoped Brain recall before assigning workers; reload
+startup after a checkpoint changes the generation. Give native workers that
+guidance and relevant authorized recall in their actual assignments. Use bounded
+non-overlapping ownership or read-only review with exact inputs and acceptance
+criteria. Suitable independent workers can participate automatically within
+existing content and provider authorization. Do not silently send private
+transcripts, logs, contacts or credentials to another tool. Resolve disagreements
+against current source; ask when a material product choice remains.
 
 For an upstream backend/model change that overlaps custom files, use an isolated
 branch/worktree trial with the user's intended scope. Do not merge upstream
@@ -58,7 +65,7 @@ invoke Node's test runner directly; appending a filename to the broad npm test
 script is not the same as narrowing its existing glob.
 
 ```powershell
-node --import tsx --test test/helpers/spokenCommands.test.js test/helpers/audioProfiles.test.js
+node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/spokenCommands.test.js test/helpers/audioProfiles.test.js
 npm.cmd run typecheck
 npm.cmd run lint
 npm.cmd run build:renderer

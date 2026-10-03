@@ -36,6 +36,7 @@ const { getDiscordLaunchPath } = require("./discordDesktop");
 const { OutboundSubmissionGuard } = require("./outboundSubmissionGuard");
 const { OrchestratorTarget } = require("./orchestratorTarget");
 const { RelayTarget } = require("./relayTarget");
+const { RelayDesktopTarget } = require("./relayDesktopTarget");
 const {
   describeContactResolutionError,
   parseDiscordMessageCommand,
@@ -103,7 +104,8 @@ const CURSOR_AGENT_AUTO_SUBMIT_TARGET = {
 
 const HERMES_CLI_AUTO_SUBMIT_TARGET = { label: "Hermes", exes: [], mode: "hermes-cli" };
 const ORCHESTRATOR_AUTO_SUBMIT_TARGET = { label: "Orchestrator", exes: [], mode: "orchestrator" };
-// The user's Relay dot (cloud ChatGPT agent) through Agent-Orchestrator's mailbox.
+// Relay delivery uses its explicitly selected desktop composer. The historical
+// mailbox remains available for existing correlated replies, without replay.
 const RELAY_AUTO_SUBMIT_TARGET = { label: "Relay", exes: [], mode: "relay" };
 
 const AUTO_SUBMIT_TARGETS = {
@@ -1063,6 +1065,9 @@ class IPCHandlers {
       },
     });
     this._enterpriseReasoningRequests = new AgentStreamRequestRegistry();
+    this._relayDesktopTarget = new RelayDesktopTarget({
+      statePath: path.join(app.getPath("userData"), "relay-desktop-deliveries.json"),
+    });
     // Relay answers whenever it next checks in, possibly hours later, so each
     // reply names its source. sourceEventId is the mailbox message id: one readback.
     this._relayTarget = new RelayTarget({
@@ -1071,7 +1076,7 @@ class IPCHandlers {
         broadcastToWindows("relay-response-ready", {
           text:
             kind === "question"
-              ? `Relay asks: ${payload.text} To reply, say command answer the question.`
+              ? `Relay mailbox asks: ${payload.text} Use Replay to hear this saved question. To answer in desktop chat, open the intended Relay conversation and manually dictate your answer. Replay does not send text.`
               : `Relay says: ${payload.text}`,
           sessionId: payload.requestId,
           responseType: kind === "question" ? "question" : "final",
@@ -3425,7 +3430,7 @@ class IPCHandlers {
     ipcMain.handle("get-channel-status", () => {
       const status = describeCurrentChannelFromEnv();
       if (status.kind === "relay")
-        status.spoken = `${status.spoken} ${this._relayTarget.statusPhrase()}`;
+        status.spoken = `${status.spoken} ${this._relayDesktopTarget.statusPhrase()}`;
       if (
         status.kind === "discord" &&
         /cursor-agent-chat/i.test(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE || "")
@@ -3480,15 +3485,10 @@ class IPCHandlers {
         isRelayTarget() &&
         /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
       ) {
-        const question =
-          this._relayTarget.questionCount() > 1 ? null : this._relayTarget.confirmQuestion();
         return {
-          success: !!question,
-          message: question
-            ? `Relay asked: ${question.text} Say your answer next.`
-            : this._relayTarget.questionCount() > 1
-              ? "Several Relay questions are waiting. Answer them in the Relay mailbox."
-              : "There is no Relay question waiting.",
+          success: true,
+          message:
+            "Reply directly by dictating while the selected Relay chat is in the foreground. Historical mailbox questions are not replayed into chat.",
         };
       }
       if (
@@ -3591,6 +3591,20 @@ class IPCHandlers {
         };
       }
       if (autoSubmitCommand) {
+        if (autoSubmitCommand.target?.mode === "relay") {
+          try {
+            await this._relayDesktopTarget.bind();
+          } catch (error) {
+            return {
+              success: false,
+              blocked: true,
+              autoSubmitCommand: true,
+              message: error.message,
+            };
+          }
+        } else {
+          this._relayDesktopTarget.clear();
+        }
         const result = applyAutoSubmitCommand(autoSubmitCommand);
         debugLogger.info("Auto-submit voice command handled", result, "clipboard");
         return { success: true, autoSubmitCommand: true, message: result.message };
@@ -3633,22 +3647,29 @@ class IPCHandlers {
         }
       }
 
-      // Relay never falls back to pasting into a window: a failed mailbox write is blocked.
+      // Relay requires its explicitly bound desktop view; there is no passive
+      // mailbox enqueue, generic clipboard fallback, or automatic retry here.
       if (isRelayTarget()) {
         try {
-          if (this._relayTarget.questionCount() > 1) {
-            throw new Error(
-              "Several Relay questions are waiting. Voice messages are paused until Relay resolves them."
-            );
-          }
-          const answerable = this._relayTarget.answerableQuestion();
-          const request = answerable
-            ? await this._relayTarget.answer(text)
-            : await this._relayTarget.submit(text, options?.autoSubmitRequestId);
-          return { success: true, directTarget: "relay", requestId: request?.requestId || request };
+          return await this._relayDesktopTarget.submit(text, options?.autoSubmitRequestId, {
+            send:
+              options?.pressEnterAfterTargetPaste !== false &&
+              !/^false$/i.test(process.env.OPENWHISPR_PRESS_ENTER_AFTER_TARGET_PASTE || "true"),
+          });
         } catch (error) {
-          debugLogger.warn("Relay message was not accepted", { error: error.message }, "clipboard");
-          return { success: false, blocked: true, message: `Relay unavailable: ${error.message}` };
+          debugLogger.warn(
+            "Relay desktop delivery was blocked",
+            { error: error.message },
+            "clipboard"
+          );
+          return {
+            success: false,
+            blocked: true,
+            directTarget: "relay-desktop",
+            deliveryState: "blocked",
+            cloudReceipt: false,
+            message: error.message,
+          };
         }
       }
 

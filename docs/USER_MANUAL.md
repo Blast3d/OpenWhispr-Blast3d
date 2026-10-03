@@ -147,29 +147,29 @@ prove the correct headset or remote endpoint can hear it.
 Say the word **command**, not the punctuation. Use the following canonical forms;
 some recognition aliases are accepted, but these are easier to troubleshoot.
 
-| Say                                                | Result                                                                                                      |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `command switch to codex`                          | Select the VS Code/Codex destination.                                                                       |
-| `command switch to claude code`                    | Select the VS Code/Claude Code destination.                                                                 |
-| `command switch to cursor`                         | Select Cursor's supported composer.                                                                         |
-| `command switch to orchestrator`                   | Select the opt-in local Agent-Orchestrator gateway; start its service first.                                 |
-| `command relay` or `command switch to relay`       | Send your next utterances to Relay, your ChatGPT dot, through the Agent-Orchestrator mailbox (see below).   |
-| `command switch to discord`                        | Select Discord; this alone does not select a person.                                                        |
-| `command buddy`                                    | Open and pin the approved Discord contact whose alias is `buddy`; no message body means no message is sent. |
-| `command message buddy Are you available?`         | Select that approved contact and process the supplied message body.                                         |
-| `Here is my message. command send to VS Code`      | Strip the command words and route the preceding message to VS Code.                                         |
-| `command send now` or `command finish`             | Finish the current utterance without waiting for the ordinary quiet timeout once recognized.                |
-| `command where am I`                               | Speak the configured target/contact.                                                                        |
-| `command clear target` or `command stop auto send` | Clear targeted auto-submit; this is not microphone mute or app shutdown.                                    |
-| `command pause`                                    | Soft-pause normal dictation while retaining command listening.                                              |
-| `command resume` or `command unpause`              | Resume from soft pause.                                                                                     |
-| `command home audio`                               | Select the Home audio preset.                                                                               |
-| `command away audio`                               | Select the Away audio preset.                                                                               |
-| `command stop readback`                            | Disable agent-response readback and stop current speech. The separate Discord toggle is unchanged.          |
-| `command start readback`                           | Enable agent-response readback; it does not enable Discord readback.                                        |
-| `command start agent readback` / `command stop agent readback` | Enable or disable agent readback, leaving Discord unchanged. |
-| `command start discord readback` / `command stop discord readback` | Enable or disable Discord readback, leaving agents unchanged. Approved-contact permission still applies. |
-| `command start all readback` / `command stop all readback` | Change both readback settings. Spoken feedback and hands-free controls must already be enabled. |
+| Say                                                                | Result                                                                                                      |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `command switch to codex`                                          | Select the VS Code/Codex destination.                                                                       |
+| `command switch to claude code`                                    | Select the VS Code/Claude Code destination.                                                                 |
+| `command switch to cursor`                                         | Select Cursor's supported composer.                                                                         |
+| `command switch to orchestrator`                                   | Select the opt-in local Agent-Orchestrator gateway; start its service first.                                |
+| `command relay` or `command switch to relay`                       | Bind the open Relay chat in ChatGPT desktop for the next utterances (see below).                            |
+| `command switch to discord`                                        | Select Discord; this alone does not select a person.                                                        |
+| `command buddy`                                                    | Open and pin the approved Discord contact whose alias is `buddy`; no message body means no message is sent. |
+| `command message buddy Are you available?`                         | Select that approved contact and process the supplied message body.                                         |
+| `Here is my message. command send to VS Code`                      | Strip the command words and route the preceding message to VS Code.                                         |
+| `command send now` or `command finish`                             | Finish the current utterance without waiting for the ordinary quiet timeout once recognized.                |
+| `command where am I`                                               | Speak the configured target/contact.                                                                        |
+| `command clear target` or `command stop auto send`                 | Clear targeted auto-submit; this is not microphone mute or app shutdown.                                    |
+| `command pause`                                                    | Soft-pause normal dictation while retaining command listening.                                              |
+| `command resume` or `command unpause`                              | Resume from soft pause.                                                                                     |
+| `command home audio`                                               | Select the Home audio preset.                                                                               |
+| `command away audio`                                               | Select the Away audio preset.                                                                               |
+| `command stop readback`                                            | Disable agent-response readback and stop current speech. The separate Discord toggle is unchanged.          |
+| `command start readback`                                           | Enable agent-response readback; it does not enable Discord readback.                                        |
+| `command start agent readback` / `command stop agent readback`     | Enable or disable agent readback, leaving Discord unchanged.                                                |
+| `command start discord readback` / `command stop discord readback` | Enable or disable Discord readback, leaving agents unchanged. Approved-contact permission still applies.    |
+| `command start all readback` / `command stop all readback`         | Change both readback settings. Spoken feedback and hands-free controls must already be enabled.             |
 
 The explicit readback commands also accept `enable`, `disable`, `turn on`, and
 `turn off`, and the existing `cue`/`queue` readback prefix. Generic `command stop
@@ -180,22 +180,28 @@ pending for later Replay.
 
 ### Relay target
 
-Relay is your always-on ChatGPT dot. It lives in OpenAI's cloud and reaches this
-PC only when it checks in through a local Codex thread, so this target is a
-mailbox, not a live chat. `command relay` selects it, and the next utterance is
-saved to `Documents\Agent-Orchestrator\runtime\relay\mailbox.jsonl` through the
-Orchestrator's `relay send` command. Answers can take minutes or hours. When one
-arrives, OpenWhispr reads it once as "Relay says: …". A question is read as
-"Relay asks: …"; say `command answer the question` to hear it again, and your next
-utterance is sent as the answer. Until you say that, your dictation stays a new
-message to Relay, so a question can't capture something you meant for later.
-Replies that reached the mailbox while OpenWhispr was closed are saved for Replay
-instead of being spoken unannounced; replies that arrive later are read normally. `command where am I` reports waiting requests and when Relay last
-wrote. If the mailbox can't be written (for example, Python or the Orchestrator
-folder is missing), the dictation is blocked and never sent anywhere else.
-Saying "relay" without the `command` prefix is ordinary dictation. The folder and
-Python can be overridden with `OPENWHISPR_RELAY_ORCHESTRATOR_ROOT` and
-`OPENWHISPR_RELAY_PYTHON`.
+On Windows, open your existing Relay chat in the ChatGPT desktop app, then say
+`command relay` or `command switch to relay`. OpenWhispr binds that visible Relay
+view and its Message composer. Keep that chat in the foreground while dictating.
+Select Relay again after either app restarts or the composer changes.
+
+With **Press send after spoken target paste** enabled, ordinary dictation enters
+the empty Relay composer and invokes its Send button. With it disabled, text
+stays as an unsent draft. OpenWhispr refuses an ambiguous or changed view, an
+existing draft, or a focus change. It does not navigate to another chat, replace
+your draft, or fall back to another window or the passive mailbox.
+
+A verified UI submission means text appeared in the chat and the composer
+cleared; it does not confirm cloud receipt. Relay's actual answer confirms the
+live connection. If submission is uncertain, inspect the composer/chat before
+trying again: the same dictation ID is not automatically resent. `command where
+am I` reports desktop binding status. Saying "relay" without `command` remains
+ordinary dictation; answer a Relay question by dictating directly into this chat.
+
+Earlier passive mailbox requests are retained and never replayed into chat.
+Their existing correlated replies retain the prior readback/Replay workflow.
+This desktop route needs no API key or background service and cannot wake a
+closed Relay chat.
 
 If a held push-to-talk key reaches its safety limit or its hotkey settings are
 reset mid-hold, OpenWhispr keeps the resulting transcript for recovery instead

@@ -535,3 +535,14 @@ the composed Relay/archive/notification suite passes 145 tests. Keep matching
 recovery free of a second send and test conflicts through both unknown-outcome
 reconciliation and the receiver-error catch path. Synthetic proof does not
 establish real cloud or spoken delivery.
+
+## Linux privacy checks must use the platform's actual accessibility API (October 3, 2026)
+
+The Linux text monitor failed its real GitHub compile because a privacy guard
+used nonexistent `ATSPI_STATE_PROTECTED`. AT-SPI identifies password fields by
+`ATSPI_ROLE_PASSWORD_TEXT`; use a checked role lookup and deny lookup failures,
+invalid/unknown roles, password fields and terminals while retaining selection
+checks. The corrected source passes the actual Linux compile/link/binary workflow.
+When porting native privacy guards, check primary platform headers and run the
+platform compiler; JavaScript tests and Windows validation cannot establish Linux
+API compatibility or live field behavior.

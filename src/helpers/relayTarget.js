@@ -232,13 +232,18 @@ class RelayTarget {
           this.pending[id] = {
             messageIds: value.messageIds,
             after: value.after,
-            question: value.question?.messageId
-              ? {
-                  messageId: value.question.messageId,
-                  text: String(value.question.text || ""),
-                  armed: false,
-                }
-              : null,
+            question:
+              typeof value.question?.messageId === "string" &&
+              MESSAGE_ID.test(value.question.messageId) &&
+              typeof value.question.text === "string" &&
+              value.question.text.trim().length > 0 &&
+              value.question.text.length <= MAX_BODY_CHARS
+                ? {
+                    messageId: value.question.messageId,
+                    text: value.question.text,
+                    armed: false,
+                  }
+                : null,
             ...(value.sendRef ? { sendRef: value.sendRef } : {}),
             ...(value.answerRef ? { answerRef: value.answerRef } : {}),
           };

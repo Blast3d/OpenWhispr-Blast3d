@@ -90,6 +90,7 @@
   ],
   "asarUnpack": [
     "src/helpers/windows-discord-notification.ps1",
+    "src/helpers/windows-relay-desktop.ps1",
     "**/node_modules/ffmpeg-static/**/*",
     "**/node_modules/ps-list/**/*",
     "**/node_modules/better-sqlite3/**/*",
