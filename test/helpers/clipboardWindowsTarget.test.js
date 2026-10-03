@@ -31,6 +31,127 @@ test("routing retains the captured editor even when another Code window is first
   assert.equal(await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("0xc003"), "C003");
 });
 
+test("routing matches padded, prefixed and full-width captured handles without losing precision", async () => {
+  const manager = createManager();
+  manager._findWindowsTargetWindowsByExe = async () => [
+    "A001",
+    "C003",
+    "FFFFFFFFFFFFFFFD",
+    "FFFFFFFFFFFFFFFE",
+  ];
+  for (const captured of ["C003", "0xc003", "000000000000C003", "0X000000000000c003"]) {
+    assert.equal(await manager.resolveWindowsConfiguredAutoSubmitTargetWindow(captured), "C003");
+  }
+  assert.equal(
+    await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("0xffffffffffffffffe"),
+    "A001",
+    "more than 64 bits is not a captured identity"
+  );
+  for (const captured of ["0xFFFFFFFFFFFFFFFD", "fffffffffffffffd"]) {
+    assert.equal(
+      await manager.resolveWindowsConfiguredAutoSubmitTargetWindow(captured),
+      "FFFFFFFFFFFFFFFD"
+    );
+  }
+  assert.equal(
+    await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("0xFFFFFFFFFFFFFFFE"),
+    "FFFFFFFFFFFFFFFE"
+  );
+});
+
+test("invalid and zero handles cannot be selected from enumeration or match a preferred window", async () => {
+  const invalid = [
+    null,
+    "",
+    "0",
+    "0x0000000000000000",
+    " A001",
+    "A001 ",
+    "-1",
+    "0x",
+    "G001",
+    "A001'; bad",
+    "10000000000000000",
+    123,
+  ];
+  const manager = createManager();
+  manager._findWindowsTargetWindowsByExe = async () => [...invalid, "A001", "C003"];
+  for (const captured of invalid) {
+    assert.equal(await manager._findWindowsMainWindowByExe(["code.exe"], captured), "A001");
+  }
+  manager._findWindowsTargetWindowsByExe = async () => invalid;
+  assert.equal(await manager._findWindowsMainWindowByExe(["code.exe"], "A001"), null);
+});
+
+test("padded captured window wins even when the first unrelated Code window has a valid composer", async () => {
+  const { manager, calls } = chatHarness();
+  manager._findWindowsTargetWindowsByExe = async () => ["A001", "B002", "C003"];
+  manager._shouldAutoSubmitWindowsTarget = async (targetWindow) => ({
+    enabled: true,
+    targetWindow,
+    exeName: "code.exe",
+    allowedExes: ["code.exe"],
+    targetMode: "vscode-codex-chat",
+    pressEnterAfterTargetPaste: true,
+  });
+  manager._focusWindowsVsCodeChatComposer = async (hwnd, mode) => {
+    calls.push(["focus", hwnd, mode]);
+    return { success: true, runtimeId: "42,17,6" };
+  };
+  const targetWindow =
+    await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("000000000000c003");
+  await manager.pasteWindows(null, { targetWindow });
+  assert.deepEqual(calls, [
+    ["focus", "C003", "vscode-codex-chat"],
+    ["paste", "C003"],
+    ["enter", "C003"],
+  ]);
+});
+
+test("composer focus, paste and Enter reject invalid or zero handles before spawning", async () => {
+  const manager = createManager(() => assert.fail("invalid handle must not spawn"));
+  for (const hwnd of [
+    null,
+    "",
+    "0",
+    "0x0000000000000000",
+    " A001",
+    "G001",
+    "10000000000000000",
+    123,
+  ]) {
+    assert.equal((await manager._focusWindowsVsCodeChatComposer(hwnd)).success, false);
+    const target = {
+      targetWindow: hwnd,
+      targetMode: "vscode-codex-chat",
+      composerRuntimeId: "42,17,6",
+    };
+    await assert.rejects(manager._sendWindowsEnter(target), /could not be confirmed/);
+    await assert.rejects(
+      manager.pasteWithNircmdOrPowerShell(null, { verifiedChatTarget: target }),
+      /composer could not be verified/
+    );
+  }
+});
+
+test("native composer scripts receive canonical handles without truncating full 64-bit values", async () => {
+  let script;
+  const manager = createManager((_command, args) => {
+    script = args.at(-1);
+    const child = new EventEmitter();
+    process.nextTick(() => child.emit("close", 0));
+    return child;
+  });
+  for (const [captured, canonical] of [
+    ["0X000000000000A001", "a001"],
+    ["0xFFFFFFFFFFFFFFFD", "fffffffffffffffd"],
+    ["FFFFFFFFFFFFFFFE", "fffffffffffffffe"],
+  ]) {
+    await manager._focusWindowsVsCodeChatComposer(captured);
+    assert.ok(script.includes(`[Convert]::ToInt64('${canonical}', 16)`));
+  }
+});
+
 test("closed or unrelated captured windows do not override eligible editor windows", async () => {
   const manager = createManager();
   manager._findWindowsTargetWindowsByExe = async () => ["A001", "B002"];
@@ -63,6 +184,25 @@ test("window enumeration returns all handles and rejects output from a failed pr
     });
     assert.deepEqual(await manager._findWindowsTargetWindowsByExe(["code.exe"]), expected);
   }
+});
+
+test("window enumeration discards invalid, zero and over-width native receipts", async () => {
+  const manager = createManager(() => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    process.nextTick(() => {
+      child.stdout.emit(
+        "data",
+        "0\n0000000000000000\nG001\n10000000000000000\nA001\nFFFFFFFFFFFFFFFE\n"
+      );
+      child.emit("close", 0);
+    });
+    return child;
+  });
+  assert.deepEqual(await manager._findWindowsTargetWindowsByExe(["code.exe"]), [
+    "A001",
+    "FFFFFFFFFFFFFFFE",
+  ]);
 });
 
 test(

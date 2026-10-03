@@ -509,3 +509,16 @@ Package checks must inspect both ASAR and extraResources. The old explicit `.env
 extraResource was harmless only in a checkout without that ignored file; a build
 from the canonical checkout could copy private settings. It is removed and covered
 by `test/scripts/packagedUpdater.test.js`; runtime profile settings remain local.
+
+## Compare Windows handles by identity (October 2, 2026)
+
+The native capture helper prints HWNDs with pointer-width zero padding (`%p`),
+while editor enumeration emits unpadded hexadecimal IDs. Comparing their raw
+strings could select the first other editor, even when that editor had a valid
+Codex composer; Question selection could also reject its intended window. Use one
+strict nonzero hexadecimal normalizer for comparison and native helper boundaries,
+without converting full 64-bit identities to JavaScript Number. New composed chat
+and Question regressions fail against the previous source and pass with the fix.
+Preserve composer, foreground, modifier, no-retry and Question no-Enter guards.
+This source defect does not establish the cause of intermittent live paste errors
+or manually typed text reappearing after submission.

@@ -115,6 +115,69 @@ test("focus selects one captured window and exactly one answer paste never sends
   assert.equal(manager.hasWindowsCodexQuestionRoute(), false);
 });
 
+test(
+  "question selection matches pointer-padded and full-width HWNDs across multiple Code windows",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    const calls = [];
+    manager._findWindowsTargetWindowsByExe = async () => [
+      "A001",
+      "C003",
+      "FFFFFFFFFFFFFFFD",
+      "FFFFFFFFFFFFFFFE",
+    ];
+    manager._runWindowsCodexQuestion = async (hwnd, options) => {
+      calls.push([hwnd, options?.action || "focus"]);
+      return { success: true, identity: IDENTITY };
+    };
+    for (const [captured, expected] of [
+      ["000000000000c003", "C003"],
+      ["0X000000000000C003", "C003"],
+      ["0xfffffffffffffffD", "FFFFFFFFFFFFFFFD"],
+      ["0XFFFFFFFFFFFFFFFE", "FFFFFFFFFFFFFFFE"],
+    ]) {
+      assert.equal((await manager.focusWindowsCodexQuestion(captured)).success, true);
+      await manager.pasteWindows(null);
+      assert.deepEqual(calls.splice(0), [
+        [expected, "focus"],
+        [expected, "paste"],
+      ]);
+      assert.equal(manager.hasWindowsCodexQuestionRoute(), false);
+    }
+  }
+);
+
+test(
+  "invalid and zero Question IDs cannot match ambiguous windows or survive enumeration",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    const invalid = [
+      null,
+      "",
+      "0",
+      "0x0000000000000000",
+      " A001",
+      "A001 ",
+      "-1",
+      "0x",
+      "G001",
+      "A001'; bad",
+      "10000000000000000",
+      123,
+    ];
+    manager._runWindowsCodexQuestion = () =>
+      assert.fail("must not guess an invalid or ambiguous Question window");
+    manager._findWindowsTargetWindowsByExe = async () => [...invalid, "A001", "C003"];
+    for (const captured of invalid) {
+      assert.equal((await manager.focusWindowsCodexQuestion(captured)).blocked, true);
+    }
+    manager._findWindowsTargetWindowsByExe = async () => ["0x0000000000000000"];
+    assert.equal((await manager.focusWindowsCodexQuestion("0")).blocked, true);
+  }
+);
+
 test("ambiguous windows and failed focus hold subsequent dictation without a composer fallback", { skip: process.platform !== "win32" }, async (t) => {
   const manager = setup(t);
   manager._findWindowsTargetWindowsByExe = async () => ["A001", "B002"];

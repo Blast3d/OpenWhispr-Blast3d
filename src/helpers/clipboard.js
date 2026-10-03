@@ -69,6 +69,15 @@ const VS_CODE_CHAT_MODE_LABELS = {
   [CURSOR_AGENT_AUTO_SUBMIT_MODE]: "Cursor",
 };
 
+function normalizeWindowsWindowHandle(value) {
+  if (typeof value !== "string") return null;
+  const hex = value.replace(/^0x/i, "");
+  if (!/^[0-9a-f]{1,16}$/i.test(hex)) return null;
+  // Native TARGET %p pads the pointer; EnumWindows emits unpadded hex. Compare
+  // their exact integer identity without converting a 64-bit handle to Number.
+  return hex.replace(/^0+/, "").toLowerCase() || null;
+}
+
 function normalizeVsCodeAutoSubmitMode(targetMode) {
   const mode = String(targetMode || "")
     .trim()
@@ -1275,7 +1284,8 @@ class ClipboardManager {
     );
     const windows = await this._findWindowsTargetWindowsByExe(targetExes);
     for (const hwnd of windows) {
-      if (String(hwnd).toLowerCase() === String(targetWindow).toLowerCase()) continue;
+      const normalized = normalizeWindowsWindowHandle(hwnd);
+      if (!normalized || normalized === normalizeWindowsWindowHandle(targetWindow)) continue;
       const focus = await tryWindow(hwnd);
       if (focus.success) {
         return { ...autoSubmitInfo, targetWindow: hwnd, composerRuntimeId: focus.runtimeId };
@@ -1287,7 +1297,8 @@ class ClipboardManager {
         await new Promise((resolve) => setTimeout(resolve, AUTO_SUBMIT_LAUNCH_POLL_MS));
         const editorWindows = await this._findWindowsTargetWindowsByExe(targetExes);
         for (const hwnd of editorWindows) {
-          if (String(hwnd).toLowerCase() === String(targetWindow).toLowerCase()) continue;
+          const normalized = normalizeWindowsWindowHandle(hwnd);
+          if (!normalized || normalized === normalizeWindowsWindowHandle(targetWindow)) continue;
           const focus = await tryWindow(hwnd);
           if (focus.success) {
             return { ...autoSubmitInfo, targetWindow: hwnd, composerRuntimeId: focus.runtimeId };
@@ -1318,8 +1329,8 @@ class ClipboardManager {
   }
 
   _openWindowsCursorAgentPane(targetWindow) {
-    const hwndHex = String(targetWindow || "").replace(/^0x/i, "");
-    if (!/^[0-9a-f]+$/i.test(hwndHex)) return Promise.resolve(false);
+    const hwndHex = normalizeWindowsWindowHandle(targetWindow);
+    if (!hwndHex) return Promise.resolve(false);
     const script = `
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -1432,15 +1443,13 @@ Write-Output 'opened'
       // this command or switches targets. A later answer must not fall into chat.
       const route = { targetSignature: questionTargetSignature(), blocked: true };
       this.codexQuestionRoute = route;
-      const windows = await this._findWindowsTargetWindowsByExe(
-        this._getConfiguredWindowsAutoSubmitTargetExes()
-      );
-      const preferred = String(capturedWindow || "")
-        .replace(/^0x/i, "")
-        .toLowerCase();
+      const windows = (
+        await this._findWindowsTargetWindowsByExe(this._getConfiguredWindowsAutoSubmitTargetExes())
+      ).filter((hwnd) => normalizeWindowsWindowHandle(hwnd));
+      const preferred = normalizeWindowsWindowHandle(capturedWindow);
       // Do not guess between conversations in different VS Code windows.
       const targetWindow =
-        windows.find((hwnd) => hwnd.toLowerCase() === preferred) ||
+        (preferred && windows.find((hwnd) => normalizeWindowsWindowHandle(hwnd) === preferred)) ||
         (windows.length === 1 ? windows[0] : null);
       if (!targetWindow) {
         debugLogger.warn(
@@ -1571,8 +1580,8 @@ Write-Output 'opened'
     }
 
     if (
-      String(resolvedTargetWindow).toLowerCase() !==
-      String(capturedTargetWindow || "").toLowerCase()
+      normalizeWindowsWindowHandle(resolvedTargetWindow) !==
+      normalizeWindowsWindowHandle(capturedTargetWindow)
     ) {
       this.safeLog("Routing paste to configured auto-submit target", {
         capturedTargetWindow,
@@ -1635,11 +1644,15 @@ Write-Output 'opened'
   }
 
   async _findWindowsMainWindowByExe(targetExes, preferredWindow = null) {
-    const windows = await this._findWindowsTargetWindowsByExe(targetExes);
-    const preferred = String(preferredWindow || "")
-      .replace(/^0x/i, "")
-      .toLowerCase();
-    return windows.find((hwnd) => hwnd.toLowerCase() === preferred) || windows[0] || null;
+    const windows = (await this._findWindowsTargetWindowsByExe(targetExes)).filter((hwnd) =>
+      normalizeWindowsWindowHandle(hwnd)
+    );
+    const preferred = normalizeWindowsWindowHandle(preferredWindow);
+    return (
+      (preferred && windows.find((hwnd) => normalizeWindowsWindowHandle(hwnd) === preferred)) ||
+      windows[0] ||
+      null
+    );
   }
 
   _findWindowsTargetWindowsByExe(targetExes) {
@@ -1729,7 +1742,7 @@ $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index
             ? stdout
                 .trim()
                 .split(/\s+/)
-                .filter((hwnd) => /^[0-9a-f]+$/i.test(hwnd))
+                .filter((hwnd) => normalizeWindowsWindowHandle(hwnd))
             : []
         );
       };
@@ -1948,8 +1961,8 @@ $names -join ','
 
   _focusWindowsVsCodeChatComposer(targetWindow, targetMode = "vscode-codex-chat") {
     return new Promise((resolve) => {
-      const hwndHex = String(targetWindow || "").replace(/^0x/i, "");
-      if (!/^[0-9a-f]{1,16}$/i.test(hwndHex)) {
+      const hwndHex = normalizeWindowsWindowHandle(targetWindow);
+      if (!hwndHex) {
         resolve({ success: false, error: "Missing VS Code window handle." });
         return;
       }
@@ -2251,17 +2264,14 @@ try {
   }
   _sendWindowsEnter(autoSubmitInfo = {}) {
     return new Promise((resolve, reject) => {
-      const hwndHex = String(autoSubmitInfo.targetWindow || "").replace(/^0x/i, "");
+      const hwndHex = normalizeWindowsWindowHandle(autoSubmitInfo.targetWindow);
       const chatTarget = isVsCodeChatAutoSubmitMode(autoSubmitInfo.targetMode);
       const runtimeId = String(autoSubmitInfo.composerRuntimeId || "");
       const failure = () =>
         new Error(
           "Auto-send could not be confirmed. Your text may already be in the composer. Check it before sending again."
         );
-      if (
-        !/^[0-9a-f]{1,16}$/i.test(hwndHex) ||
-        (chatTarget && !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId))
-      ) {
+      if (!hwndHex || (chatTarget && !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId))) {
         reject(failure());
         return;
       }
@@ -2698,9 +2708,9 @@ Start-Sleep -Milliseconds 50
       let script =
         "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.SendKeys]::SendWait('^v')";
       if (chatTarget) {
-        const hwnd = String(chatTarget.targetWindow || "").replace(/^0x/i, "");
+        const hwnd = normalizeWindowsWindowHandle(chatTarget.targetWindow);
         const runtimeId = String(chatTarget.composerRuntimeId || "");
-        if (!/^[0-9a-f]{1,16}$/i.test(hwnd) || !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId)) {
+        if (!hwnd || !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId)) {
           reject(
             new Error(
               "The selected chat composer could not be verified. Your text is on the clipboard."
