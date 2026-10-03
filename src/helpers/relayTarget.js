@@ -174,6 +174,22 @@ function describeLastActivity(at, now = Date.now()) {
 const validIds = (ids) =>
   Array.isArray(ids) && ids.every((id) => typeof id === "string" && MESSAGE_ID.test(id));
 
+function assertSameWrite(message, expected) {
+  const normalized = (value) => (typeof value === "string" ? value.trim() : null);
+  if (
+    message.from !== "user" ||
+    message.to !== "relay" ||
+    message.client_ref !== expected.clientRef ||
+    message.kind !== expected.kind ||
+    normalized(message.subject) !== normalized(expected.subject) ||
+    normalized(message.body) !== normalized(expected.body) ||
+    normalized(message.reply_to) !== normalized(expected.replyTo)
+  )
+    throw new Error(
+      "This Relay retry has different content from the original message. Check the original request before retrying."
+    );
+}
+
 // Pending request shape: { messageIds, after, question: { messageId, text, armed } | null,
 // sendRef?: client_ref of a request write not yet confirmed, answerRef?: same for an answer }.
 class RelayTarget {
@@ -279,7 +295,7 @@ class RelayTarget {
     this.restored.clear();
   }
 
-  reconcileWrites(messages) {
+  reconcileWrites(messages, expectedWrite = null) {
     if (!messages) return;
     const byRef = new Map(
       messages
@@ -288,6 +304,10 @@ class RelayTarget {
         )
         .map((message) => [message.client_ref, message])
     );
+    // A matching identity alone cannot acknowledge a changed retry payload.
+    // Validate before clearing any durable intent or settling its question.
+    const receipt = expectedWrite && byRef.get(expectedWrite.clientRef);
+    if (receipt) assertSameWrite(receipt, expectedWrite);
     for (const [id, state] of Object.entries(this.pending)) {
       let next = state;
       if (state.sendRef && !this.writesInFlight.has(state.sendRef)) {
@@ -323,8 +343,9 @@ class RelayTarget {
     const id = String(requestId);
     if (!REQUEST_ID.test(id)) throw new Error("Invalid Relay request ID.");
     const subject = body.replace(/\s+/g, " ").slice(0, 80);
+    const write = { subject: `Voice: ${subject}`, body, kind: "request", clientRef: id };
     if (this.pending[id]?.sendRef) {
-      this.reconcileWrites(this.scan());
+      this.reconcileWrites(this.scan(), write);
       if (this.pending[id]?.sendRef)
         throw new Error(
           "The previous Relay write is still unconfirmed. It has not been sent again."
@@ -341,12 +362,8 @@ class RelayTarget {
     let message;
     try {
       // client_ref makes a retried write return the original message, not a second one.
-      message = await this.send({
-        subject: `Voice: ${subject}`,
-        body,
-        kind: "request",
-        clientRef: id,
-      });
+      message = await this.send(write);
+      if (previous) assertSameWrite(message, write);
     } catch (error) {
       this.writesInFlight.delete(id);
       if (error.relaySendOutcome === "not-sent") {
@@ -359,7 +376,7 @@ class RelayTarget {
         }
       } else {
         this.arm();
-        this.reconcileWrites(this.scan());
+        this.reconcileWrites(this.scan(), write);
         if (this.pending[id] && !this.pending[id].sendRef) {
           const receipt = { requestId: id, messageId: this.pending[id].messageIds[0] };
           void this.poll().catch(() => {});
@@ -440,8 +457,14 @@ class RelayTarget {
     const body = String(text || "").trim();
     if (!body) throw new Error("Empty answer for Relay.");
     const state = this.pending[question.requestId];
+    const payload = {
+      subject: `Answer: ${body.replace(/\s+/g, " ").slice(0, 80)}`,
+      body,
+      kind: "reply",
+      replyTo: question.messageId,
+    };
     if (state.answerRef) {
-      this.reconcileWrites(this.scan());
+      this.reconcileWrites(this.scan(), { ...payload, clientRef: state.answerRef });
       if (this.pending[question.requestId]?.answerRef)
         throw new Error(
           "The previous Relay answer is still unconfirmed. It has not been sent again."
@@ -460,15 +483,10 @@ class RelayTarget {
             .digest("hex")}`;
     this.persistRequest(question.requestId, { ...state, answerRef: clientRef });
     this.writesInFlight.add(clientRef);
+    const write = { ...payload, clientRef };
     let message;
     try {
-      message = await this.send({
-        subject: `Answer: ${body.replace(/\s+/g, " ").slice(0, 80)}`,
-        body,
-        kind: "reply",
-        replyTo: question.messageId,
-        clientRef,
-      });
+      message = await this.send(write);
     } catch (error) {
       this.writesInFlight.delete(clientRef);
       if (error.relaySendOutcome === "not-sent") {
@@ -480,7 +498,7 @@ class RelayTarget {
         }
       } else {
         this.arm();
-        this.reconcileWrites(this.scan());
+        this.reconcileWrites(this.scan(), write);
         if (this.pending[question.requestId] && !this.pending[question.requestId].answerRef)
           return question.requestId;
       }

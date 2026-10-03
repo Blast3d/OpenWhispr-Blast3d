@@ -221,6 +221,114 @@ test("a retried submit reuses the original mailbox message", async (t) => {
   assert.deepEqual(Object.keys(target.pending), ["voice-1234"]);
 });
 
+test("a bridge content-conflict error cannot become a successful request receipt", async (t) => {
+  const { target, mailbox, statePath } = harness(t);
+  const first = await target.submit("Original content", "voice-payload-conflict");
+  target.send = async () => {
+    throw new Error("client_ref already belongs to a different message");
+  };
+  await assert.rejects(
+    target.submit("Changed content", "voice-payload-conflict"),
+    /different (?:message|content)/
+  );
+  assert.equal(mailbox.length, 1);
+  assert.equal(mailbox[0].body, "Original content");
+  assert.deepEqual(target.pending["voice-payload-conflict"].messageIds, [first.messageId]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(statePath, "utf8")), target.pending);
+});
+
+test("an unresolved request rejects changed retry content before clearing its durable intent", async (t) => {
+  const { target, mailbox, sent, statePath } = harness(t);
+  const realSend = target.send;
+  const realRead = target.read;
+  target.send = async (message) => {
+    await realSend(message);
+    throw new Error("receipt lost");
+  };
+  target.read = () => {
+    throw new Error("mailbox unreadable");
+  };
+  await assert.rejects(
+    target.submit("Original content", "voice-unresolved-payload"),
+    /receipt lost/
+  );
+  const savedIntent = fs.readFileSync(statePath, "utf8");
+  target.read = realRead;
+  await assert.rejects(
+    target.submit("Changed content", "voice-unresolved-payload"),
+    /different (?:message|content)/
+  );
+  assert.equal(sent.length, 1, "a conflicting retry must not send again");
+  assert.equal(mailbox[0].body, "Original content");
+  assert.equal(fs.readFileSync(statePath, "utf8"), savedIntent);
+  const receipt = await target.submit("  Original content  ", "voice-unresolved-payload");
+  assert.equal(receipt.messageId, mailbox[0].id);
+  assert.equal(sent.length, 1, "same-content recovery uses the canonical receipt");
+});
+
+for (const field of ["subject", "kind", "reply_to"]) {
+  test(`request reconciliation checks canonical ${field} before accepting a retry`, async (t) => {
+    const { target, mailbox, statePath } = harness(t);
+    target.send = async () => {
+      throw new Error("receipt unknown");
+    };
+    await assert.rejects(
+      target.submit("Original content", "voice-semantic-payload"),
+      /receipt unknown/
+    );
+    const savedIntent = fs.readFileSync(statePath, "utf8");
+    mailbox.push({
+      id: "canonical0001",
+      seq: 1,
+      from: "user",
+      to: "relay",
+      subject: "Voice: Original content",
+      body: "Original content",
+      kind: "request",
+      client_ref: "voice-semantic-payload",
+      [field]: field === "kind" ? "reply" : "different-value",
+    });
+    await assert.rejects(
+      target.submit("Original content", "voice-semantic-payload"),
+      /different (?:message|content)/
+    );
+    assert.equal(fs.readFileSync(statePath, "utf8"), savedIntent);
+  });
+}
+
+test("an unresolved answer rejects changed retry content and retains the question until matching recovery", async (t) => {
+  const { target, relay, mailbox, sent, statePath } = harness(t);
+  const request = await target.submit("Synthetic request", "voice-answer-payload");
+  const question = relay({
+    to: "user",
+    kind: "question",
+    reply_to: request.messageId,
+    body: "Which fixture?",
+  });
+  await target.poll();
+  target.confirmQuestion();
+  const realSend = target.send;
+  const realRead = target.read;
+  target.send = async (message) => {
+    await realSend(message);
+    throw new Error("answer receipt lost");
+  };
+  target.read = () => {
+    throw new Error("mailbox unreadable");
+  };
+  await assert.rejects(target.answer("Original answer"), /answer receipt lost/);
+  const savedIntent = fs.readFileSync(statePath, "utf8");
+  target.read = realRead;
+  await assert.rejects(target.answer("Changed answer"), /different (?:message|content)/);
+  assert.equal(sent.length, 2, "only the request and original answer were sent");
+  assert.equal(mailbox.at(-1).body, "Original answer");
+  assert.equal(target.currentQuestion().messageId, question.id);
+  assert.equal(fs.readFileSync(statePath, "utf8"), savedIntent);
+  assert.equal(await target.answer("  Original answer  "), "voice-answer-payload");
+  assert.equal(target.currentQuestion(), null);
+  assert.equal(sent.length, 2, "same-content recovery must not resend the answer");
+});
+
 test("a proven pre-spawn failure leaves nothing pending and never falls back", async (t) => {
   const { target } = harness(t);
   target.send = async () => {

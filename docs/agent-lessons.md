@@ -492,7 +492,6 @@ before changing polling or treating local `Voice Connected` as remote-answer pro
   until all bytes are written; bound descriptor reads and directory enumeration;
   make incomplete inventories visible and retain protected files.
 
-
 ## Idle release must account for admitted requests (October 2, 2026)
 
 When releasing an apparently idle shared worker, an empty pending-response map is
@@ -522,3 +521,17 @@ and Question regressions fail against the previous source and pass with the fix.
 Preserve composer, foreground, modifier, no-retry and Question no-Enter guards.
 This source defect does not establish the cause of intermittent live paste errors
 or manually typed text reappearing after submission.
+
+## Relay retry receipts must bind content (October 2-3, 2026)
+
+A stable correlation reference identifies an operation, but does not establish
+that a retry has the same payload. Reconciliation used to accept an original
+mailbox message after a changed-content request/answer retry, even masking the
+receiver's conflict rejection. Compare canonical sender, destination, reference,
+kind, trimmed subject/body and reply target before clearing durable intent or
+settling a question. Preserve uncertain state when any field differs. Six new
+actual-module regressions fail against the old source and pass after the repair;
+the composed Relay/archive/notification suite passes 145 tests. Keep matching
+recovery free of a second send and test conflicts through both unknown-outcome
+reconciliation and the receiver-error catch path. Synthetic proof does not
+establish real cloud or spoken delivery.

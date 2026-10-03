@@ -1,5 +1,26 @@
 # OpenWhispr fork handoff
 
+## Main integration review, October 2-3, 2026
+
+The user authorized reviewing Relay fixes and publishing both OpenWhispr and
+Agent-Orchestrator to their existing `main` branches. Canonical OpenWhispr already
+contains the upstream 1.10.2 integration and the audited safety repairs described
+below. A further Relay repair binds recovered receipts to the complete intended
+payload before clearing uncertain request/answer state; changed-content retries
+now reject instead of reporting success for the original message.
+
+Six new regressions fail against the previous source. The affected eleven-file
+suite passes 145 tests. Fresh full validation passes 5,380 tests with zero failures
+(35 skipped, one todo), including required SQLite tests. Formatting/type checks,
+renderer build, i18n validation and high-severity dependency audit also pass.
+Broad validation and publication receipts are kept in
+`C:\Users\jacob\Documents\Agent-Orchestrator\.orchestration\relay-review-main-publication-20261003T053655Z-2b8bd6f5`.
+Canonical dependencies remain untouched; fresh dependency/SQLite validation uses
+a separate detached checkout. This review does not establish new live spoken,
+cloud Relay, Discord delivery or active MCP-schema proof. Reload the MCP tool list
+when activating its 0.2 schema. Earlier candidate/activation statements below are
+historical snapshots, not current process state.
+
 ## Selective upstream safety update, October 2, 2026
 
 See `docs/UPSTREAM_SAFETY_20261002.md` for the selected privacy, cleanup, Gemini
@@ -8,7 +29,6 @@ now authorized shutting down OpenWhispr/connectors and merging locally once
 validated. Exact source, test, package, merge and activation receipts belong to
 `.orchestration/upstream-safety-fixes-20261003T023850Z-11b3f24c`; older source-only
 status below remains historical. No remote publication is part of this update.
-
 
 ## Audit repair candidate, October 2-3, 2026
 
@@ -644,7 +664,6 @@ Standalone Hermes is optional legacy integration code, not a required coordinato
 or a dependency to install as part of ordinary OpenWhispr work. Historical grill
 notes retain older proposals; their dated updates and this handoff describe the
 current implemented boundaries.
-
 
 ### September 8 panel integration: P14, P01, P05
 
