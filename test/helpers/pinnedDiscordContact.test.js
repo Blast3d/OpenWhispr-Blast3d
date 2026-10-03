@@ -74,7 +74,8 @@ function loadPasteHandler(clipboardManager) {
       windowManager: { mainWindow: null, isOnboardingDemoActive: () => false },
       selectionManager: { getWinTargetHwnd: async () => "A1" },
       textEditMonitor: { lastTargetPid: null },
-      _outboundSubmissionGuard: new (require("../../src/helpers/outboundSubmissionGuard").OutboundSubmissionGuard)(),
+      _outboundSubmissionGuard:
+        new (require("../../src/helpers/outboundSubmissionGuard").OutboundSubmissionGuard)(),
     },
     { get: (target, property) => (property in target ? target[property] : anything()) }
   );
@@ -103,7 +104,13 @@ function saveEnv() {
   };
 }
 
-test("approved contact pins Discord, routes each message to that DM, and rejects duplicate delivery", async (t) => {
+function usePlatform(t, platform) {
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...descriptor, value: platform });
+  t.after(() => Object.defineProperty(process, "platform", descriptor));
+}
+
+function useApprovedContact(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openwhispr-pinned-discord-"));
   const restoreEnv = saveEnv();
   t.after(() => {
@@ -129,6 +136,11 @@ test("approved contact pins Discord, routes each message to that DM, and rejects
     })
   );
   process.env.OPENWHISPR_CONTACTS_PATH = contactsPath;
+}
+
+test("approved Windows contact pins Discord, routes each message to that DM, and rejects duplicate delivery", async (t) => {
+  usePlatform(t, "win32");
+  useApprovedContact(t);
 
   const calls = { opened: [], pasted: [] };
   const pasteHandler = loadPasteHandler({
@@ -167,6 +179,35 @@ test("approved contact pins Discord, routes each message to that DM, and rejects
   assert.equal(duplicate.duplicate, true);
   assert.equal(calls.opened.length, 2);
   assert.equal(calls.pasted.length, 1, "duplicate output must not reach Discord");
+});
+
+test("approved Discord contact selection is blocked on Linux without opening or pasting", async (t) => {
+  usePlatform(t, "linux");
+  useApprovedContact(t);
+  delete process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS;
+  delete process.env.OPENWHISPR_DISCORD_CONTACT_NAME;
+  const calls = { opened: 0, pasted: 0 };
+  const pasteHandler = loadPasteHandler({
+    openWindowsDiscordContact: async () => {
+      calls.opened++;
+      return { success: true };
+    },
+    pasteText: async () => {
+      calls.pasted++;
+      return { restoreComplete: Promise.resolve() };
+    },
+  });
+
+  const selected = await pasteHandler({ sender: {} }, "command message dax", {
+    spokenCommandOnly: true,
+  });
+  assert.equal(selected.blocked, true);
+  assert.equal(selected.autoSubmitCommand, false);
+  assert.equal(selected.contactSelected, undefined);
+  assert.equal(selected.message, "Couldn't open dax in Discord.");
+  assert.equal(process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS, undefined);
+  assert.equal(process.env.OPENWHISPR_DISCORD_CONTACT_NAME, undefined);
+  assert.deepEqual(calls, { opened: 0, pasted: 0 });
 });
 
 test.after(() => {

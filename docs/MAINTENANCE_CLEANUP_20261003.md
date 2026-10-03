@@ -76,6 +76,13 @@ full suite with four concurrent test files pass. The denial itself remained safe
 
 ## Evidence
 
+A subsequent Ubuntu CI run exposed two Windows-only test expectations in Discord
+contact selection and Piper failure handling. Explicit platform fixtures retain
+the Windows assertions and add strict unsupported-platform/no-effect checks.
+All fourteen affected tests pass under Windows and Linux simulation; production
+code is unchanged by this follow-up. GitHub reports code scanning disabled for
+this repository, so the CodeQL upload remains a separate configuration limit.
+
 The exact source snapshots, baseline failures, fresh checks, backup manifests,
 provider reviews and publication receipts are local in the Orchestrator run
 `relay-review-main-publication-20261003T053655Z-2b8bd6f5`. Private runtime, mailbox,

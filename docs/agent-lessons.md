@@ -4,6 +4,17 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Cross-platform Windows fixtures, October 3, 2026
+
+Ubuntu CI exposed two tests that assumed Windows: Discord contact selection and
+the Piper-unavailable response. Production correctly refused the unsupported
+platform before those Windows results. Scope the Windows fixture explicitly and
+restore the platform descriptor after each test. Retain its full DM/duplicate and
+Piper/no-SAPI assertions, then separately assert Linux/macOS refusal with no
+process, contact or paste effects. The old tests reproduce both CI failures under
+Linux platform simulation; all fourteen affected tests pass under Windows and
+Linux simulation after repair. Simulation is not a full Linux runner result.
+
 ## Recovery, durable receipts and test effects, October 3, 2026
 
 - **Cue:** safety-stopped speech disappears while a completion is awaiting a reply.

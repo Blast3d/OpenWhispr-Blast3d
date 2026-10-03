@@ -12,6 +12,11 @@ required database tests; formatting, typecheck and renderer build also pass.
 A fresh explicit binding is required before dictation; real composer availability,
 UI delivery, cloud receipt and spoken acceptance remain unverified.
 
+The CI follow-up isolates Windows Discord/Piper fixtures and adds strict
+unsupported-platform/no-effect assertions: fourteen affected tests pass in both
+Windows and Linux simulation. GitHub code scanning is disabled for this repository;
+CodeQL upload is a configuration limit, not a reported vulnerability finding.
+
 ## Main integration review, October 2-3, 2026
 
 The user authorized reviewing Relay fixes and publishing both OpenWhispr and

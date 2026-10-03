@@ -3,7 +3,18 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 
 const originalLoad = Module._load;
+const speechModulePath = require.resolve("../../src/helpers/speechFeedback");
+const speechProcesses = [];
 Module._load = function patchedLoad(request, parent, isMain) {
+  if (request === "child_process" && parent?.filename === speechModulePath) {
+    return {
+      ...originalLoad.call(this, request, parent, isMain),
+      spawn: (command) => {
+        speechProcesses.push(command);
+        throw new Error("Speech processes must not launch from this fixture.");
+      },
+    };
+  }
   if (request === "electron") {
     return {
       app: {
@@ -26,6 +37,12 @@ const {
   speakText,
   selectedSpeechBackend,
 } = require("../../src/helpers/speechFeedback");
+
+function usePlatform(t, platform) {
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...descriptor, value: platform });
+  t.after(() => Object.defineProperty(process, "platform", descriptor));
+}
 
 test("speech script speaks asynchronously and cancels if OpenWhispr is gone", () => {
   const script = buildSpeechScript({ rate: 0, volume: 85, parentPid: 4242 });
@@ -69,14 +86,14 @@ test("piper speech script can target a named Windows output device", () => {
   assert.match(script, /class OpenWhisprWaveOut/);
   assert.match(script, /waveOutOpen/);
   assert.match(script, /name\.StartsWith\(requested, StringComparison\.OrdinalIgnoreCase\)/);
-  assert.match(script, /\[OpenWhisprWaveOut\]::Play\(\$wavPath, \$outputDevice, \$volume, \$parentPid\)/);
+  assert.match(
+    script,
+    /\[OpenWhisprWaveOut\]::Play\(\$wavPath, \$outputDevice, \$volume, \$parentPid\)/
+  );
 });
 
 test("piper availability checks the configured binary and voice", () => {
-  assert.equal(
-    isPiperAvailable({ piperPath: __filename, piperVoice: __filename }),
-    true
-  );
+  assert.equal(isPiperAvailable({ piperPath: __filename, piperVoice: __filename }), true);
   assert.equal(
     isPiperAvailable({ piperPath: __filename, piperVoice: `${__filename}.missing` }),
     false
@@ -86,7 +103,10 @@ test("piper availability checks the configured binary and voice", () => {
 test("piper config has local resource defaults", () => {
   const config = resolvePiperConfig();
   assert.match(config.exePath, /resources[\\/]tts[\\/]piper[\\/]piper[\\/]piper\.exe$/);
-  assert.match(config.voicePath, /resources[\\/]tts[\\/]piper[\\/]voices[\\/]en_US-lessac-high\.onnx$/);
+  assert.match(
+    config.voicePath,
+    /resources[\\/]tts[\\/]piper[\\/]voices[\\/]en_US-lessac-high\.onnx$/
+  );
   assert.equal(config.outputDevice, "");
 });
 
@@ -119,7 +139,9 @@ test("speech backend still permits explicit SAPI when requested", () => {
   assert.equal(selectedSpeechBackend({ backend: "sapi" }), "sapi");
 });
 
-test("Piper failure does not fall back to SAPI", async () => {
+test("Windows Piper failure does not fall back to SAPI", async (t) => {
+  usePlatform(t, "win32");
+  const previousProcesses = speechProcesses.length;
   const result = await speakText("No SAPI fallback", {
     backend: "piper",
     piperPath: "C:\\missing\\piper.exe",
@@ -129,4 +151,29 @@ test("Piper failure does not fall back to SAPI", async () => {
   assert.equal(result.success, false);
   assert.equal(result.backend, "piper");
   assert.equal(result.error, "piper_unavailable");
+  assert.equal(speechProcesses.length, previousProcesses);
+});
+
+for (const platform of ["linux", "darwin"]) {
+  test(`${platform} speech is rejected before either Windows backend starts`, async (t) => {
+    usePlatform(t, platform);
+    const previousProcesses = speechProcesses.length;
+    for (const backend of ["piper", "sapi"]) {
+      const result = await speakText("No speech process on this platform", {
+        backend,
+        piperPath: __filename,
+        piperVoice: __filename,
+      });
+      assert.deepEqual(result, {
+        success: false,
+        error: "spoken_feedback_unsupported_platform",
+      });
+    }
+    assert.equal(speechProcesses.length, previousProcesses);
+  });
+}
+
+test.after(() => {
+  Module._load = originalLoad;
+  delete require.cache[speechModulePath];
 });
