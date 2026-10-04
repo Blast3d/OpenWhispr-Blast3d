@@ -89,7 +89,19 @@ function registerCompletionNotifications({
     transport,
     context,
     resolveContact: (alias) => resolveApprovedContact(alias, "discord"),
-    speak: (text, { signal }) =>
+    onConversation: (payload) => send("completion-conversation", payload),
+    onDeliveryAttention: ({ messageStatus, sentParts }) =>
+      send("completion-notification-error", {
+        message:
+          messageStatus === "draft_blocked"
+            ? "Discord has an existing draft. The notification was not sent; your draft was preserved."
+            : messageStatus === "identity_unverified"
+              ? "The configured Discord sender could not be verified. The notification was not sent."
+              : messageStatus === "receipt_unverified"
+                ? "Discord submission was not confirmed. Check the DM before resending."
+                : `Discord delivery needs attention${sentParts > 0 ? "; only part of the report was confirmed" : ""}. The complete report is saved locally.`,
+      }),
+    speak: (text, { signal, phase = "result" }) =>
       new Promise((resolve) => {
         const spoken = toSpokenText(text).trim();
         // Deliver long answers in full by DM rather than silently truncating.
@@ -110,7 +122,7 @@ function registerCompletionNotifications({
         const timer = setTimeout(abort, Math.min(15 * 60 * 1000, 30000 + spoken.length * 90));
         speeches.set(id, { finish, abort });
         signal.addEventListener("abort", abort, { once: true });
-        if (!send("completion-speech", { id, text: spoken })) finish(false);
+        if (!send("completion-speech", { id, text: spoken, phase })) finish(false);
       }),
   });
   ipcMain.handle("completion-context", (event, input) => {
@@ -132,8 +144,15 @@ function registerCompletionNotifications({
     requireFrame(event);
     return notifier.configure({ mode });
   });
-  ipcMain.handle("completion-can-speak", (event, id) => {
-    return frame(event) && speeches.has(id) && context().away && notifier.settings.mode === "call";
+  ipcMain.handle("completion-can-speak", async (event, id, verifyCall = true) => {
+    const allowed = () =>
+      frame(event) &&
+      speeches.has(id) &&
+      context().away &&
+      context().canSpeak &&
+      notifier.settings.mode === "call";
+    if (!allowed()) return false;
+    return (await notifier.canSpeakInCall({ verify: verifyCall !== false })) && allowed();
   });
   ipcMain.on("completion-speech-result", (event, id, status) => {
     if (frame(event)) speeches.get(id)?.finish(status === "read");

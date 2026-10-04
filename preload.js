@@ -84,7 +84,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   updateCompletionContext: (value) => ipcRenderer.invoke("completion-context", value),
   answerCompletionAvailability: (text) => ipcRenderer.invoke("completion-transcript", text),
   setCompletionMode: (mode) => ipcRenderer.invoke("completion-mode", mode),
-  canSpeakCompletion: (id) => ipcRenderer.invoke("completion-can-speak", id),
+  canSpeakCompletion: (id, verifyCall = true) =>
+    ipcRenderer.invoke("completion-can-speak", id, verifyCall),
   reportCompletionSpeech: (id, status) => ipcRenderer.send("completion-speech-result", id, status),
   onCompletionSpeech: registerListener(
     "completion-speech",
@@ -92,6 +93,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
   onCompletionSpeechCancel: registerListener(
     "completion-speech-cancel",
+    (cb) => (_event, payload) => cb(payload)
+  ),
+  onCompletionConversation: registerListener(
+    "completion-conversation",
     (cb) => (_event, payload) => cb(payload)
   ),
   onCompletionNotificationError: registerListener(

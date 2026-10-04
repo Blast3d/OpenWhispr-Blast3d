@@ -15,7 +15,7 @@ public static class NotificationWindow {
 $tokens=$null; $errors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($env:NOTIFICATION_HELPER_TEST,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Helper parse failed' }
-foreach ($name in @('Authorize', 'AssertComposerInput', 'SubmitVerifiedMessage')) {
+foreach ($name in @('Authorize', 'AssertComposerInput', 'DraftMatches', 'SubmitVerifiedMessage')) {
   $fn=$ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
   if (-not $fn) { throw "Missing production function $name" }
   . ([scriptblock]::Create($fn.Extent.Text))
@@ -35,6 +35,7 @@ function Refresh {
     'composer_changes_during_refresh' { $edit.RuntimeId = @(42,8) }
     'modifier_held' { [NotificationWindow]::Modifier = 0x11 }
     'draft_changes_during_refresh' { $value.Current.Value = 'user draft' }
+    'draft_case_changes_during_refresh' { $value.Current.Value = ([string]$payload.text).ToLowerInvariant() }
   }
 }
 function SendMessageEnter { $script:entered = $true }

@@ -26,7 +26,7 @@ async function waitFor(predicate) {
   }
 }
 
-function fixture(t) {
+function fixture(t, options = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "completion-runtime-"));
   const contacts = path.join(directory, "contacts.json");
   fs.writeFileSync(
@@ -71,11 +71,13 @@ function fixture(t) {
     transport: {
       call: async () => {
         calls.push("call");
-        return { status: "answered" };
+        return { status: "answered", token: "connection" };
       },
+      verifyCall: async () =>
+        options.verifyCall ? options.verifyCall() : { status: "answered", token: "connection" },
       send: async (_contact, text) => {
         messages.push(text);
-        return { success: true };
+        return { success: true, receiptVerified: true };
       },
     },
   });
@@ -128,7 +130,9 @@ test("speech completion and spoken busy answer must come from the actual dictati
   await waitFor(() => f.emitted.some((e) => e.channel === "completion-speech"));
   const greeting = f.emitted.find((e) => e.channel === "completion-speech").payload;
   assert.equal(greeting.text, "Hey, are you busy?");
-  assert.equal(f.handlers.get("completion-can-speak")({}, greeting.id), false);
+  assert.equal(greeting.phase, "greeting");
+  assert.equal(f.emitted.find((e) => e.channel === "completion-conversation").payload.active, true);
+  assert.equal(await f.handlers.get("completion-can-speak")({}, greeting.id), false);
   assert.throws(() => f.handlers.get("completion-transcript")({}, "yes"), /Unauthorized/);
   f.listeners.get("completion-speech-result")({}, greeting.id, "read");
   assert.equal(f.runtime.status().awaitingAvailability, false);
@@ -137,6 +141,10 @@ test("speech completion and spoken busy answer must come from the actual dictati
   assert.equal(f.invoke("completion-transcript", "Yes, I'm busy").consumed, true);
   await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
   assert.equal(f.messages[0], "Result\nComplete result");
+  assert.equal(
+    f.emitted.filter((e) => e.channel === "completion-conversation").at(-1).payload.active,
+    false
+  );
 });
 
 test("mode change cancels pending speech by ID and falls back to DM", async (t) => {
@@ -148,7 +156,27 @@ test("mode change cancels pending speech by ID and falls back to DM", async (t) 
   f.runtime.configure({ mode: "message" });
   await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
   assert.ok(f.emitted.some((e) => e.channel === "completion-speech-cancel" && e.payload.id === id));
-  assert.equal(f.invoke("completion-can-speak", id), false);
+  assert.equal(await f.invoke("completion-can-speak", id), false);
+});
+
+test("queued greeting is refused and cancelled if the same call has ended", async (t) => {
+  let connected = true;
+  const f = fixture(t, {
+    verifyCall: async () =>
+      connected
+        ? { status: "answered", token: "connection" }
+        : { status: "idle", reason: "no_local_call" },
+  });
+  f.runtime.configure({ mode: "call", contactAlias: "self" });
+  f.runtime.submit({ id: "ended", text: "The complete result" });
+  await waitFor(() => f.emitted.some((e) => e.channel === "completion-speech"));
+  const id = f.emitted.find((e) => e.channel === "completion-speech").payload.id;
+  connected = false;
+  assert.equal(await f.invoke("completion-can-speak", id), false);
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  assert.ok(f.emitted.some((e) => e.channel === "completion-speech-cancel" && e.payload.id === id));
+  assert.deepEqual(f.messages, ["Result\nThe complete result"]);
+  assert.equal(f.emitted.filter((e) => e.channel === "completion-speech").length, 1);
 });
 
 test("filtered and helper replies do not enter remote delivery", async (t) => {
@@ -204,14 +232,31 @@ test("atomic private store preserves valid old data when serialization fails", (
 test("project trigger keeps turn finals in the inbox and admits one explicit report plus questions", async (t) => {
   const f = fixture(t);
   f.runtime.configure({ mode: "message", contactAlias: "self", trigger: "project" });
-  broadcastToWindows("codex-response-ready", { text: "Intermediate final", sessionId: "s", sourceEventId: "turn-1" });
+  broadcastToWindows("codex-response-ready", {
+    text: "Intermediate final",
+    sessionId: "s",
+    sourceEventId: "turn-1",
+  });
   assert.equal(f.runtime.status().deliveries.length, 0);
   assert.equal(handsFreeSession.items[0].text, "Intermediate final");
-  assert.equal(f.emitted.find((e) => e.channel === "codex-response-ready").payload.remoteDelivery, true);
+  assert.equal(
+    f.emitted.find((e) => e.channel === "codex-response-ready").payload.remoteDelivery,
+    true
+  );
   f.runtime.submit({ id: "orchestrator:project:final", text: "Full verified result" });
   f.runtime.submit({ id: "orchestrator:project:final", text: "Full verified result" });
-  broadcastToWindows("codex-response-ready", { text: "Which drawing?", responseType: "question", notificationOnly: true, sourceEventId: "question-1", sessionId: "s" });
-  await waitFor(() => f.runtime.status().deliveries.length === 2 && f.runtime.status().deliveries.every((d) => d.status === "messaged"));
+  broadcastToWindows("codex-response-ready", {
+    text: "Which drawing?",
+    responseType: "question",
+    notificationOnly: true,
+    sourceEventId: "question-1",
+    sessionId: "s",
+  });
+  await waitFor(
+    () =>
+      f.runtime.status().deliveries.length === 2 &&
+      f.runtime.status().deliveries.every((d) => d.status === "messaged")
+  );
   assert.equal(f.messages.length, 2);
   assert.equal(f.calls.length, 0);
   f.runtime.configure({ mode: "call" });

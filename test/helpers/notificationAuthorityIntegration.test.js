@@ -70,7 +70,10 @@ function controllerFixture(options = {}) {
         (async (payload, control) => {
           assert.equal(control.authorize("prepare_send"), true);
           effects.push(payload.action);
-          return { success: true };
+          return {
+            success: true,
+            receipt: `chat-messages-${contact.channelId}-456789012345678901`,
+          };
         }),
     }),
   });
@@ -138,7 +141,7 @@ test("Call to Busy revokes call authority but preserves current DM fallback auth
         return { status: "unavailable", reason: "authorization_revoked" };
       }
       assert.equal(control.authorize("submit_message"), true);
-      return { success: true };
+      return { success: true, receipt: `chat-messages-${contact.channelId}-456789012345678901` };
     },
   });
   f.service.submit(event);
@@ -339,6 +342,7 @@ test(
       "composer_changes_during_refresh",
       "modifier_held",
       "draft_changes_during_refresh",
+      "draft_case_changes_during_refresh",
     ]) {
       const result = await runDesktop(
         { action: "send", text: "Done", scenario },

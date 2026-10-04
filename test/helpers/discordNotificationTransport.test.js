@@ -6,12 +6,77 @@ const {
   createDiscordNotificationTransport,
   runDesktop,
   desktopHelperPath,
+  normalizeSendResult,
 } = require("../../src/helpers/discordNotificationTransport");
 const contact = {
   userId: "123456789012345678",
   channelId: "234567890123456789",
   displayName: "Self",
 };
+
+test("send confirmation requires a new receipt in the exact approved DM", () => {
+  const result = normalizeSendResult(
+    { success: true, receipt: `chat-messages-${contact.channelId}-345678901234567890` },
+    contact
+  );
+  assert.equal(result.success, true);
+  assert.equal(result.receiptVerified, true);
+  assert.equal(result.messageStage, "verify_receipt");
+  assert.equal(result.receipt, undefined);
+  for (const receipt of [
+    undefined,
+    "private desktop text",
+    "chat-messages-999999999999999999-345678901234567890",
+  ]) {
+    const failed = normalizeSendResult({ success: true, receipt }, contact);
+    assert.equal(failed.success, false);
+    assert.equal(failed.uncertain, true);
+    assert.equal(failed.receiptVerified, false);
+  }
+  const draft = normalizeSendResult(
+    { success: false, uncertain: false, errorCode: "check_draft" },
+    contact
+  );
+  assert.equal(draft.messageStatus, "draft_blocked");
+  assert.equal(draft.messageStage, "check_draft");
+});
+
+test("native composer selection verifies the approved channel before accepting a changed display name", () => {
+  if (process.platform !== "win32") return;
+  const { spawnSync } = require("node:child_process");
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../src/helpers/windows-discord-notification.ps1"),
+    "utf8"
+  );
+  const selector = source.match(/function ApprovedComposer \{[\s\S]*?\r?\n\}/)?.[0];
+  assert.ok(selector, "a channel-bound composer selector is required");
+  const script = `
+    $ErrorActionPreference='Stop'
+    Add-Type -AssemblyName UIAutomationClient
+    Add-Type -AssemblyName UIAutomationTypes
+    $script:verified=0; $script:wrongChannel=$false
+    function Refresh { if($script:wrongChannel){throw 'Wrong channel'}; $script:verified++ }
+    function Visible($element){ return $element.Current.IsEnabled -and -not $element.Current.IsOffscreen }
+    ${selector}
+    $edit=[pscustomobject]@{Current=[pscustomobject]@{Name='Message @Changed Display';ControlType=[System.Windows.Automation.ControlType]::Edit;IsEnabled=$true;IsOffscreen=$false}}
+    $edit | Add-Member -MemberType NoteProperty -Name Cached -Value $edit.Current
+    $script:all=@($edit)
+    if((ApprovedComposer).Current.Name -ne 'Message @Changed Display' -or $script:verified -ne 1){throw 'Approved channel was not checked'}
+    $script:wrongChannel=$true; $refused=$false
+    try{[void](ApprovedComposer)}catch{$refused=$true}
+    if(-not $refused){throw 'Wrong channel accepted'}
+    $script:wrongChannel=$false; $script:all=@($edit,$edit); $refused=$false
+    try{[void](ApprovedComposer)}catch{$refused=$true}
+    if(-not $refused){throw 'Ambiguous composers accepted'}
+    'passed'
+  `;
+  const result = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { encoding: "utf8", windowsHide: true }
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
 function fixture(states, options = {}) {
   let time = 0;
   let locked = false;
@@ -38,8 +103,9 @@ function fixture(states, options = {}) {
     desktop: async (payload) => {
       assert.equal(locked, true);
       actions.push(payload.action);
+      if (options.desktop) return options.desktop(payload);
       return payload.action === "send"
-        ? { success: true }
+        ? { success: true, receipt: `chat-messages-${contact.channelId}-345678901234567890` }
         : states.shift() || { status: "ringing", token: "a" };
     },
     wait: async (ms) => {
@@ -51,6 +117,136 @@ function fixture(states, options = {}) {
   });
   return { transport, actions, urls };
 }
+
+test("native draft verification waits for asynchronous Discord updates and preserves mismatches", () => {
+  if (process.platform !== "win32") return;
+  const { spawnSync } = require("node:child_process");
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../src/helpers/windows-discord-notification.ps1"),
+    "utf8"
+  );
+  const waitForDraft = source.match(/function WaitForVerifiedDraft[^\n]*\{[\s\S]*?\r?\n\}/)?.[0];
+  const matcher = source.match(/function DraftMatches[^\n]*\{[\s\S]*?\r?\n\}/)?.[0];
+  assert.ok(
+    waitForDraft,
+    "Discord updates its draft after SetValue returns; verification must wait"
+  );
+  const script = `
+    $ErrorActionPreference='Stop'
+    ${matcher}
+    ${waitForDraft}
+    $script:reads=0
+    $current=[pscustomobject]@{}
+    $current | Add-Member -MemberType ScriptProperty -Name Value -Value { $script:reads++; if($script:reads -lt 3){return ''}; return "full report\nsecond line" }
+    $value=[pscustomobject]@{Current=$current}
+    WaitForVerifiedDraft $value "full report\nsecond line" 250
+    if($script:reads -lt 3){throw 'Asynchronous draft was not observed'}
+    $mismatch=[pscustomobject]@{Current=[pscustomobject]@{Value='user changed the draft'}}
+    $refused=$false
+    try{WaitForVerifiedDraft $mismatch 'full report' 50}catch{$refused=$true}
+    if(-not $refused -or $mismatch.Current.Value -cne 'user changed the draft'){throw 'Mismatch was accepted or overwritten'}
+    if(-not (DraftMatches ('first'+[char]13+[char]10+'second') "first\nsecond")){throw 'CRLF/LF not handled'}
+    if(DraftMatches 'REPORT' 'report'){throw 'Case-only change accepted'}
+    if(DraftMatches ('first'+[char]13+'second') "first\nsecond"){throw 'Lone CR ignored'}
+    'passed'
+  `;
+  const result = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { encoding: "utf8", windowsHide: true }
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test("native paste rechecks authorization, focus and draft and restores its clipboard", () => {
+  if (process.platform !== "win32") return;
+  const { spawnSync } = require("node:child_process");
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../src/helpers/windows-discord-notification.ps1"),
+    "utf8"
+  );
+  const paste = source.match(/function PasteVerifiedDraft[^\n]*\{[\s\S]*?\r?\n\}/)?.[0];
+  assert.ok(paste, "Discord rich text requires a real paste event");
+  const script = `
+    $ErrorActionPreference='Stop'
+    $script:events=[System.Collections.Generic.List[string]]::new()
+    $script:expired=$false; $script:changedClipboard=$false; $script:changedDraft=$false; $script:wrongDraft=$false; $script:changedOriginal=$false
+    $script:assertCount=0
+    function SaveDraftClipboard {$script:events.Add('save');return [pscustomobject]@{saved=$true;Data=$script:currentClipboard}}
+    function Refresh {$script:events.Add('refresh');$script:currentClipboard='copied during UI walk'}
+    function Authorize($effect) {$script:events.Add('authorize:'+$effect);if($script:changedDraft){$script:value.Current.Value='user draft'}}
+    function AssertComposerInput($edit,$runtime,$hwnd) {$script:assertCount++;$script:events.Add('assert');if($script:expired -and $script:assertCount -eq 2){throw 'expired'}}
+    function EmptyComposer($text) {return [string]::IsNullOrWhiteSpace($text)}
+    function ConfirmOriginalClipboard($original) {$script:events.Add('confirm_original');if($script:changedOriginal){throw 'new copy'};if($original.Data -cne 'copied during UI walk'){throw 'Stale clipboard snapshot'}}
+    function SetDraftClipboard($text) {$script:events.Add('write');return 42}
+    function ConfirmDraftClipboard($text,$sequence) {$script:events.Add('confirm');if($script:changedClipboard){throw 'changed'}}
+    function SendDraftPaste {$script:events.Add('paste');$script:value.Current.Value=if($script:wrongDraft){'wrong text'}else{'full report'}}
+    function WaitForVerifiedDraft($value,$text) {$script:events.Add('wait');if($value.Current.Value -cne $text){throw 'mismatch'}}
+    function RestoreDraftClipboard($original,$sequence) {$script:events.Add('restore');if(-not $original.saved -or $sequence -ne 42){throw 'wrong restore'}}
+    ${paste}
+    $script:value=[pscustomobject]@{Current=[pscustomobject]@{Value='';IsReadOnly=$false}}
+    PasteVerifiedDraft 'edit' $script:value 'full report' 'runtime' 'window'
+    if(($script:events -join ',') -cne 'refresh,save,authorize:set_draft,assert,confirm_original,write,confirm,assert,paste,wait,restore'){throw 'Guard or clipboard order changed'}
+    foreach($case in @('expired','changedClipboard','changedDraft','wrongDraft','changedOriginal')){
+      $script:expired=$false; $script:changedClipboard=$false; $script:changedDraft=$false; $script:wrongDraft=$false; $script:changedOriginal=$false
+      Set-Variable -Scope Script -Name $case -Value $true
+      $script:assertCount=0; $script:events.Clear(); $script:value.Current.Value=''
+      $refused=$false
+      try{PasteVerifiedDraft 'edit' $script:value 'full report' 'runtime' 'window'}catch{$refused=$true}
+      if(-not $refused){throw 'Unsafe paste accepted'}
+      if($case -ne 'wrongDraft' -and $script:events.Contains('paste')){throw 'Paste bypassed a guard'}
+      if($case -in @('changedDraft','changedOriginal')){
+        if($script:events.Contains('write')){throw 'Pre-existing clipboard or draft overwritten'}
+        if($case -eq 'changedDraft' -and $script:value.Current.Value -cne 'user draft'){throw 'User draft changed'}
+      }elseif(-not $script:events.Contains('restore')){throw 'Temporary clipboard not restored'}
+    }
+    'passed'
+  `;
+  const result = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { encoding: "utf8", windowsHide: true }
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test("native clipboard restoration preserves a newer user copy", () => {
+  if (process.platform !== "win32") return;
+  const { spawnSync } = require("node:child_process");
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../src/helpers/windows-discord-notification.ps1"),
+    "utf8"
+  );
+  const restore = source.match(/function RestoreDraftClipboard[^\n]*\{[\s\S]*?\r?\n\}/)?.[0];
+  assert.ok(restore);
+  // Rebind static OS services to in-memory fakes; execute the maintained function.
+  const functionUnderTest = restore
+    .replaceAll("[NotificationWindow]", "[FixtureWindow]")
+    .replaceAll("[System.Windows.Forms.Clipboard]", "[FixtureClipboard]");
+  const script = `
+    $ErrorActionPreference='Stop'
+    Add-Type @'
+    public static class FixtureWindow { public static uint Sequence=43; public static uint GetClipboardSequenceNumber(){return Sequence;} }
+    public static class FixtureClipboard { public static int Clears=0; public static int Restores=0; public static void Clear(){Clears++;} public static void SetDataObject(object data,bool persist){Restores++;} }
+'@
+    ${functionUnderTest}
+    $data=[pscustomobject]@{}
+    $data | Add-Member -MemberType ScriptMethod -Name GetFormats -Value {param($convert);return @('UnicodeText')}
+    $saved=[pscustomobject]@{Data=$data}
+    RestoreDraftClipboard $saved 42
+    if([FixtureClipboard]::Clears -ne 0 -or [FixtureClipboard]::Restores -ne 0){throw 'New user copy overwritten'}
+    [FixtureWindow]::Sequence=42
+    RestoreDraftClipboard $saved 42
+    if([FixtureClipboard]::Restores -ne 1){throw 'Owned clipboard not restored'}
+    'passed'
+  `;
+  const result = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { encoding: "utf8", windowsHide: true }
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
 
 test("answered peer returns without any disconnect action", async () => {
   const f = fixture([
@@ -68,6 +264,41 @@ test("answered peer returns without any disconnect action", async () => {
   );
   assert.deepEqual(f.actions, ["call", "status"]);
   assert.match(f.urls[0], /^discord:\/\/-\/channels\/@me\/234567890123456789$/);
+});
+
+test("same-call verification is read-only and rejects replaced or missing connections", async () => {
+  for (const [state, expected] of [
+    [{ status: "answered", token: "a" }, "answered"],
+    [{ status: "answered", token: "b" }, "unavailable"],
+    [{ status: "answered" }, "unavailable"],
+    [{ status: "idle", reason: "no_local_call" }, "unavailable"],
+    [{ status: "ringing", token: "a" }, "ringing"],
+  ]) {
+    const f = fixture([state]);
+    const result = await f.transport.verifyCall(contact, { token: "a", authorize: () => true });
+    assert.equal(result.status, expected);
+    assert.deepEqual(f.actions, ["status"]);
+    assert.deepEqual(f.urls, []);
+  }
+  const f = fixture([]);
+  assert.equal(
+    (await f.transport.verifyCall(contact, { authorize: () => true })).status,
+    "unavailable"
+  );
+  assert.deepEqual(f.actions, []);
+});
+
+test("same-call verification rechecks permission after a delayed observation", async () => {
+  let allowed = true;
+  const f = fixture([], {
+    desktop: async () => {
+      allowed = false;
+      return { status: "answered", token: "a" };
+    },
+  });
+  const result = await f.transport.verifyCall(contact, { token: "a", authorize: () => allowed });
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.reason, "authorization_revoked");
 });
 
 test("unanswered call expires without invoking Disconnect", async () => {
@@ -243,6 +474,7 @@ test(
         ...(options.disconnected || options.otherCall ? [n("Button", "Start Voice Call")] : []),
         n("Group", "In a call (Self)", [], { runtimeId: options.badgeId || [42, 999] }),
         n("Button", "Self"), // DM header is never remote-answer proof.
+        ...(options.stopRinging ? [n("Button", "Stop Ringing")] : []),
         ...(!options.noRegion && !options.disconnected
           ? [
               n(
@@ -258,9 +490,11 @@ test(
                             ? "someone_else"
                             : options.muted
                               ? "self_handle, Muted"
-                              : options.unknownSuffix
-                                ? "self_handle, Unrecognized"
-                                : "self_handle",
+                              : options.deafened
+                                ? "self_handle, Deafened"
+                                : options.unknownSuffix
+                                  ? "self_handle, Unrecognized"
+                                  : "self_handle",
                           {
                             hidden: options.hiddenPeer,
                             avatar: options.avatar,
@@ -269,7 +503,9 @@ test(
                         ),
                       ]),
                   ...(options.thirdPeer ? [participant("another_person")] : []),
-                  ...(options.ringing ? [n("Text", "Ringing")] : []),
+                  ...(options.ringing
+                    ? [n("Text", options.ringingWhitespace ? "Ringing " : "Ringing")]
+                    : []),
                 ],
                 { class: "root_fixture voiceCallWrapper_fixture" }
               ),
@@ -301,6 +537,13 @@ test(
       ],
       ["unexpected third participant", { thirdPeer: true }, "unknown"],
       ["ringing recipient tile", { ringing: true }, "ringing"],
+      [
+        "ringing status with surrounding whitespace",
+        { ringing: true, ringingWhitespace: true },
+        "ringing",
+      ],
+      ["ring control outside the participant list", { stopRinging: true }, "ringing"],
+      ["deafened peer cannot hear the greeting", { deafened: true }, "unavailable"],
       ["disconnected", { disconnected: true }, "idle"],
     ];
     const cases = definitions.map(([name, options]) => ({

@@ -20,6 +20,7 @@ function Node($source) {
     Children=@($source.children | Where-Object { $null -ne $_ } | ForEach-Object { Node $_ })
     RuntimeId=@($source.runtimeId)
   }
+  $node | Add-Member -MemberType NoteProperty -Name Cached -Value $node.Current
   $node | Add-Member -MemberType ScriptMethod -Name GetRuntimeId -Value { return $this.RuntimeId }
   return $node
 }

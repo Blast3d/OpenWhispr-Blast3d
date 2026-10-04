@@ -1137,10 +1137,13 @@ declare global {
         text: string
       ) => Promise<{ consumed: boolean; understood?: boolean }>;
       setCompletionMode?: (mode: "off" | "call" | "message") => Promise<unknown>;
-      canSpeakCompletion?: (id: string) => Promise<boolean>;
+      canSpeakCompletion?: (id: string, verifyCall?: boolean) => Promise<boolean>;
       reportCompletionSpeech?: (id: string, status: string) => void;
       onCompletionSpeech?: (
-        callback: (payload: { id: string; text: string }) => void
+        callback: (payload: { id: string; text: string; phase?: "greeting" | "result" }) => void
+      ) => () => void;
+      onCompletionConversation?: (
+        callback: (payload: { id: string; active: boolean }) => void
       ) => () => void;
       onCompletionSpeechCancel?: (callback: (payload: { id: string }) => void) => () => void;
       onCompletionNotificationError?: (

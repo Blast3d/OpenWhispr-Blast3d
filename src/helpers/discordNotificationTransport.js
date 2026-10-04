@@ -2,6 +2,7 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { buildDiscordOpenUrl } = require("./discordDesktop");
+const { MESSAGE_STAGES } = require("./completionNotifications");
 
 function desktopHelperPath({
   resourcesPath = process.resourcesPath,
@@ -155,6 +156,46 @@ function runDesktop(
   });
 }
 
+function normalizeSendResult(result, contact) {
+  const stage = MESSAGE_STAGES.has(result?.errorCode) ? result.errorCode : undefined;
+  const prefix = `chat-messages-${contact.channelId}-`;
+  const verified =
+    result?.success === true &&
+    typeof result?.receipt === "string" &&
+    result.receipt.startsWith(prefix) &&
+    /^\d{17,20}$/.test(result.receipt.slice(prefix.length));
+  if (verified)
+    return {
+      success: true,
+      uncertain: false,
+      receiptVerified: true,
+      messageStatus: "verified",
+      messageStage: "verify_receipt",
+    };
+  const uncertain = result?.uncertain === true || result?.success === true;
+  return {
+    success: false,
+    uncertain,
+    receiptVerified: false,
+    messageStatus: uncertain
+      ? "receipt_unverified"
+      : result?.reason === "authorization_revoked"
+        ? "authorization_revoked"
+        : stage === "check_draft"
+          ? "draft_blocked"
+          : stage === "verify_sender"
+            ? "identity_unverified"
+            : stage === "verify_channel"
+              ? "channel_unverified"
+              : "unavailable",
+    messageStage: stage,
+    reason:
+      result?.reason === "authorization_revoked"
+        ? "authorization_revoked"
+        : "operation_not_verified",
+  };
+}
+
 function createDiscordNotificationTransport({
   openExternal,
   serialize,
@@ -184,7 +225,26 @@ function createDiscordNotificationTransport({
     reason: "authorization_revoked",
   });
   return {
-    async call(contact, { signal, authorize } = {}) {
+    async verifyCall(contact, { token, signal, authorize } = {}) {
+      if (typeof token !== "string" || !token)
+        return { status: "unavailable", reason: "connection_unverified" };
+      const allowed = () => !signal?.aborted && permitted(authorize, "verify_call");
+      return serialize(async () => {
+        if (!allowed()) return denied();
+        const state = await desktop(
+          { action: "status", contact, senderDisplayName },
+          { timeoutMs: 4000 }
+        );
+        if (!allowed()) return denied();
+        if (state.token !== token)
+          return {
+            status: "unavailable",
+            reason: state.token ? "connection_changed" : state.reason || "connection_unverified",
+          };
+        return state;
+      });
+    },
+    async call(contact, { signal, authorize, onObservation = () => {} } = {}) {
       const allowed = (stage) => !signal?.aborted && permitted(authorize, stage);
       let state = await serialize(async () => {
         if (!allowed("queue_acquired")) return denied();
@@ -201,6 +261,7 @@ function createDiscordNotificationTransport({
         if (!allowed("navigation_complete")) return denied();
         return desktop({ action: "call", contact, senderDisplayName }, { authorize: allowed });
       });
+      onObservation(state);
       const started = state.started === true;
       let token = state.token;
       const startupDeadline = now() + 3000;
@@ -221,6 +282,7 @@ function createDiscordNotificationTransport({
           if (!allowed("poll_acquired")) return denied();
           return desktop({ action: "status", contact, senderDisplayName }, { timeoutMs: 4000 });
         });
+        onObservation(state);
         if (token && state.token && state.token !== token)
           return { status: "unavailable", reason: "connection_changed" };
         token ||= state.token;
@@ -249,10 +311,18 @@ function createDiscordNotificationTransport({
           };
         }
         if (!permitted(authorize, "navigation_complete")) return denied();
-        return desktop({ action: "send", contact, text, senderDisplayName }, { authorize });
+        return normalizeSendResult(
+          await desktop({ action: "send", contact, text, senderDisplayName }, { authorize }),
+          contact
+        );
       });
     },
   };
 }
 
-module.exports = { createDiscordNotificationTransport, runDesktop, desktopHelperPath };
+module.exports = {
+  createDiscordNotificationTransport,
+  runDesktop,
+  desktopHelperPath,
+  normalizeSendResult,
+};

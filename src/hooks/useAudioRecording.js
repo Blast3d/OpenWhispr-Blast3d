@@ -29,6 +29,7 @@ import {
 } from "../utils/alwaysListeningWatchdog";
 import { waitForVisualFrames } from "../utils/visualFrame";
 import { captureSafetyReason } from "../utils/captureSafety";
+import { createPriorityReadbackQueue } from "../utils/priorityReadbackQueue";
 import {
   resolveSpokenTranscriptCommand,
   shouldStopForSpokenPreviewCommand,
@@ -93,8 +94,8 @@ export const useAudioRecording = (toast, options = {}) => {
   const responseReadbackGenerationRef = useRef(0);
   const responseReadbackTokensRef = useRef({ response: {}, discord: {} });
   const responseReadbackWaitingRef = useRef(false);
-  const responseReadbackQueueRef = useRef([]);
-  const responseReadbackDrainingRef = useRef(false);
+  const responseReadbackQueueRef = useRef(null);
+  const completionConversationRef = useRef(false);
   const activeReadbackRef = useRef(null);
   const appServicesShuttingDownRef = useRef(false);
   const preparationGenerationRef = useRef(0);
@@ -862,16 +863,17 @@ export const useAudioRecording = (toast, options = {}) => {
   // just because an utterance takes longer than thirty seconds; an explicit
   // interrupt, pause, settings change, or shutdown can still cancel the wait.
   const speakTargetResponseText = useCallback(
-    async (text, kind, generation, entry, cancellation) => {
+    async (text, kind, generation, entry, cancellation, attempt) => {
       while (true) {
+        if (cancellation.status) return cancellation.status;
+        if (attempt.preempted) return "deferred";
         if (
           entry?.completionSpeechId &&
-          !(await window.electronAPI?.canSpeakCompletion?.(entry.completionSpeechId))
+          !(await window.electronAPI?.canSpeakCompletion?.(entry.completionSpeechId, false))
         )
           return "skipped";
         if (entry?.id && !(await window.electronAPI?.canReadHandsFreeMessage?.(entry)))
           return "skipped";
-        if (cancellation.status) return cancellation.status;
         const settings = getSettings();
         if (
           appServicesShuttingDownRef.current ||
@@ -936,18 +938,44 @@ export const useAudioRecording = (toast, options = {}) => {
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
 
+      if (cancellation.status) return cancellation.status;
+      if (attempt.preempted) return "deferred";
+
       clearAlwaysListeningRestart();
       alwaysListeningOutputInFlightRef.current = true;
       activeReadbackRef.current = { ...entry, kind };
       if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, "reading");
       try {
+        // Waiting for the mic only needs the active lease. Once output owns the
+        // audio turn, verify the live call immediately before starting playback.
+        if (
+          entry?.completionSpeechId &&
+          !(await window.electronAPI?.canSpeakCompletion?.(entry.completionSpeechId))
+        )
+          return "skipped";
+        if (cancellation.status) return cancellation.status;
+        if (attempt.preempted) return "deferred";
+        // Manual capture can start while the live call check is pending.
+        const playbackState = audioManagerRef.current?.getState?.();
+        if (
+          !playbackState ||
+          playbackState.isRecording ||
+          playbackState.isProcessing ||
+          playbackState.isStreaming ||
+          playbackState.isStreamingStartInProgress ||
+          playbackState.isFinalizingStreaming ||
+          startLockRef.current ||
+          stopLockRef.current
+        )
+          return "skipped";
         const result = await speakFeedback(text, getSettings(), {
-          queue: true,
-          interrupt: false,
+          queue: kind !== "completion",
+          interrupt: kind === "completion",
           ...(kind === "completion" ? { backend: "piper-only" } : {}),
           ...(entry?.speakerRole === "helper" ? { speakerRole: "helper" } : {}),
         });
         if (cancellation.status) return cancellation.status;
+        if (attempt.preempted) return "deferred";
         if (generation !== responseReadbackGenerationRef.current || result?.skipped)
           return "skipped";
         return kind === "completion"
@@ -965,68 +993,59 @@ export const useAudioRecording = (toast, options = {}) => {
     [clearAlwaysListeningRestart, speakFeedback]
   );
 
-  // One renderer-side FIFO covers both waiting for the mic and speaking.
-  // A new message must not invalidate earlier messages still waiting for
-  // cleanup. Generations change only when pending readback is cancelled.
+  // Ordinary replies remain FIFO. A verified call conversation takes priority
+  // and holds those replies until availability capture and call readout finish.
   const speakPushedTargetResponse = useCallback(
     (text, kind, entry) => {
       if (!text) return;
       const generation = responseReadbackGenerationRef.current;
       const cancellation =
         responseReadbackTokensRef.current[kind === "discord" ? "discord" : "response"];
-      responseReadbackQueueRef.current.push({ text, kind, generation, entry, cancellation });
+      if (!responseReadbackQueueRef.current) {
+        responseReadbackQueueRef.current = createPriorityReadbackQueue({
+          run: (item, attempt) =>
+            speakTargetResponseText(
+              item.text,
+              item.kind,
+              item.generation,
+              item.entry,
+              item.cancellation,
+              attempt
+            ),
+          isCancelled: (item) =>
+            !!item.cancellation.status || item.generation !== responseReadbackGenerationRef.current,
+          interrupt: (item) =>
+            activeReadbackRef.current?.kind === item.kind
+              ? window.electronAPI?.stopSpeech?.()
+              : undefined,
+          complete: ({ entry }, status) => {
+            if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, status);
+            if (entry?.completionSpeechId)
+              window.electronAPI?.reportCompletionSpeech?.(entry.completionSpeechId, status);
+          },
+          onActivity: ({ waiting }) => {
+            responseReadbackWaitingRef.current = waiting;
+            if (
+              !waiting &&
+              !alwaysListeningOutputInFlightRef.current &&
+              !appServicesShuttingDownRef.current &&
+              !handsFreePausedRef.current
+            )
+              scheduleAlwaysListeningRestart("response-readback-complete");
+          },
+        });
+        responseReadbackQueueRef.current.setHeld(completionConversationRef.current);
+      }
       if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, "queued");
-      responseReadbackWaitingRef.current = true;
       logger.info("Response readback pushed", { kind, textLength: text.length }, "clipboard");
-      if (responseReadbackDrainingRef.current) return;
-      responseReadbackDrainingRef.current = true;
-
-      void (async () => {
-        let drainGeneration = generation;
-        try {
-          while (responseReadbackQueueRef.current.length > 0) {
-            const { text, kind, generation, entry, cancellation } =
-              responseReadbackQueueRef.current.shift();
-            drainGeneration = generation;
-            try {
-              const status = await speakTargetResponseText(
-                text,
-                kind,
-                generation,
-                entry,
-                cancellation
-              );
-              if (entry?.id)
-                window.electronAPI?.reportHandsFreeReadback?.(entry, status || "skipped");
-              if (entry?.completionSpeechId)
-                window.electronAPI?.reportCompletionSpeech?.(
-                  entry.completionSpeechId,
-                  status || "skipped"
-                );
-            } catch (error) {
-              if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, "error");
-              if (entry?.completionSpeechId)
-                window.electronAPI?.reportCompletionSpeech?.(entry.completionSpeechId, "error");
-              logger.warn(
-                "Pushed response readback failed",
-                { kind, error: error?.message },
-                "clipboard"
-              );
-            }
-          }
-        } finally {
-          responseReadbackDrainingRef.current = false;
-          responseReadbackWaitingRef.current = false;
-          if (
-            drainGeneration === responseReadbackGenerationRef.current &&
-            !alwaysListeningOutputInFlightRef.current &&
-            !appServicesShuttingDownRef.current &&
-            !handsFreePausedRef.current
-          ) {
-            scheduleAlwaysListeningRestart("response-readback-complete");
-          }
-        }
-      })();
+      responseReadbackQueueRef.current.push({
+        text,
+        kind,
+        generation,
+        entry,
+        cancellation,
+        priority: kind === "completion",
+      });
     },
     [scheduleAlwaysListeningRestart, speakTargetResponseText]
   );
@@ -2006,8 +2025,17 @@ export const useAudioRecording = (toast, options = {}) => {
     };
     const disposeCompletionSpeech = window.electronAPI.onCompletionSpeech?.((payload) => {
       if (typeof payload?.id !== "string" || typeof payload?.text !== "string") return;
-      speakPushedTargetResponse(payload.text, "completion", { completionSpeechId: payload.id });
+      speakPushedTargetResponse(payload.text, "completion", {
+        completionSpeechId: payload.id,
+        completionPhase: payload.phase,
+      });
     });
+    const disposeCompletionConversation = window.electronAPI.onCompletionConversation?.(
+      (payload) => {
+        completionConversationRef.current = payload?.active === true;
+        responseReadbackQueueRef.current?.setHeld(completionConversationRef.current);
+      }
+    );
     const disposeCompletionCancel = window.electronAPI.onCompletionSpeechCancel?.((payload) => {
       if (activeReadbackRef.current?.completionSpeechId === payload?.id)
         void window.electronAPI.stopSpeech?.();
@@ -2048,6 +2076,7 @@ export const useAudioRecording = (toast, options = {}) => {
       clearInterval(completionContextTimer);
       unsubscribeCompletionSettings();
       disposeCompletionSpeech?.();
+      disposeCompletionConversation?.();
       disposeCompletionCancel?.();
       disposeCompletionError?.();
       void window.electronAPI

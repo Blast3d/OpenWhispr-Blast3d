@@ -38,6 +38,12 @@ allowed to expire through Discord; OpenWhispr does not keep redialing.
 Recognition stays gated during Piper output, then normal always-listening
 re-arms to capture the availability answer.
 
+The availability question is fixed local speech, with no LLM request. Once the
+approved participant is detected, it takes priority over ordinary readback.
+Interrupted replies keep their original place and resume after the call
+conversation finishes. Ordinary playback stays held while you answer; active
+dictation is allowed to finish before the question speaks.
+
 Call mode needs spoken commands, spoken feedback and always-listening enabled.
 If speech is unavailable, delivery uses messages. Answers exceeding the existing
 speech budget are sent in full by DM. Messages are split into parts of at most
@@ -51,6 +57,27 @@ the approved account handle. A contact's presence badge, DM header, or local voi
 connection alone cannot trigger the greeting. Unsupported or ambiguous layouts
 remain unverified. Status includes `callStatus` and a bounded `callReason` code so
 an answer-detection failure is not hidden behind a later message-delivery failure.
+The same call is checked again before speech starts and while the conversation
+continues. Losing verification cancels notification speech and uses the message
+route. Visible ringing controls and a deafened recipient also prevent playback.
+`callTimeline` retains up to 32 state transitions and speech-phase timestamps,
+without contact details. Detection is polled desktop evidence, so it cannot prove
+phone audibility or detect a physical hangup instantly.
+
+Missed calls use the actual Discord composer: paste the complete message part,
+wait briefly for its exact contents, submit with Enter, and check for a new visible
+message plus an empty composer. The paste preserves clipboard formats and restores
+them only if the user has not copied something newer. A UIA value write alone can
+leave visible text that Discord does not submit. Copying or drafting alone does not
+count as sent. Each part
+needs confirmation before `sentParts` advances. Status adds `messageStatus`,
+`messageStage` and `receiptVerified`; private receipt identifiers are omitted.
+Draft, identity and receipt failures also show an attention notice. An uncertain
+submission stays held for review and never retries automatically.
+
+Local Piper playback success does not establish phone audibility. The Away return
+path still needs Voicemeeter's Piper input routed to B/B1 and that output selected
+as Discord's microphone; follow the [Away audio setup](USER_MANUAL.md#away-setup-phone-voice-through-a-discord-call).
 
 The dedicated settings interface and remote-terminal interaction are deferred.
 From this checkout, with its built app running:
@@ -115,7 +142,7 @@ that remote interaction interface is deferred.
 
 ## Delivery safeguards and limits
 
-- Verify the approved DM channel and display name. Refuse ambiguous windows,
+- Verify the approved DM channel and configured sender. Refuse ambiguous windows,
   unverified channels, another ongoing voice call, or an existing composer draft.
 - Recheck composer, foreground and content before sending. A newly visible
   message and cleared composer are required to claim a verified send.
@@ -134,10 +161,13 @@ that remote interaction interface is deferred.
   An active system/file-picker dialog can block that operation. The adapter then
   leaves existing text alone and sends no keystroke; delivery is reported failed.
   Discord's observed empty-composer U+FEFF sentinel is handled explicitly.
+- Initialize Discord's Chromium accessibility tree before inspecting controls.
+  Window titles and display names can drift; the saved channel ID and sender
+  checks must pass before selecting the single visible DM composer.
 
 ## Rollback
 
-Set mode `off` to disable the feature. Source lives on a separate feature branch;
-relaunch the unchanged `openwhispr-upgrade` checkout to return to the integration
-build. Preserve the local notification ledger when switching builds so delivery
-history remains. Neither `main` nor the integration commit is modified.
+Set mode `off` to disable the feature without restarting. Preserve the local
+notification ledger when switching builds so delivery history remains. The
+maintained Notifications launcher uses the canonical checkout and the existing
+staging profile.

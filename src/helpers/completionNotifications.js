@@ -1,8 +1,40 @@
 const { createHash } = require("node:crypto");
+const { createCallGuard } = require("./completionCallGuard");
 
 const MODES = new Set(["off", "call", "message"]);
 const MAX_TEXT = 100000;
 const GREETING = "Hey, are you busy?";
+const MESSAGE_STATUSES = new Set([
+  "verified",
+  "draft_blocked",
+  "identity_unverified",
+  "channel_unverified",
+  "receipt_unverified",
+  "authorization_revoked",
+  "unavailable",
+]);
+const MESSAGE_STAGES = new Set([
+  "validate_identity",
+  "verify_window",
+  "verify_composer",
+  "validate_message",
+  "verify_sender",
+  "verify_channel",
+  "check_draft",
+  "authorize_prepare_send",
+  "focus_composer",
+  "focus_edit",
+  "verify_foreground",
+  "authorize_set_draft",
+  "verify_set_draft",
+  "set_draft",
+  "paste_draft",
+  "verify_draft",
+  "authorize_submit_message",
+  "verify_submit",
+  "submit_message",
+  "verify_receipt",
+]);
 
 function availabilityReply(text) {
   const value = String(text || "")
@@ -57,14 +89,23 @@ class CompletionNotifications {
     context,
     now = Date.now,
     answerTimeoutMs = 20000,
+    callPollMs = 750,
+    callCheckTimeoutMs = 5000,
+    onConversation = () => {},
+    onDeliveryAttention = () => {},
   }) {
     this.save = save;
     this.resolveContact = resolveContact;
     this.transport = transport;
+    this.onConversation = onConversation;
+    this.onDeliveryAttention = onDeliveryAttention;
     this.speak = speak;
     this.context = context;
     this.now = now;
     this.answerTimeoutMs = answerTimeoutMs;
+    this.callPollMs = callPollMs;
+    this.callCheckTimeoutMs = callCheckTimeoutMs;
+    this.activeCall = null;
     this.startedAt = now();
     this.settings = { mode: "off", contactAlias: "", onlyAway: true, trigger: "turn" };
     this.records = [];
@@ -126,16 +167,39 @@ class CompletionNotifications {
       awaitingAvailability: !!this.reply,
       deliveries: this.records
         .slice(-30)
-        .map(({ id, type, status, reason, callStatus, callReason, sentParts, createdAt }) => ({
-          id,
-          type,
-          status,
-          reason,
-          callStatus,
-          callReason,
-          sentParts,
-          createdAt,
-        })),
+        .map(
+          ({
+            id,
+            type,
+            status,
+            reason,
+            callStatus,
+            callReason,
+            callTimeline,
+            messageStatus,
+            messageStage,
+            receiptVerified,
+            sentParts,
+            createdAt,
+          }) => ({
+            id,
+            type,
+            status,
+            reason,
+            callStatus,
+            callReason,
+            callTimeline: Array.isArray(callTimeline)
+              ? callTimeline
+                  .slice(-32)
+                  .map(({ at, phase, status, reason }) => ({ at, phase, status, reason }))
+              : undefined,
+            messageStatus,
+            messageStage,
+            receiptVerified,
+            sentParts,
+            createdAt,
+          })
+        ),
     };
   }
 
@@ -218,6 +282,44 @@ class CompletionNotifications {
   setState(record, status, reason) {
     record.status = status;
     if (reason) record.reason = reason;
+    if (["calling", "greeting", "awaiting_availability", "speaking", "spoken"].includes(status)) {
+      record.callTimeline ||= [];
+      record.callTimeline.push({ at: this.now(), phase: status });
+      record.callTimeline = record.callTimeline.slice(-32);
+    }
+    this.persist();
+  }
+
+  async canSpeakInCall({ verify = true } = {}) {
+    const guard = this.activeCall;
+    const record = this.activeRecord;
+    if (!guard || !record || !this.deliveryAllowed(record, { call: true })) return false;
+    const verified = verify ? await guard.check("playback") : !this.active?.signal.aborted;
+    return (
+      verified &&
+      this.activeCall === guard &&
+      !this.active?.signal.aborted &&
+      this.deliveryAllowed(record, { call: true })
+    );
+  }
+
+  noteCallObservation(record, phase, state) {
+    const status = ["answered", "ringing", "idle", "unanswered", "unavailable"].includes(
+      state?.status
+    )
+      ? state.status
+      : "unknown";
+    const reason = /^[a-z_]{1,64}$/.test(state?.reason || "") ? state.reason : undefined;
+    record.callTimeline ||= [];
+    const previous = record.callTimeline.at(-1);
+    if (previous?.phase === phase && previous.status === status && previous.reason === reason)
+      return;
+    record.callTimeline.push({ at: this.now(), phase, status, ...(reason ? { reason } : {}) });
+    record.callTimeline = record.callTimeline.slice(-32);
+    if (status === "unavailable") {
+      record.callStatus = status;
+      record.callReason = reason;
+    }
     this.persist();
   }
 
@@ -302,6 +404,7 @@ class CompletionNotifications {
     const controller = new AbortController();
     this.active = controller;
     this.activeRecord = record;
+    let conversationOpen = false;
     try {
       if (this.settings.mode === "off" || !this.context()?.away)
         return this.setState(record, "held", "notifications_inactive");
@@ -311,6 +414,7 @@ class CompletionNotifications {
           this.setState(record, "calling");
           const call = await this.transport.call(this.contactFor(record), {
             signal: controller.signal,
+            onObservation: (state) => this.noteCallObservation(record, "answer_detection", state),
             authorize: () =>
               !controller.signal.aborted && this.deliveryAllowed(record, { call: true }),
           });
@@ -325,21 +429,63 @@ class CompletionNotifications {
             !controller.signal.aborted &&
             this.deliveryAllowed(record, { call: true })
           ) {
-            this.setState(record, "greeting");
-            const greeted = await this.speak(GREETING, { signal: controller.signal });
-            if (greeted && !controller.signal.aborted) {
-              this.setState(record, "awaiting_availability");
-              const answer = await this.waitForReply(controller.signal);
-              if (
-                answer === "read" &&
-                !controller.signal.aborted &&
-                this.deliveryAllowed(record, { call: true })
-              ) {
-                this.contactFor(record);
-                this.setState(record, "speaking");
-                if (await this.speak(record.text, { signal: controller.signal }))
-                  return this.setState(record, "spoken");
+            const guard = createCallGuard({
+              token: call.token,
+              signal: controller.signal,
+              intervalMs: this.callPollMs,
+              timeoutMs: this.callCheckTimeoutMs,
+              verify: async () => {
+                const allowed = () =>
+                  !controller.signal.aborted && this.deliveryAllowed(record, { call: true });
+                if (!allowed()) return { reason: "authorization_revoked" };
+                if (typeof this.transport.verifyCall !== "function")
+                  return { reason: "call_check_unavailable" };
+                const state = await this.transport.verifyCall(this.contactFor(record), {
+                  token: call.token,
+                  signal: controller.signal,
+                  authorize: allowed,
+                });
+                return allowed() ? state : { reason: "authorization_revoked" };
+              },
+              onObservation: (phase, state) => this.noteCallObservation(record, phase, state),
+              onLost: () => controller.abort(),
+            });
+            this.activeCall = guard;
+            try {
+              if (await guard.check("confirm_answer")) {
+                conversationOpen = true;
+                this.onConversation({ id: record.id, active: true });
+                guard.start();
+                this.setState(record, "greeting");
+                const greeted = await this.speak(GREETING, {
+                  signal: controller.signal,
+                  phase: "greeting",
+                });
+                if (greeted && !controller.signal.aborted && (await guard.check("availability"))) {
+                  this.setState(record, "awaiting_availability");
+                  const answer = await this.waitForReply(controller.signal);
+                  if (
+                    answer === "read" &&
+                    !controller.signal.aborted &&
+                    this.deliveryAllowed(record, { call: true }) &&
+                    (await guard.check("result"))
+                  ) {
+                    this.setState(record, "speaking");
+                    if (
+                      (await this.speak(record.text, {
+                        signal: controller.signal,
+                        phase: "result",
+                      })) &&
+                      !controller.signal.aborted &&
+                      (await guard.check("complete"))
+                    )
+                      return this.setState(record, "spoken");
+                  }
+                }
               }
+            } finally {
+              guard.stop();
+              if (this.activeCall === guard) this.activeCall = null;
             }
           }
           // Answered calls belong to the user. No disconnect occurs here,
@@ -366,25 +512,53 @@ class CompletionNotifications {
           // authorized by fresh message policy, not the call's abort signal.
           authorize: () => this.deliveryAllowed(record),
         });
-        if (result?.success !== true)
-          return this.setState(
+        record.receiptVerified = result?.success === true && result?.receiptVerified === true;
+        record.messageStatus = MESSAGE_STATUSES.has(result?.messageStatus)
+          ? result.messageStatus
+          : record.receiptVerified
+            ? "verified"
+            : result?.success || result?.uncertain
+              ? "receipt_unverified"
+              : "unavailable";
+        record.messageStage = MESSAGE_STAGES.has(result?.messageStage)
+          ? result.messageStage
+          : undefined;
+        this.persist();
+        if (!record.receiptVerified) {
+          const reason =
+            result?.reason === "authorization_revoked"
+              ? "notifications_inactive"
+              : record.messageStatus === "draft_blocked"
+                ? "composer_contains_draft"
+                : record.messageStatus === "identity_unverified"
+                  ? "sender_not_verified"
+                  : record.messageStatus === "channel_unverified"
+                    ? "channel_not_verified"
+                    : "message_not_verified";
+          this.setState(
             record,
-            result?.uncertain
+            result?.uncertain || result?.success === true
               ? "uncertain"
               : record.sentParts > 0
                 ? "partial"
                 : result?.reason === "authorization_revoked"
                   ? "held"
                   : "failed",
-            result?.reason === "authorization_revoked"
-              ? "notifications_inactive"
-              : "message_not_verified"
+            reason
           );
+          this.onDeliveryAttention({
+            reason,
+            messageStatus: record.messageStatus,
+            sentParts: record.sentParts,
+          });
+          return;
+        }
         record.sentParts = index + 1;
         this.setState(record, "sent_part");
       }
       this.setState(record, "messaged");
     } finally {
+      if (conversationOpen) this.onConversation({ id: record.id, active: false });
       this.active = null;
       this.activeRecord = null;
     }
@@ -396,4 +570,11 @@ class CompletionNotifications {
   }
 }
 
-module.exports = { CompletionNotifications, availabilityReply, messageParts, GREETING, MAX_TEXT };
+module.exports = {
+  CompletionNotifications,
+  availabilityReply,
+  messageParts,
+  GREETING,
+  MAX_TEXT,
+  MESSAGE_STAGES,
+};

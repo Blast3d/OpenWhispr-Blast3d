@@ -29,14 +29,20 @@ function fixture(options = {}) {
     resolveContact: () => state.identity,
     context: () => state,
     answerTimeoutMs: options.answerTimeoutMs ?? 1000,
+    callPollMs: options.callPollMs ?? 50,
+    callCheckTimeoutMs: options.callCheckTimeoutMs ?? 100,
     transport: {
       call: async (...args) => {
         calls.push(args);
-        return options.call ? options.call(...args) : { status: "answered" };
+        return options.call ? options.call(...args) : { status: "answered", token: "connection" };
       },
+      verifyCall: async (...args) =>
+        options.verifyCall
+          ? options.verifyCall(...args)
+          : { status: "answered", token: "connection" },
       send: async (...args) => {
         messages.push(args);
-        return options.send ? options.send(...args) : { success: true };
+        return options.send ? options.send(...args) : { success: true, receiptVerified: true };
       },
     },
     speak: async (...args) => {
@@ -74,6 +80,109 @@ test("answered call greets first, waits, then reads; never invokes hangup", asyn
   assert.deepEqual(f.speech, [GREETING, event().text]);
   assert.equal(f.service.records[0].status, "spoken");
   assert.equal(f.calls.length, 1);
+});
+
+test("a stale answered snapshot cannot start the greeting", async () => {
+  const f = fixture({ verifyCall: async () => ({ status: "idle", reason: "no_local_call" }) });
+  f.service.submit(event());
+  await f.service.running;
+  assert.deepEqual(f.speech, []);
+  assert.equal(f.messages.length, 1);
+  assert.equal(f.service.records[0].callReason, "no_local_call");
+});
+
+test("disconnect during greeting aborts speech and sends full text", async () => {
+  let checks = 0;
+  let cancelled = false;
+  const f = fixture({
+    callPollMs: 5,
+    verifyCall: async () =>
+      ++checks === 1
+        ? { status: "answered", token: "connection" }
+        : { status: "idle", reason: "no_local_call" },
+    speak: (_text, { signal }) =>
+      new Promise((resolve) =>
+        signal.addEventListener(
+          "abort",
+          () => {
+            cancelled = true;
+            resolve(false);
+          },
+          { once: true }
+        )
+      ),
+  });
+  f.service.submit(event());
+  await f.service.running;
+  assert.equal(cancelled, true);
+  assert.deepEqual(f.speech, [GREETING]);
+  assert.equal(f.messages[0][1], "Result - Test project\n" + event().text);
+});
+
+test("a call replaced after the availability reply cannot receive the result", async () => {
+  let token = "connection";
+  const f = fixture({ verifyCall: async () => ({ status: "answered", token }) });
+  f.service.submit(event());
+  await until(() => f.service.reply);
+  token = "replacement";
+  f.service.acceptTranscript("read it");
+  await f.service.running;
+  assert.deepEqual(f.speech, [GREETING]);
+  assert.equal(f.messages.length, 1);
+});
+
+test("disconnect while awaiting availability releases the reply wait without a user answer", async () => {
+  let connected = true;
+  const f = fixture({
+    callPollMs: 5,
+    verifyCall: async () =>
+      connected
+        ? { status: "answered", token: "connection" }
+        : { status: "idle", reason: "no_local_call" },
+  });
+  f.service.submit(event());
+  await until(() => f.service.reply);
+  connected = false;
+  await f.service.running;
+  assert.equal(f.service.reply, null);
+  assert.deepEqual(f.speech, [GREETING]);
+  assert.equal(f.messages.length, 1);
+  assert.equal(await f.service.canSpeakInCall(), false);
+});
+
+test("disconnect during result speech cannot be recorded as spoken", async () => {
+  let connected = true;
+  const f = fixture({
+    callPollMs: 5,
+    verifyCall: async () =>
+      connected
+        ? { status: "answered", token: "connection" }
+        : { status: "idle", reason: "no_local_call" },
+    speak: async (_text, { phase, signal }) => {
+      if (phase === "greeting") return true;
+      connected = false;
+      return new Promise((resolve) =>
+        signal.addEventListener("abort", () => resolve(true), { once: true })
+      );
+    },
+  });
+  f.service.submit(event());
+  await until(() => f.service.reply);
+  f.service.acceptTranscript("read it");
+  await f.service.running;
+  assert.equal(f.service.records[0].status, "messaged");
+  assert.equal(f.messages.length, 1);
+});
+
+test("missing call verification and a hung observation both fail closed", async () => {
+  for (const mode of ["missing", "hung"]) {
+    const f = fixture({ callCheckTimeoutMs: 15, verifyCall: () => new Promise(() => {}) });
+    if (mode === "missing") delete f.service.transport.verifyCall;
+    f.service.submit(event(mode));
+    await f.service.running;
+    assert.deepEqual(f.speech, []);
+    assert.equal(f.messages.length, 1);
+  }
 });
 
 for (const answer of ["Yes", "I'm busy", "Message me"]) {
@@ -129,6 +238,70 @@ test("status retains safe call diagnostics independently of message fallback", a
   await unsafe.service.running;
   assert.equal(unsafe.service.status().deliveries[0].callStatus, "unavailable");
   assert.equal(unsafe.service.status().deliveries[0].callReason, undefined);
+});
+
+test("missed call delivers every original part with confirmed receipts", async () => {
+  const text = "Full report with links https://example.test/report\n".repeat(100);
+  const f = fixture({
+    call: async () => ({ status: "unanswered" }),
+    send: async () => ({ success: true, receiptVerified: true, messageStage: "verify_receipt" }),
+  });
+  f.service.submit(event("missed-full", text));
+  await f.service.running;
+  const delivery = f.service.status().deliveries[0];
+  assert.equal(delivery.status, "messaged");
+  assert.equal(delivery.receiptVerified, true);
+  assert.equal(delivery.messageStatus, "verified");
+  assert.equal(delivery.messageStage, "verify_receipt");
+  assert.equal(delivery.sentParts, f.messages.length);
+  assert.equal(f.messages.map(([, part]) => part.slice(part.indexOf("\n") + 1)).join(""), text);
+  assert.equal(f.speech.length, 0);
+});
+
+test("success without a verified receipt remains uncertain and never retries", async () => {
+  const f = fixture({ mode: "message", send: async () => ({ success: true }) });
+  f.service.submit(event());
+  await f.service.running;
+  assert.equal(f.service.records[0].status, "uncertain");
+  assert.equal(f.service.records[0].sentParts, 0);
+  f.service.submit(event());
+  assert.equal(f.messages.length, 1);
+});
+
+test("draft blockage and receipt timeouts surface without leaking desktop content", async () => {
+  for (const [result, expected] of [
+    [{ success: false, messageStatus: "draft_blocked", messageStage: "check_draft" }, "failed"],
+    [
+      {
+        success: false,
+        uncertain: true,
+        messageStatus: "receipt_unverified",
+        messageStage: "verify_receipt",
+      },
+      "uncertain",
+    ],
+    [
+      { success: false, messageStatus: "private desktop text", messageStage: "Message @private" },
+      "failed",
+    ],
+  ]) {
+    const f = fixture({ mode: "message", send: async () => result });
+    f.service.submit(event());
+    await f.service.running;
+    const delivery = f.service.status().deliveries[0];
+    assert.equal(delivery.status, expected);
+    assert.equal(delivery.receiptVerified, false);
+    assert.equal(
+      delivery.messageStatus,
+      result.messageStatus.startsWith("private") ? "unavailable" : result.messageStatus
+    );
+    assert.equal(
+      delivery.messageStage,
+      result.messageStage.startsWith("Message") ? undefined : result.messageStage
+    );
+    f.service.submit(event());
+    assert.equal(f.messages.length, 1);
+  }
 });
 
 test("call and speech exceptions still use message fallback", async () => {
@@ -263,7 +436,7 @@ test("mid-delivery mode-off records partial progress and never sends remaining p
     mode: "message",
     send: async () => {
       f.service.configure({ mode: "off" });
-      return { success: true };
+      return { success: true, receiptVerified: true };
     },
   });
   f.service.submit(event("long", "x".repeat(4000)));
@@ -274,7 +447,13 @@ test("mid-delivery mode-off records partial progress and never sends remaining p
 });
 
 test("failed send after first verified part exposes partial result", async () => {
-  const f = fixture({ mode: "message", send: async () => ({ success: f.messages.length === 1 }) });
+  const f = fixture({
+    mode: "message",
+    send: async () => ({
+      success: f.messages.length === 1,
+      receiptVerified: f.messages.length === 1,
+    }),
+  });
   f.service.submit(event("long", "x".repeat(4000)));
   await f.service.running;
   assert.equal(f.service.records[0].status, "partial");

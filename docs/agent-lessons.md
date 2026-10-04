@@ -482,6 +482,39 @@ of hearing the greeting. Full-result readback and DM delivery are separate gates
 Next time, capture the live accessibility hierarchy and exact participant label
 before changing polling or treating local `Voice Connected` as remote-answer proof.
 
+Follow-up source regression: a single `answered` observation previously ended
+all connection checks. Queued greetings and result playback could outlive that
+observation. The controller now pins the connection token, confirms before
+greeting/result, checks renderer admission, and monitors through speech and the
+availability wait. A coalesced, bounded call guard cancels its speech and falls
+back to the full message on unknown/lost/replaced calls; teardown releases hung
+checks and late observations cannot revive them. Visible `Stop Ringing` outside
+the participant list and whitespace around ringing labels also suppress an
+answer, and a deafened approved peer takes the message route. Tests exercise the
+actual native detector, controller and renderer IPC. The original live test had
+no answer timestamp, so premature playback remains unproven; a new bounded call
+timeline supports the next explicitly approved listening/timing test. The UI
+runtime token is not a Discord server-issued call ID, and polling cannot prove
+the remote audio path or eliminate the interval between observations.
+
+The follow-up user confirmed hearing the greeting after answering, but with a
+noticeable delay, and supplied a screenshot of the posted hearing-check DM.
+The matching delivery ledger recorded one verified receipt. Native status reads
+took about 3.6 seconds: repeated cross-process property reads plus a duplicate
+initial scan added latency before speech. Fresh `CacheRequest` property batches
+per enumeration reduced three read-only samples to 1.50/1.12/1.12 seconds while
+returning the same state. Do not reuse a snapshot across observations or cache
+the final input guards. While the microphone is stopping, use only the active
+lease/policy check; retain a fresh same-call gate once output owns the audio turn,
+immediately before playback. Unit checks and native timing measurements do not
+replace a new hearing/timing check for that optimization.
+
+After an awaited final call check, re-read the microphone, processing, streaming,
+and start/stop state before speaking. The output reservation only prevents
+automatic rearming; manual capture can start during that await. Independent
+review reproduced overlap in the actual hook harness. The final state check and
+regression now preserve that capture and decline speech for message fallback.
+
 ## Open issues, not verified fixes
 
 - **Background noise can hold final readback behind an active capture.** See the
@@ -557,3 +590,45 @@ checks. The corrected source passes the actual Linux compile/link/binary workflo
 When porting native privacy guards, check primary platform headers and run the
 platform compiler; JavaScript tests and Windows validation cannot establish Linux
 API compatibility or live field behavior.
+
+## Discord availability priority and confirmed message delivery (October 3, 2026)
+
+A hardcoded availability question can still wait behind an ordinary renderer
+readback. Give the verified call conversation priority, defer the original
+readback with its existing cancellation token, and hold ordinary playback while
+rearming the mic for the answer. Await the stop IPC before starting the greeting;
+do not change renderer generations or discard active dictation to gain priority.
+
+Treat every DM part as sent only after a verified visible receipt in the exact
+approved channel. A copied draft or a bare `success: true` is insufficient; an
+unconfirmed submission remains uncertain without automatic retry. Preserve
+existing drafts, sender pinning, foreground checks and user-controlled hangup.
+
+Read-only Windows evidence also found a cold Discord accessibility tree with
+seven elements. Requesting its root MSAA object exposed 629 controls. Initialize
+that accessibility path before inspecting UIA. Display-name window/composer
+labels drifted while the saved channel still matched visible messages; bind
+the single composer to verified channel IDs and the configured sender instead.
+Focused controller, transport, priority queue and actual renderer tests verify
+these paths. Live phone audio and recipient delivery need separate confirmation.
+The initial sender check failed, then passed after the user prepared the configured
+account. Keep that pin; a readiness failure is not permission to weaken it.
+
+The user-approved October 3 live call exposed a separate audio limit: Piper
+completed the greeting but the user did not hear it. The Remote API found the
+Voicemeeter virtual input's B1 return disabled; enabling that one bus was verified.
+The final approved October 4 test subsequently confirmed the greeting after
+answering and noticeably faster. App-detected answer to local Piper readiness
+improved from 10.414 to 3.095 seconds in two observed calls; physical answer-to-ear
+timing was not measured.
+
+Native message tests exposed asynchronous composer updates and visible UIA text
+that Discord ignored on Enter. Use a real guarded paste event, wait up to one
+second for the exact full draft, then acquire a fresh submission grant. Preserve
+all clipboard formats and restore only the sequence owned by the paste; never
+overwrite a newer user copy. An Enter with no verified receipt remains uncertain
+even if text is still visible in the composer. Do not replay it. Extracted native
+tests cover these guards. The follow-up hearing-check question was later confirmed
+posted by both the user's screenshot and the matching verified receipt. This
+proves actual message submission; a live missed-call fallback was not separately
+exercised. The original uncertain test remains unreplayed.

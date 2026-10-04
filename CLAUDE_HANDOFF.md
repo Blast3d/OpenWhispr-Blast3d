@@ -1,5 +1,36 @@
 # OpenWhispr fork handoff
 
+## BlastRouter call timing and confirmed messages, October 4, 2026
+
+The calling fix is live in the canonical staging app and ready for publication
+on `main` as `fix: verify Discord call continuity and confirm message delivery`.
+Fixed local availability speech takes priority after approved answer detection,
+with same-call checks through greeting, reply capture and result playback. Fresh
+UIA property batching reduces the observation cost. The renderer preserves
+ordinary FIFO replies and rechecks microphone state after the final awaited call
+gate so manual capture cannot overlap greeting playback.
+
+The final approved test completed through speech. The user confirmed hearing
+the greeting after answering and noticeably faster. Detected-answer to local
+greeting audio readiness improved from 10.414 to 3.095 seconds in two observed
+calls; physical answer-to-ear delay was not measured. The hearing-check question
+was posted to Discord, verified by screenshot and receipt. Missed-call full-text
+fallback passed automated checks but was not separately exercised live.
+
+The actual composer uses guarded paste, exact draft checks, one authorized Enter
+and a verified visible receipt. Existing drafts and newer clipboard contents are
+preserved; an uncertain submission never retries automatically. The earlier
+uncertain test remains unreplayed. The consumed one-call approvals do not
+authorize another diagnostic call. The user controls hangup.
+
+Validation: 134 affected tests, typecheck and renderer build passed, plus native
+PowerShell syntax and diff checks. Independent review reproduced and verified the
+final microphone-race correction. See
+[completion notifications](docs/COMPLETION_NOTIFICATIONS.md) and
+[project lessons](docs/agent-lessons.md) for maintained operation and constraints.
+Local evidence, reviewed Brain captures and completed orchestration closeout are
+in the exact `discord-call-coded-delivery-20261004T043747Z-cba51bf8` run.
+
 ## Maintenance cleanup, October 2-3, 2026
 
 See [the cleanup record](docs/MAINTENANCE_CLEANUP_20261003.md) for deprecated
