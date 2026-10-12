@@ -4,6 +4,38 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Garbled commands must not become Discord contacts, October 11, 2026
+
+- **Cue:** dictation says "<name> is not in your approved contacts" for a name
+  such as "switch" or "open", or a command is refused though no Discord contact
+  was meant.
+- **Cause and fix:** `command` followed by any single word was treated as a
+  Discord contact (`SPOKEN_CONTACT_ALIAS_PATTERN`), so a garbled "switch to
+  Notepad" such as "switch totepad" or "switch tod code" became a message to a
+  contact named "switch". The same match fired inside ordinary speech ("did you
+  capture that last command, Claude?"). `spokenCommands.js` now reserves the app's
+  own control words (`SPOKEN_RESERVED_CONTROL_WORDS`) and returns
+  `unrecognizedCommand`, which `useAudioRecording.js` speaks as "I didn't catch
+  that target" and discards. A trailing `command <name>` after a noun-introducing
+  word ("that last command") is not a command. Real renderings from the logs were
+  added to both alias tables: dex (Codex), nopad, note pad, totepad (Notepad),
+  clot, claw, cl code (Claude Code). `switch totepad` is spelled out as
+  `switch to totepad` because the main process splits on "to ".
+- **Evidence:** over the October 11 debug logs, 11 target commands worked and 10
+  were refused as unknown contacts ("switch" four times, "open", "claude", "cla",
+  "cl code", "dex", "nopad"). Replaying those transcripts through the old parser
+  produced the contact path; after the change they select their targets or are
+  declined. Nine new tests in `spokenCommands.test.js` include a source check
+  that `ipcHandlers.js` knows every alias. The full plain-Node suite, typecheck,
+  lint and Prettier passed. Not a live voice test; the running app was not
+  restarted.
+- **Next time:** the two alias tables must change together (`spokenCommands.js`
+  and `AUTO_SUBMIT_TARGETS` in `ipcHandlers.js`); the test fails if they drift.
+  Read the debug log's `textPreview` before changing a pattern, because the
+  recognizer's actual words differ from what was said. Deliberately left open:
+  "tod code" (unclear which target was meant), a partial word such as "cla"
+  still stops the microphone, and fuzzy matching and recognizer word boosting.
+
 ## Paste target lookups must not race a clock, October 11, 2026
 
 - **Cue:** dictation fails with "The selected chat editor is unavailable" while

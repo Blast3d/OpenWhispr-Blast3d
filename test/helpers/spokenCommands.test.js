@@ -59,13 +59,26 @@ test("recognizes the explicit Orchestrator target", async () => {
 
 test("command Relay selects the Relay dot and stops so the next utterance is the message", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
-  for (const settings of [{ spokenCommandPrefixRequired: true }, { spokenCommandPrefixRequired: false }]) {
-    for (const text of ["command Relay", "Command relay.", "COMMAND: RELAY!", "command switch to Relay",
-      "command switch to the relay", "command send to relay", "command relay, thanks"]) {
+  for (const settings of [
+    { spokenCommandPrefixRequired: true },
+    { spokenCommandPrefixRequired: false },
+  ]) {
+    for (const text of [
+      "command Relay",
+      "Command relay.",
+      "COMMAND: RELAY!",
+      "command switch to Relay",
+      "command switch to the relay",
+      "command send to relay",
+      "command relay, thanks",
+    ]) {
       const result = resolveSpokenTranscriptCommand(text, settings);
       assert.equal(result?.type, "autoSubmit", text);
-      assert.equal(result?.commandText.replace(/^switch to the /, "switch to "),
-        text.includes("send to") ? "send to relay" : "switch to relay", text);
+      assert.equal(
+        result?.commandText.replace(/^switch to the /, "switch to "),
+        text.includes("send to") ? "send to relay" : "switch to relay",
+        text
+      );
       assert.equal(result?.body, "", text);
       assert.equal(result?.contactMessage, undefined, text);
       assert.equal(shouldStopForSpokenPreviewCommand(result), true, text);
@@ -76,8 +89,12 @@ test("command Relay selects the Relay dot and stops so the next utterance is the
 test("a finished command Relay transcript with words goes to Relay, not a Discord contact", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand("command Relay, what's on my calendar today?", {});
-  assert.deepEqual(result, { type: "autoSubmit", commandText: "switch to relay",
-    body: "what's on my calendar today", prefixed: true });
+  assert.deepEqual(result, {
+    type: "autoSubmit",
+    commandText: "switch to relay",
+    body: "what's on my calendar today",
+    prefixed: true,
+  });
   const trailing = resolveSpokenTranscriptCommand("Book the table command relay", {});
   assert.equal(trailing.commandText, "switch to relay");
   assert.equal(trailing.body, "Book the table");
@@ -85,13 +102,28 @@ test("a finished command Relay transcript with words goes to Relay, not a Discor
 
 test("ordinary dictated mentions of relay stay dictation", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  for (const text of ["I'll relay the message to the team", "Relay", "relay", "please relay this",
-    "we should switch to relay", "send relay", "the relay race starts at noon", "commander relay"]) {
-    assert.equal(resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false }), null, text);
+  for (const text of [
+    "I'll relay the message to the team",
+    "Relay",
+    "relay",
+    "please relay this",
+    "we should switch to relay",
+    "send relay",
+    "the relay race starts at noon",
+    "commander relay",
+  ]) {
+    assert.equal(
+      resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false }),
+      null,
+      text
+    );
   }
   // Other bare targets keep their existing prefix-free behavior.
-  assert.equal(resolveSpokenTranscriptCommand("switch to codex", { spokenCommandPrefixRequired: false })?.commandText,
-    "switch to codex");
+  assert.equal(
+    resolveSpokenTranscriptCommand("switch to codex", { spokenCommandPrefixRequired: false })
+      ?.commandText,
+    "switch to codex"
+  );
 });
 
 test("recognizes command switch to an approved-contact alias", async () => {
@@ -436,4 +468,120 @@ test("recognizes Hermes as a direct spoken target", async () => {
   assert.equal(result?.type, "autoSubmit");
   assert.equal(result?.commandText, "send to hermes");
   assert.equal(result?.body, "write a quick summary");
+});
+
+// Misheard commands, from real debug-log transcripts (October 11, 2026). The
+// recognizer renders "Notepad" as "totepad"/"Nopad", "Claude Code" as "Clot Code"
+// or "CL code" and "Codex" as "dex". These used to fall through to the Discord
+// contact path ("switch", "open" are not people).
+test("a reserved control word is never a Discord contact name", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const text of [
+    "Command Switch tod code",
+    "Command open claw code",
+    "command open the file",
+    "Command send them the file tonight",
+    "command set up the meeting",
+    "Command stop that please now",
+  ]) {
+    const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
+    assert.equal(command?.type, "unrecognizedCommand", text);
+    assert.equal(command.contactMessage, undefined, text);
+    assert.equal(command.body, "", text);
+    assert.equal(command.prefixed, true, text);
+    assert.equal(shouldStopForSpokenPreviewCommand(command), false, text);
+  }
+});
+
+test("a reserved control word as a trailing selection is not a contact either", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const command = resolveSpokenTranscriptCommand("a misheard fragment, Command: switch.", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(command?.type, "incompleteCommand");
+});
+
+test("real contact names still select and message normally", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  const message = resolveSpokenTranscriptCommand("command dax are you free tonight", {});
+  assert.equal(message?.commandText, "message dax");
+  assert.equal(message.contactMessage, true);
+  const selection = resolveSpokenTranscriptCommand("Okay. Command Manny", {});
+  assert.equal(selection?.commandText, "message manny");
+  assert.equal(selection.contactMessage, true);
+  const explicit = resolveSpokenTranscriptCommand("command message switch please check this", {});
+  assert.equal(explicit?.commandText, "message switch");
+});
+
+test("the word command inside an ordinary sentence does not select a contact", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  for (const text of [
+    "Did you capture that last command, Claude?",
+    "Uh, did you capture that last command Claude",
+    "What was the command, Dax?",
+    "I don't think that command Manny",
+    "Run this command, Claude",
+    "Did it hear my command Claude",
+  ]) {
+    assert.equal(resolveSpokenTranscriptCommand(text, {}), null, text);
+  }
+  // A new sentence that starts with the word is still a deliberate command.
+  for (const text of ["Did you hear that. Command Manny", "Got the last one! Command: Manny"]) {
+    const command = resolveSpokenTranscriptCommand(text, {});
+    assert.equal(command?.commandText, "message manny", text);
+  }
+});
+
+test("misheard Notepad, Codex and Claude Code names reach their targets", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  const cases = [
+    ["Command switch to dex", "switch to dex"],
+    ["Command switch to Nopad", "switch to nopad"],
+    ["Command switch to note pad", "switch to note pad"],
+    ["Command switch totepad", "switch to totepad"],
+    ["Command switch totepad.", "switch to totepad"],
+    ["Command Switch Totepad Note", null],
+    ["Command: Switch to Clot Code", "switch to clot code"],
+    ["Command switch to clot", "switch to clot"],
+    ["Command switch to claw code", "switch to claw code"],
+    ["Switch to CL code", "switch to cl code"],
+    ["command switch to cl code", "switch to cl code"],
+  ];
+  for (const [text, commandText] of cases) {
+    const command = resolveSpokenTranscriptCommand(text, {});
+    if (commandText === null) {
+      assert.notEqual(command?.contactMessage, true, text);
+      continue;
+    }
+    assert.equal(command?.type, "autoSubmit", text);
+    assert.equal(command.commandText, commandText, text);
+    assert.equal(command.contactMessage, undefined, text);
+    assert.equal(shouldStopForSpokenPreviewCommand(command), true, text);
+  }
+});
+
+test("the new misheard names are targets only after a deliberate verb", async () => {
+  const { resolveSpokenTranscriptCommand } = await load();
+  for (const text of ["I went to the claw machine", "we need a clot of cheese", "totepad", "dex"]) {
+    assert.equal(resolveSpokenTranscriptCommand(text, {}), null, text);
+  }
+});
+
+test("the main process knows every misheard alias the parser accepts", () => {
+  const source = require("node:fs").readFileSync(
+    require.resolve("../../src/helpers/ipcHandlers.js"),
+    "utf8"
+  );
+  const table = source.slice(source.indexOf("const AUTO_SUBMIT_TARGETS = {"));
+  const entries = table.slice(0, table.indexOf("\n};"));
+  const targetOf = (alias) =>
+    entries.match(new RegExp(`^\\s+"?${alias}"?:\\s*([A-Z_]+),?\\s*$`, "m"))?.[1];
+  for (const alias of ["dex"])
+    assert.equal(targetOf(alias), "VSCODE_CODEX_AUTO_SUBMIT_TARGET", alias);
+  for (const alias of ["clot", "clot code", "claw", "claw code", "cl code"]) {
+    assert.equal(targetOf(alias), "VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET", alias);
+  }
+  for (const alias of ["nopad", "totepad", "note pad"]) {
+    assert.match(entries, new RegExp(`^\\s+"?${alias}"?:\\s*\\{ label: "Notepad"`, "m"), alias);
+  }
 });

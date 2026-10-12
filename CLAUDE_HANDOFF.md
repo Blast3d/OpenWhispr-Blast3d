@@ -1,5 +1,30 @@
 # OpenWhispr fork handoff
 
+## Misheard spoken commands, October 11, 2026
+
+On branch `fix/spoken-command-misheard-targets`, stacked on
+`feat/voted-additions-and-paste-target-lookup` so the folder the app runs from
+keeps both. Three bounded changes to the spoken-command parser, in
+`src/helpers/spokenCommands.js`, the alias table in `src/helpers/ipcHandlers.js`
+and one branch in `src/hooks/useAudioRecording.js`:
+
+1. The app's own control words (switch, set, send, open, stop and similar) are
+   never Discord contact names. A garbled `command switch ...` now returns
+   `unrecognizedCommand`; the app says it did not catch the target and pastes and
+   sends nothing. `command message <name>` and real names are unchanged.
+2. `command <name>` after a noun-introducing word ("that last command, Claude")
+   stays ordinary text.
+3. Real recognizer renderings found in the logs now reach their targets: dex,
+   nopad, note pad, totepad, clot, claw and cl code.
+
+Not changed, by Jacob's decision: fuzzy matching, and recognizer-level word
+boosting. Still open from the logs: "tod code", a partial "cla" that stops the
+microphone early. A contact named "Dex" would now be shadowed by the Codex alias.
+The [lesson](docs/agent-lessons.md#garbled-commands-must-not-become-discord-contacts-october-11-2026)
+has the evidence. Validation: the full plain-Node suite passed (5,275, 265 skipped),
+with typecheck, lint and Prettier; the Electron-ABI suite was not run. The running
+app was not restarted, so none of this is live yet.
+
 ## Windows paste target lookup, October 11, 2026
 
 Committed on branch `feat/voted-additions-and-paste-target-lookup` as

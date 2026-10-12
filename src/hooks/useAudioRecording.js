@@ -429,6 +429,21 @@ export const useAudioRecording = (toast, options = {}) => {
         return { discard: true };
       }
 
+      // The words after `command` were a control phrase the recognizer garbled,
+      // not a person. Nothing is pasted or sent; say so and let the user retry.
+      if (command?.type === "unrecognizedCommand") {
+        logger.info(
+          "Hands-free command not recognized",
+          { prefixed: command.prefixed },
+          "clipboard"
+        );
+        await speakFeedback(
+          "I didn't catch that target. Please say the full command again.",
+          settings
+        );
+        return { discard: true };
+      }
+
       if (command?.type === "stopReadback" || command?.type === "startReadback") {
         await setResponseReadbackActive(
           command.type === "startReadback",

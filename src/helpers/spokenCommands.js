@@ -2,9 +2,12 @@
 // Kept Electron-free so the alias/target patterns can be unit-tested.
 
 const SPOKEN_VSCODE_PATTERN = "(?:v\\s*s\\s*code|vs\\s*code|visual\\s+studio\\s+code|vscode|code)";
-const SPOKEN_CLAUDE_WORD_PATTERN = "(?:claude|claud|cloud|clawed|clod|clode|clock|c\\s+clock)";
+// "clot" and "claw" are how the streaming recognizer rendered "Claude" in real
+// transcripts (October 11, 2026), as "CL code" was for "Claude Code".
+const SPOKEN_CLAUDE_WORD_PATTERN =
+  "(?:claude|claud|cloud|clawed|claw|clod|clode|clot|clock|c\\s+clock)";
 const SPOKEN_CLAUDE_CODE_PATTERN =
-  "(?:" +
+  "(?:cl\\s+code|" +
   SPOKEN_CLAUDE_WORD_PATTERN +
   "(?:\\s+code)?|" +
   SPOKEN_CLAUDE_WORD_PATTERN +
@@ -22,17 +25,21 @@ const SPOKEN_CONTACT_ALIAS_PATTERN = "[a-z][a-z0-9'-]{0,31}";
 const SPOKEN_TARGET_PATTERN =
   "(?:" +
   SPOKEN_CLAUDE_CODE_PATTERN +
-  "|codex(?:\\s+terminal)?|" +
+  // "dex" is how the recognizer rendered "Codex" when the first syllable dropped.
+  "|(?:codex|dex)(?:\\s+terminal)?|" +
   SPOKEN_VSCODE_PATTERN +
   "(?:\\s+terminal)?|" +
   // "curser" is how dictation usually renders Cursor; the optional suffix
   // lets "switch to cursor agent/chat/composer" land on the same target.
   "(?:cursors?|curser)(?:\\s+(?:agent|chat|composer|ai))?" +
-  "|orchestrator|relay|hermes|windsurf|discord|teams|notepad|chrome|edge|browser|" +
+  // "nopad", "note pad" and "totepad" are real renderings of Notepad.
+  "|orchestrator|relay|hermes|windsurf|discord|teams|(?:notepad|nopad|note\\s+pad|totepad)|chrome|edge|browser|" +
   SPOKEN_CONTACT_ALIAS_PATTERN +
   ")";
+// "switch totepad" is the recognizer running "switch to" and "Notepad" together;
+// the lookahead keeps this from turning "switch" plus any word into a command.
 const SPOKEN_TARGET_VERB_PATTERN =
-  "(?:switch(?:\\s+target)?\\s+to|set(?:\\s+auto\\s*send|\\s+autosend)?(?:\\s+target)?\\s+to|auto\\s*send\\s+to|autosend\\s+to|send\\s+to|sent\\s+to|send|sent)\\s+(?:the\\s+)?";
+  "(?:switch(?:\\s+target)?\\s+to|switch(?=\\s+totepad\\b)|set(?:\\s+auto\\s*send|\\s+autosend)?(?:\\s+target)?\\s+to|auto\\s*send\\s+to|autosend\\s+to|send\\s+to|sent\\s+to|send|sent)\\s+(?:the\\s+)?";
 const SPOKEN_TARGET_COMMAND_PATTERN = SPOKEN_TARGET_VERB_PATTERN + SPOKEN_TARGET_PATTERN;
 // "relay" is an ordinary English verb ("send relay ..."), so the Relay dot is
 // only ever selected with the deliberate `command` prefix.
@@ -172,6 +179,51 @@ const SPOKEN_CONTACT_SELECTION_AT_END = new RegExp(
     ")\\s*[.!?]*$",
   "i"
 );
+// Verbs and control words of the app's own commands. A name after `command` that
+// is one of these is a command that was not understood, never a person: the
+// recognizer turns "switch to Notepad" into "switch tod code" and the like, and
+// that must not be sent down the Discord contact path. An explicit
+// `command message <name>` can still use any alias.
+const SPOKEN_RESERVED_CONTROL_WORDS = new Set([
+  "switch",
+  "set",
+  "send",
+  "sent",
+  "sense",
+  "sentence",
+  "open",
+  "auto",
+  "autosend",
+  "stop",
+  "start",
+  "turn",
+  "resume",
+  "pause",
+  "unpause",
+  "mute",
+  "continue",
+  "answer",
+  "answered",
+  "where",
+  "what",
+  "whats",
+  "which",
+  "who",
+  "current",
+  "channel",
+  "status",
+  "finish",
+  "done",
+  "disable",
+  "enable",
+  "read",
+  "reading",
+  "readback",
+]);
+// "that last command, Claude?" uses the word as a noun inside a sentence. A word
+// that introduces a noun right before `command` means it is not a spoken command.
+const SPOKEN_NOUN_BEFORE_COMMAND =
+  /(?:^|\s)(?:the|that|this|those|these|a|an|my|your|our|his|her|their|its|last|next|previous|first|second|another|each|every|which|what|same|voice|spoken)$/i;
 const SPOKEN_COMMAND_FRAGMENT_AT_END =
   /(?:^|[\s,.;:!?])command(?:\s*[:;,.-]\s*|\s+)((?:(?!\bcommand\b)[\s\S])+)$/i;
 // These are unfinished forms of supported controls, not fuzzy aliases. Without
@@ -203,6 +255,21 @@ function normalizeSpokenCommandText(text) {
     .replace(/[.!?]+$/g, "")
     .replace(/[,.]+/g, " ")
     .replace(/\s+/g, " ");
+}
+
+function unrecognizedSpokenCommand(commandText) {
+  return {
+    type: "unrecognizedCommand",
+    commandText: String(commandText || "").trim(),
+    body: "",
+    prefixed: true,
+  };
+}
+
+// The recognizer sometimes runs "switch to" into the next word. Spell out the
+// forms it produces so the main process, which splits on "to ", sees them.
+function canonicalSpokenTargetText(normalized) {
+  return normalized.replace(/^switch totepad\b/, "switch to totepad");
 }
 
 function trimSpokenCommandBody(text) {
@@ -275,7 +342,7 @@ function classifySpokenCommand(commandText) {
       "i"
     ).test(normalized)
   ) {
-    return { type: "autoSubmit", commandText: normalized };
+    return { type: "autoSubmit", commandText: canonicalSpokenTargetText(normalized) };
   }
   return null;
 }
@@ -314,7 +381,12 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
   }
   if (!resolved) {
     const selectionMatch = source.match(SPOKEN_CONTACT_SELECTION_AT_END);
-    if (selectionMatch) {
+    const usedAsNoun =
+      selectionMatch && SPOKEN_NOUN_BEFORE_COMMAND.test(source.slice(0, selectionMatch.index));
+    if (selectionMatch && !usedAsNoun) {
+      if (SPOKEN_RESERVED_CONTROL_WORDS.has(selectionMatch[1].trim().toLowerCase())) {
+        return unrecognizedSpokenCommand(selectionMatch[1]);
+      }
       return {
         type: "autoSubmit",
         commandText: `message ${selectionMatch[1].trim().toLowerCase()}`,
@@ -334,6 +406,11 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
     }
     const directContactMatch = source.match(SPOKEN_DIRECT_CONTACT_AT_START);
     if (!directContactMatch) return null;
+    if (SPOKEN_RESERVED_CONTROL_WORDS.has(directContactMatch[1].trim().toLowerCase())) {
+      return unrecognizedSpokenCommand(
+        `${directContactMatch[1]} ${trimSpokenCommandBody(directContactMatch[2])}`
+      );
+    }
     return {
       type: "autoSubmit",
       commandText: `message ${directContactMatch[1].trim().toLowerCase()}`,
