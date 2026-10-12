@@ -405,6 +405,12 @@ class CliBridge {
         ({ body }) => ({ data: ipc.completionNotifications.submit(body) }),
         202
       ),
+      exact(
+        "POST",
+        "/v1/completion-notifications/retry-call",
+        ({ body }) => ({ data: ipc.completionNotifications.retryCall(body) }),
+        202
+      ),
       // Pushed by a Claude Code `Stop` hook (see scripts/claude-code-stop-hook.js)
       // once a turn's final answer is known. Sidesteps UI-Automation scraping
       // entirely for the Claude Code hands-free readback target: the renderer

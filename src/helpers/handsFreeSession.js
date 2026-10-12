@@ -317,6 +317,23 @@ class HandsFreeSession extends EventEmitter {
     if (update.stage === "listening" && this.processing.stage !== "listening")
       this.processing.timings = {};
     this.processing.stage = update.stage;
+    const budget = update.captureBudget;
+    if (
+      update.stage === "listening" &&
+      Number.isFinite(budget?.remainingMs) &&
+      budget.remainingMs >= 0 &&
+      budget.remainingMs <= 30 * 60 * 1000 &&
+      Number.isFinite(budget?.remainingBytes) &&
+      budget.remainingBytes >= 0 &&
+      budget.remainingBytes <= 64 * 1024 * 1024
+    ) {
+      this.processing.captureBudget = {
+        remainingMs: budget.remainingMs,
+        remainingBytes: budget.remainingBytes,
+      };
+    } else {
+      delete this.processing.captureBudget;
+    }
     for (const key of ["transcription", "cleanup", "send"]) {
       const value = update.timings?.[key];
       if (Number.isFinite(value) && value >= 0) this.processing.timings[key] = value;

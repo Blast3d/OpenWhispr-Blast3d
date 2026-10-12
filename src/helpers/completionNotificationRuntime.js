@@ -199,6 +199,7 @@ function registerCompletionNotifications({
     configure: (input) => notifier.configure(input),
     status: () => notifier.status(),
     submit: (input) => notifier.submit(input),
+    retryCall: (input) => notifier.retryCall(input),
     stop() {
       setCompletionNotificationObserver(null);
       notifier.stop();

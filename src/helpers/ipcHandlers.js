@@ -1789,6 +1789,7 @@ class IPCHandlers {
       archiveDirectory: path.join(app.getPath("userData"), "readback-overflow"),
       persistHelperReadbackEnabled: (enabled) =>
         this.environmentManager.saveHelperReadbackEnabled(enabled),
+      getOrchestratorStatus: () => this._orchestratorTarget.voiceStatus(),
     });
     ipcMain.handle("onboarding-set-window-mode", (_event, mode) =>
       this.windowManager.setOnboardingWindowMode(mode)
@@ -2012,6 +2013,14 @@ class IPCHandlers {
         });
       }
       return result;
+    });
+
+    ipcMain.handle("db-get-transcription-page", (event, options) => {
+      const win = this.windowManager.controlPanelWindow;
+      if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+          event.senderFrame !== win.webContents.mainFrame)
+        throw new Error("History browsing is restricted to the control panel");
+      return this.databaseManager.getTranscriptionPage(options);
     });
 
     ipcMain.handle("db-get-transcriptions", async (event, limit = 50, options = {}) => {

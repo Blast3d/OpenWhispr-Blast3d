@@ -73,7 +73,7 @@ function fixture(t, { recovered = false, away = true, mode = "message", trigger 
   const runtime = registerCompletionNotifications({ directory, windowManager: { mainWindow: win },
     ipcMain: { handle: (key, fn) => ipcHandlers.set(key, fn), on() {} },
     transport: { call: async () => { calls.push("call"); return { status: "answered" }; },
-      send: async (_contact, text) => { messages.push(text); return { success: true }; } },
+      send: async (_contact, text) => { messages.push(text); return { success: true, receiptVerified: true }; } },
   });
   runtime.configure({ mode, trigger, contactAlias: "self" });
   ipcHandlers.get("completion-context")({ sender: webContents, senderFrame: webContents.mainFrame }, { away, canSpeak: true });

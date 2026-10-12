@@ -28,7 +28,7 @@ import {
   shouldRecycleIdleCapture,
 } from "../utils/alwaysListeningWatchdog";
 import { waitForVisualFrames } from "../utils/visualFrame";
-import { captureSafetyReason } from "../utils/captureSafety";
+import { captureBudget, captureSafetyReason } from "../utils/captureSafety";
 import { createPriorityReadbackQueue } from "../utils/priorityReadbackQueue";
 import {
   resolveSpokenTranscriptCommand,
@@ -804,7 +804,8 @@ export const useAudioRecording = (toast, options = {}) => {
           startLockRef.current ||
           stopLockRef.current
         ) {
-          scheduleAlwaysListeningRestart(reason, attempt + 1);
+          // Waiting for the current audio turn is not a failed restart.
+          scheduleAlwaysListeningRestart(reason, attempt);
           return;
         }
 
@@ -1023,10 +1024,11 @@ export const useAudioRecording = (toast, options = {}) => {
             if (entry?.completionSpeechId)
               window.electronAPI?.reportCompletionSpeech?.(entry.completionSpeechId, status);
           },
-          onActivity: ({ waiting }) => {
+          onActivity: ({ waiting, item }) => {
             responseReadbackWaitingRef.current = waiting;
             if (
               !waiting &&
+              item?.generation === responseReadbackGenerationRef.current &&
               !alwaysListeningOutputInFlightRef.current &&
               !appServicesShuttingDownRef.current &&
               !handsFreePausedRef.current
@@ -1064,6 +1066,8 @@ export const useAudioRecording = (toast, options = {}) => {
     autoStopSpeechStartedRef.current = false;
     autoStopLastVoiceAtRef.current = 0;
 
+    let reportedBudgetSecond = -1;
+
     autoStopIntervalRef.current = setInterval(() => {
       if (autoStopRequestedRef.current) return;
 
@@ -1080,14 +1084,22 @@ export const useAudioRecording = (toast, options = {}) => {
         lastStartOptionsRef.current.voiceAgentRequested ||
         lastStartOptionsRef.current.translationRequested
       ) {
+        window.electronAPI?.reportHandsFreePipeline?.({ stage: "listening", captureBudget: null });
         clearHandsFreeAutoStop();
         return;
       }
 
-      const safetyReason = captureSafetyReason(
-        performance.now() - autoStopRecordingStartedAtRef.current,
-        audioManagerRef.current?.getCapturedAudioBytes?.() || 0
-      );
+      const ageMs = performance.now() - autoStopRecordingStartedAtRef.current;
+      const bytes = audioManagerRef.current?.getCapturedAudioBytes?.() || 0;
+      const safetyReason = captureSafetyReason(ageMs, bytes);
+      const second = Math.floor(ageMs / 1000);
+      if (second !== reportedBudgetSecond) {
+        reportedBudgetSecond = second;
+        window.electronAPI?.reportHandsFreePipeline?.({
+          stage: "listening",
+          captureBudget: captureBudget(ageMs, bytes),
+        });
+      }
       if (safetyReason) {
         clearHandsFreeAutoStop();
         clearAlwaysListeningRestart();
@@ -1126,7 +1138,7 @@ export const useAudioRecording = (toast, options = {}) => {
           clearHandsFreeAutoStop();
           logger.info(
             "Recycling idle always-listening capture",
-            { idleMs: Math.round(now - autoStopRecordingStartedAtRef.current) },
+            { idleMs: Math.round(ageMs) },
             "clipboard"
           );
           // cancelRecording drops the audio without transcribing; the resulting

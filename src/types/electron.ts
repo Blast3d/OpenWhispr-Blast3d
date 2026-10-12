@@ -1402,6 +1402,17 @@ declare global {
           analyticsOccurredAt?: string;
         }
       ) => Promise<{ id: number; success: boolean; transcription?: TranscriptionItem }>;
+      getTranscriptionPage: (options: {
+        cursor?: { timestamp: string; id: number } | null;
+        includeDiscarded?: boolean;
+        search?: string;
+        from?: string;
+        until?: string;
+      }) => Promise<{
+        items: TranscriptionItem[];
+        hasMore: boolean;
+        nextCursor: { timestamp: string; id: number } | null;
+      }>;
       getTranscriptions: (
         limit?: number,
         options?: { includeDiscarded?: boolean }

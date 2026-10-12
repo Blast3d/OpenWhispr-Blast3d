@@ -244,7 +244,7 @@ function createDiscordNotificationTransport({
         return state;
       });
     },
-    async call(contact, { signal, authorize, onObservation = () => {} } = {}) {
+    async call(contact, { signal, authorize, onObservation = () => {}, requireIdle = false } = {}) {
       const allowed = (stage) => !signal?.aborted && permitted(authorize, stage);
       let state = await serialize(async () => {
         if (!allowed("queue_acquired")) return denied();
@@ -259,22 +259,58 @@ function createDiscordNotificationTransport({
           };
         }
         if (!allowed("navigation_complete")) return denied();
+        if (requireIdle) {
+          const fresh = await desktop(
+            { action: "status", contact, senderDisplayName },
+            { timeoutMs: 4000 }
+          );
+          if (!allowed("retry_idle_verified")) return denied();
+          if (fresh.status !== "idle" || fresh.reason !== "no_local_call")
+            return { status: "unavailable", reason: "retry_call_not_idle" };
+        }
         return desktop({ action: "call", contact, senderDisplayName }, { authorize: allowed });
       });
-      onObservation(state);
       const started = state.started === true;
+      const attempt = {
+        started,
+        ringingObserved: false,
+        answeredObserved: false,
+        unknownObserved: false,
+      };
+      const observe = (observation) => {
+        attempt.ringingObserved ||= observation.status === "ringing";
+        attempt.answeredObserved ||= observation.status === "answered";
+        attempt.unknownObserved ||= !["idle", "ringing", "answered", "unavailable"].includes(
+          observation.status
+        );
+        onObservation(observation);
+      };
+      const complete = (result) => ({ ...result, attempt: { ...attempt } });
+      observe(state);
+      if (requireIdle && !started && state.status === "answered")
+        return complete({ status: "unavailable", reason: "retry_call_not_started" });
       let token = state.token;
       const startupDeadline = now() + 3000;
       let observedCall = !!token || ["ringing", "answered"].includes(state.status);
       const deadline = now() + ringTimeoutMs;
       while (allowed("ring_poll") && now() < deadline) {
-        if (state.status === "answered") return state;
+        if (state.status === "answered") return complete(state);
         if (
           !started ||
           state.status === "unavailable" ||
           (state.status === "idle" && (observedCall || now() >= startupDeadline))
         )
-          return { status: "unavailable", reason: state.reason || "call_not_active" };
+          return complete({
+            status:
+              state.status === "idle" &&
+              started &&
+              attempt.ringingObserved &&
+              !attempt.answeredObserved &&
+              !attempt.unknownObserved
+                ? "unanswered"
+                : "unavailable",
+            reason: state.reason || "call_not_active",
+          });
         await wait(750);
         // The ring delay never owns the clipboard queue. Each observation is
         // independently serialized and cannot steal focus or reopen the DM.
@@ -282,20 +318,20 @@ function createDiscordNotificationTransport({
           if (!allowed("poll_acquired")) return denied();
           return desktop({ action: "status", contact, senderDisplayName }, { timeoutMs: 4000 });
         });
-        onObservation(state);
+        observe(state);
         if (token && state.token && state.token !== token)
-          return { status: "unavailable", reason: "connection_changed" };
+          return complete({ status: "unavailable", reason: "connection_changed" });
         token ||= state.token;
         observedCall ||= !!token || ["ringing", "answered"].includes(state.status);
       }
       // Never invoke Disconnect: even a last-moment ringing check can race
       // with the recipient answering. Let Discord's ring attempt expire.
-      if (!allowed("ring_complete")) return denied();
-      if (state.status === "answered") return state;
-      return {
+      if (!allowed("ring_complete")) return complete(denied());
+      if (state.status === "answered") return complete(state);
+      return complete({
         status: state.status === "ringing" ? "unanswered" : "unavailable",
         reason: state.reason || "answer_not_verified",
-      };
+      });
     },
     async send(contact, text, { authorize } = {}) {
       return serialize(async () => {

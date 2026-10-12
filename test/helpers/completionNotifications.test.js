@@ -258,6 +258,152 @@ test("missed call delivers every original part with confirmed receipts", async (
   assert.equal(f.speech.length, 0);
 });
 
+const missedCall = () => ({
+  status: "unanswered",
+  attempt: {
+    started: true,
+    ringingObserved: true,
+    answeredObserved: false,
+    unknownObserved: false,
+  },
+});
+
+test("explicit same-ID retry consumes one extra call before dialing and preserves confirmed DM", async () => {
+  let f;
+  f = fixture({
+    call: async (_contact, options) => {
+      if (f.calls.length === 2) {
+        assert.equal(options.requireIdle, true);
+        assert.equal(f.saved().records[0].callRetryCount, 1);
+      }
+      return missedCall();
+    },
+  });
+  f.service.submit(event("retry"));
+  await f.service.running;
+  assert.equal(f.messages.length, 1);
+  assert.equal(f.service.retryCall({ id: "retry" }).accepted, true);
+  await f.service.running;
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.messages.length, 1);
+  assert.equal(f.service.status().deliveries[0].callRetryCount, 1);
+  assert.equal(f.service.retryCall({ id: "retry" }).accepted, false);
+});
+
+test("retry refuses missing proof, prior answer/unknown, unsafe message states and stale records", async () => {
+  for (const change of [
+    (r) => {
+      r.callAttempt = undefined;
+    },
+    (r) => {
+      r.callAttempt.started = false;
+    },
+    (r) => {
+      r.callAttempt.ringingObserved = false;
+    },
+    (r) => {
+      r.callAttempt.answeredObserved = true;
+    },
+    (r) => {
+      r.callAttempt.unknownObserved = true;
+    },
+    (r) => {
+      r.callStatus = "answered";
+    },
+    (r) => {
+      r.status = "uncertain";
+    },
+    (r) => {
+      r.status = "partial";
+    },
+    (r) => {
+      r.receiptVerified = false;
+    },
+    (r) => {
+      r.callCompletedAt = Date.now() - 11 * 60 * 1000;
+    },
+  ]) {
+    const f = fixture({ call: async () => missedCall() });
+    f.service.submit(event());
+    await f.service.running;
+    change(f.service.records[0]);
+    assert.equal(f.service.retryCall({ id: event().id }).accepted, false);
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+test("retry refuses Busy, Off, Home, unavailable speech, identity drift and active work", async () => {
+  for (const change of [
+    (f) => f.service.configure({ mode: "message" }),
+    (f) => f.service.configure({ mode: "off" }),
+    (f) => {
+      f.state.away = false;
+    },
+    (f) => {
+      f.state.canSpeak = false;
+    },
+    (f) => {
+      f.state.identity = { ...contact, channelId: "345678901234567890" };
+    },
+    (f) => {
+      f.service.running = Promise.resolve();
+    },
+  ]) {
+    const f = fixture({ call: async () => missedCall() });
+    f.service.submit(event());
+    await f.service.running;
+    change(f);
+    assert.equal(f.service.retryCall({ id: event().id }).accepted, false);
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+test("restart refuses historical retry and holds an admitted interrupted retry", async () => {
+  const f = fixture({ call: async () => missedCall() });
+  f.service.submit(event());
+  await f.service.running;
+  const historical = fixture({ saved: f.saved() });
+  assert.equal(historical.service.retryCall({ id: event().id }).accepted, false);
+  f.service.drain = () => {};
+  assert.equal(f.service.retryCall({ id: event().id }).accepted, true);
+  const interrupted = fixture({ saved: f.saved() });
+  assert.equal(interrupted.service.records[0].status, "held");
+  assert.equal(interrupted.service.records[0].callRetryCount, 1);
+  assert.equal(interrupted.service.retryCall({ id: event().id }).accepted, false);
+  assert.equal(interrupted.calls.length, 0);
+});
+
+test("retry admission is durable and a mode change before execution cancels dialing", async () => {
+  const f = fixture({ call: async () => missedCall() });
+  f.service.submit(event());
+  await f.service.running;
+  assert.equal(f.service.retryCall({ id: event().id }).accepted, true);
+  f.service.configure({ mode: "off" });
+  await f.service.running;
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.messages.length, 1);
+  assert.equal(f.service.records[0].callRetryCount, 1);
+  assert.equal(f.service.records[0].status, "held");
+});
+
+test("retry persistence failure consumes no retry and cannot cause a desktop effect", async () => {
+  let fail = false;
+  const f = fixture({
+    call: async () => missedCall(),
+    onSave: (value) => {
+      if (fail && value.records[0].callRetryCount) throw new Error("disk full");
+    },
+  });
+  f.service.submit(event());
+  await f.service.running;
+  fail = true;
+  assert.throws(() => f.service.retryCall({ id: event().id }), /disk full/);
+  assert.equal(f.service.records[0].callRetryCount, undefined);
+  assert.equal(f.service.records[0].status, "messaged");
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.messages.length, 1);
+});
+
 test("success without a verified receipt remains uncertain and never retries", async () => {
   const f = fixture({ mode: "message", send: async () => ({ success: true }) });
   f.service.submit(event());

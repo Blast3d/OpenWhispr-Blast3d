@@ -6,7 +6,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 test("the real hands-free poll pauses runaway noise even when the meter is unavailable", async () => {
-  const { captureSafetyReason, MAX_CONTINUOUS_CAPTURE_MS } =
+  const { captureSafetyReason, captureBudget, MAX_CONTINUOUS_CAPTURE_MS } =
     await import("../../src/utils/captureSafety.ts");
   const source = fs.readFileSync(
     path.join(__dirname, "../../src/hooks/useAudioRecording.js"),
@@ -18,9 +18,12 @@ test("the real hands-free poll pauses runaway noise even when the meter is unava
     let poll;
     let now = 0;
     const pauses = [];
+    const budgets = [];
     const context = {
       useCallback: (fn) => fn,
       captureSafetyReason,
+      captureBudget,
+      window: { electronAPI: { reportHandsFreePipeline: (value) => budgets.push(value) } },
       clearHandsFreeAutoStop() {},
       clearAlwaysListeningRestart() {},
       performStopRecording() {
@@ -48,6 +51,7 @@ test("the real hands-free poll pauses runaway noise even when the meter is unava
         return 1;
       },
       HANDS_FREE_AUTO_STOP_POLL_MS: 150,
+      HANDS_FREE_AUTO_STOP_SPEECH_RMS: 0.05,
       logger: { warn() {} },
     };
     vm.runInNewContext(
@@ -55,6 +59,9 @@ test("the real hands-free poll pauses runaway noise even when the meter is unava
       context
     );
     context.start();
+    now = 1000;
+    poll();
+    assert.equal(budgets.at(-1).captureBudget.remainingMs, MAX_CONTINUOUS_CAPTURE_MS - 1000);
     now = MAX_CONTINUOUS_CAPTURE_MS;
     poll();
     assert.deepEqual(pauses, ["duration"]);
@@ -77,6 +84,7 @@ test("safety pause retains final batch audio without transcribing, sending, or r
   });
   const chunks = [new Blob(["opening"])];
   const saved = [];
+  const errors = [];
   let stoppedTracks = 0;
   const recorder = {
     state: "recording",
@@ -107,7 +115,7 @@ test("safety pause retains final batch audio without transcribing, sending, or r
     cleanupPreview: async () => {},
     _markCaptureStreamReleased() {},
     onStateChange() {},
-    onError() {},
+    onError: (error) => errors.push(error),
     processAudio() {
       assert.fail("Must not transcribe");
     },
@@ -121,6 +129,8 @@ test("safety pause retains final batch audio without transcribing, sending, or r
   assert.ok(stoppedTracks > 0);
   assert.equal(Buffer.from(saved[0][0].buffer).toString(), "openingfinal");
   assert.equal(manager._safetyRecording, null, "saved audio is released from RAM");
+  assert.match(errors[0].description, /Duration limit \(30 minutes\)/);
+  assert.doesNotMatch(errors[0].description, /Memory limit/);
   assert.equal(await manager.resumeAfterCaptureSafety(), true);
   assert.equal(manager.getState().isCaptureSafetyPaused, false);
 });
@@ -132,6 +142,7 @@ test("streaming safety keeps fallback audio, stops the provider, and preserves r
   });
   const chunks = [new Blob(["stream audio"])];
   let stopped = 0;
+  const errors = [];
   const recorder = {
     state: "recording",
     mimeType: "audio/webm",
@@ -158,7 +169,7 @@ test("streaming safety keeps fallback audio, stops the provider, and preserves r
     micStreamHold: { drop() {} },
     cleanupPreview: async () => {},
     _markCaptureStreamReleased() {},
-    onError() {},
+    onError: (error) => errors.push(error),
     onStateChange() {},
     getStreamingProvider: () => ({
       stop: async () => {
@@ -176,6 +187,8 @@ test("streaming safety keeps fallback audio, stops the provider, and preserves r
   assert.equal(stopped, 1);
   assert.equal(manager.getState().isCaptureSafetyPaused, true);
   assert.equal(manager._safetyRecording.length, 2);
+  assert.match(errors[0].description, /Memory limit \(64 MiB\)/);
+  assert.doesNotMatch(errors[0].description, /Duration limit/);
   assert.equal(await manager._safetyRecording[1].text(), "stream audiotail");
   assert.equal(await manager.resumeAfterCaptureSafety(), false);
   assert.equal(manager._safetyRecording.length, 2);

@@ -46,6 +46,7 @@ import { getValidatedAuthGeneration } from "../lib/authRequestContext";
 import { useBillingPortal } from "../hooks/useBillingPortal";
 import MicPermissionWarning from "./ui/MicPermissionWarning";
 import MicrophoneSettings from "./ui/MicrophoneSettings";
+import AudioProfileMatchCheck from "./AudioProfileMatchCheck";
 import PermissionCard from "./ui/PermissionCard";
 import PasteToolsInfo from "./ui/PasteToolsInfo";
 import NixOsPasteInfo from "./ui/NixOsPasteInfo";
@@ -3578,6 +3579,9 @@ export default function SettingsPage({
                       </Button>
                     </div>
                   </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <AudioProfileMatchCheck />
                 </SettingsPanelRow>
               </SettingsPanel>
             </div>

@@ -26,7 +26,11 @@ function writeZip(dir, name, buf) {
 const downloadUtilsPath = require.resolve("../../src/helpers/downloadUtils.js");
 const originalLoad = Module._load;
 
-function freshRequire({ runSystemTar = async () => { throw new Error("Unexpected native tar call"); } } = {}) {
+function freshRequire({
+  runSystemTar = async () => {
+    throw new Error("Unexpected native tar call");
+  },
+} = {}) {
   delete require.cache[downloadUtilsPath];
 
   Module._load = function loadWithMocks(request, parent, isMain) {
@@ -70,7 +74,8 @@ test("extractArchive requests system unzip on Linux and preserves extracted cont
     invocations.push(args);
     // Supply the native command's result using a real JS zip reader, avoiding
     // dependencies on host PATH, PowerShell policy, or platform executables.
-    require("unzipper").Open.file(args[1])
+    require("unzipper")
+      .Open.file(args[1])
       .then((archive) => archive.extract({ path: args[3] }))
       .then(() => callback(null), callback);
   });
@@ -87,7 +92,7 @@ test("extractArchive requests system unzip on Linux and preserves extracted cont
     const content = fs.readFileSync(path.join(dest, "test-file.txt"), "utf8");
     assert.equal(content.trim(), "hello from test");
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 10 });
   }
 });
 
@@ -114,7 +119,7 @@ test("extractArchive falls back to unzipper when system unzip is unavailable", a
   } finally {
     cp.execFile = origExecFile;
     freshRequire();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 10 });
   }
 });
 
@@ -138,7 +143,7 @@ test("extractArchive rejects on corrupt zip when both extraction methods fail", 
   } finally {
     cp.execFile = origExecFile;
     freshRequire();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 10 });
   }
 });
 

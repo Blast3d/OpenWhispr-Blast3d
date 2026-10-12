@@ -56,6 +56,7 @@ class OrchestratorTarget {
     this.request = request;
     this.intervalMs = intervalMs;
     this.pending = {};
+    this.lastAdmission = null;
     try {
       const saved = JSON.parse(fs.readFileSync(statePath, "utf8"));
       if (saved && typeof saved === "object" && !Array.isArray(saved)) {
@@ -94,12 +95,45 @@ class OrchestratorTarget {
     this.timer.unref?.();
   }
 
-  async submit(text, requestId = randomUUID()) {
+  async submit(text, requestId = randomUUID(), options = {}) {
     if (typeof text !== "string" || !text.trim()) throw new Error("Empty Orchestrator request.");
     const id = String(requestId);
     if (!/^[a-zA-Z0-9_-]{8,128}$/.test(id)) throw new Error("Invalid Orchestrator request ID.");
-    const body = { schema_version: 1, request_id: id, text: text.trim(), project_id: "openwhispr" };
+    let task = text.trim();
+    let skillPlanId;
+    if (Object.hasOwn(options, "skillPlanId")) {
+      if (typeof options.skillPlanId !== "string" || !/^[a-f0-9]{32}$/.test(options.skillPlanId)) {
+        throw new Error("Invalid reviewed skill plan ID.");
+      }
+      skillPlanId = options.skillPlanId;
+    }
+    if (/^use\s+skill\s+plan\b/i.test(task)) {
+      const prefix = /^use\s+skill\s+plan\s+([a-f0-9]{32})\s*:\s*([\s\S]+)$/i.exec(task);
+      if (!prefix || !/^[a-f0-9]{32}$/.test(prefix[1]) || !prefix[2].trim()) {
+        throw new Error("Use skill plan <32 lowercase hex ID>: <the reviewed task>.");
+      }
+      if (skillPlanId && skillPlanId !== prefix[1]) {
+        throw new Error("Conflicting reviewed skill plan selections.");
+      }
+      skillPlanId = prefix[1];
+      task = prefix[2].trim();
+    }
+    const body = { schema_version: 1, request_id: id, text: task, project_id: "openwhispr" };
+    if (skillPlanId) body.skill_plan_id = skillPlanId;
+    this.lastAdmission = null;
     const result = await this.request("POST", "/v1/requests", body);
+    if (
+      !result ||
+      result.request_id !== id ||
+      result.success === false ||
+      (result.status &&
+        !["accepted", "started", "question", "answered", "final"].includes(result.status))
+    ) {
+      throw new Error(
+        "Orchestrator admission was not confirmed for this request. Check its outcome before retrying."
+      );
+    }
+    this.lastAdmission = { requestId: id, acceptedAt: Date.now() };
     if (!this.pending[id]) {
       this.pending[id] = { after: 0, question: null, recovered: false };
       this.save();
@@ -120,6 +154,23 @@ class OrchestratorTarget {
     return Object.values(this.pending).filter((value) => value?.question).length;
   }
 
+  voiceStatus() {
+    const count = this.questionCount();
+    const question = this.currentQuestion();
+    return {
+      mode: count > 1 ? "blocked" : question ? "answer" : "new-request",
+      questionCount: count,
+      question: question
+        ? {
+            requestId: question.requestId,
+            questionId: question.questionId,
+            text: String(question.text || "").slice(0, 2000),
+          }
+        : null,
+      admission: this.lastAdmission ? { ...this.lastAdmission } : null,
+    };
+  }
+
   async answer(text) {
     const question = this.currentQuestion();
     if (!question) throw new Error("No single Orchestrator question is awaiting an answer.");
@@ -127,7 +178,9 @@ class OrchestratorTarget {
       question_id: question.questionId,
       text: String(text).trim(),
     });
-    this.pending[question.requestId].question = null;
+    if (this.pending[question.requestId]?.question?.questionId === question.questionId) {
+      this.pending[question.requestId].question = null;
+    }
     this.save();
     return question.requestId;
   }

@@ -37,6 +37,7 @@ function registerHandsFreeIpc({
   stopSpeech,
   archiveDirectory,
   persistHelperReadbackEnabled,
+  getOrchestratorStatus,
 }) {
   if (archiveDirectory) {
     try {
@@ -67,6 +68,9 @@ function registerHandsFreeIpc({
       exes: process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "",
       contactAlias: process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS || "",
     };
+    if (target.kind === "orchestrator" && getOrchestratorStatus) {
+      target.orchestrator = getOrchestratorStatus();
+    }
     const targetKey = JSON.stringify(target);
     if (since?.version === session.version && since?.targetKey === targetKey) return null;
     return { ...session.snapshot(), target, targetKey };
