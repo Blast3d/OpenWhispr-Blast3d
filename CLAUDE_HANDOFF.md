@@ -1,5 +1,44 @@
 # OpenWhispr fork handoff
 
+## Windows paste target lookup, October 11, 2026
+
+Committed on branch `feat/voted-additions-and-paste-target-lookup` as
+`fix: find Windows paste targets without racing a PowerShell timeout`, on top of
+the October 9 additions, which that branch commits unchanged from the working
+tree. The change is confined to `src/helpers/clipboard.js`,
+`resources/windows-fast-paste.c`, `scripts/build-windows-fast-paste.js`, the
+capability check in `.github/workflows/build-windows-fast-paste.yml` and the new
+`test/helpers/clipboardWindowsLookup.test.js`.
+
+Finding the configured auto-send target's window no longer races a one-second
+PowerShell timeout. The fast-paste helper gained two read-only queries behind the
+capability `window-lookup-v1`. `clipboard.js` uses them when the helper
+advertises it, and otherwise falls back to PowerShell with a by-name process
+query and a five-second budget. Failed lookups are written to the debug log.
+Paste, focus and Enter behaviour, target semantics and the "selected chat editor
+is unavailable" guard are unchanged. The
+[lesson](docs/agent-lessons.md#paste-target-lookups-must-not-race-a-clock-october-11-2026)
+has the cause and evidence.
+
+`resources/bin/windows-fast-paste.exe` is git-ignored and was rebuilt locally by
+the build script, which now finds Visual Studio through `vswhere`. A prebuilt
+helper from `npm.cmd run download:windows-fast-paste` still works; it only lacks
+the fast lookup. Pushing the C source to `main` triggers the fast-paste workflow,
+which builds the helper and updates this fork's `windows-fast-paste-v2.0.0`
+release.
+
+Validation: 145 tests in the eleven clipboard and paste files and the full
+plain-Node suite (5,268 passed, 265 skipped, one todo, 5,534 total) passed with
+zero failures. Typecheck passed, lint kept its existing warnings, Prettier and
+`git diff --check` are clean. The Electron-ABI suite and the renderer build were
+not run; neither renderer nor database code changed.
+
+The running app was not restarted and still uses the old lookup. Next safe live
+check, coordinated with Jacob: restart, say a target command for Notepad and then
+for Claude Code, dictate with a different window focused each time, and confirm
+the text lands in the target. `Paste timing` in the debug log should fall from
+about two seconds.
+
 ## Eight voted OpenWhispr additions, October 9, 2026
 
 On `main`, based on `9829e785e1198dc0359997c7ed0652ab9ca5b251`, the local source

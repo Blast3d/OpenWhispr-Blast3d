@@ -17,12 +17,22 @@
  * was in, even when something stole the foreground during transcription. This
  * mirrors the macOS PID capture/activate path and the Linux --window path.
  *
+ * Window lookup (window-lookup-v1): two read-only queries for routing a paste
+ * to a configured target application. They never change focus or send input.
+ *   --find-windows <exe,exe,...>  prints "WINDOW <hex>" for each top-level
+ *                                 window of those executables, foreground first
+ *   --window-info <hwnd>          prints "EXE_NAME <exe>" for the window's
+ *                                 process and "ANCESTOR_EXES <exe,exe,...>" for
+ *                                 that process and its parents
+ * The caller used to ask PowerShell for these, at roughly a second per paste.
+ *
  * Compile with: cl /O2 windows-fast-paste.c /Fe:windows-fast-paste.exe user32.lib
  * Or with MinGW: gcc -O2 windows-fast-paste.c -o windows-fast-paste.exe -luser32
  */
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <tlhelp32.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -91,6 +101,167 @@ static BOOL IsTerminalExe(const char* exeName) {
         }
     }
     return FALSE;
+}
+
+/* The process table, read once per run: executable name and parent of every
+   PID. A snapshot needs no handle to the process itself, so elevated and
+   protected processes are named too. */
+typedef struct {
+    DWORD pid;
+    DWORD parentPid;
+    char exeName[MAX_PATH];
+} ProcessEntry;
+
+static ProcessEntry* g_processes = NULL;
+static int g_processCount = 0;
+
+static BOOL LoadProcesses(void) {
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return FALSE;
+
+    int capacity = 512;
+    g_processes = (ProcessEntry*)malloc(capacity * sizeof(ProcessEntry));
+    PROCESSENTRY32 entry;
+    entry.dwSize = sizeof(entry);
+    BOOL more = g_processes && Process32First(snapshot, &entry);
+    while (more) {
+        if (g_processCount == capacity) {
+            ProcessEntry* grown =
+                (ProcessEntry*)realloc(g_processes, 2 * capacity * sizeof(ProcessEntry));
+            if (!grown) break;
+            g_processes = grown;
+            capacity *= 2;
+        }
+        ProcessEntry* process = &g_processes[g_processCount++];
+        process->pid = entry.th32ProcessID;
+        process->parentPid = entry.th32ParentProcessID;
+        strncpy(process->exeName, entry.szExeFile, MAX_PATH - 1);
+        process->exeName[MAX_PATH - 1] = '\0';
+        more = Process32Next(snapshot, &entry);
+    }
+    CloseHandle(snapshot);
+    return g_processes != NULL;
+}
+
+static const ProcessEntry* FindProcess(DWORD pid) {
+    for (int i = 0; i < g_processCount; i++) {
+        if (g_processes[i].pid == pid) return &g_processes[i];
+    }
+    return NULL;
+}
+
+/* Whether exeName is one of the comma-separated names in list, ignoring case
+   and spaces around each name. */
+static BOOL ExeListContains(const char* list, const char* exeName) {
+    size_t nameLen = strlen(exeName);
+    if (nameLen == 0) return FALSE;
+
+    const char* item = list;
+    while (*item) {
+        const char* end = strchr(item, ',');
+        if (!end) end = item + strlen(item);
+
+        const char* first = item;
+        const char* last = end;
+        while (first < last && *first == ' ') first++;
+        while (last > first && last[-1] == ' ') last--;
+        if ((size_t)(last - first) == nameLen && _strnicmp(first, exeName, nameLen) == 0) {
+            return TRUE;
+        }
+        item = *end ? end + 1 : end;
+    }
+    return FALSE;
+}
+
+#define MAX_TARGET_WINDOWS 256
+
+typedef struct {
+    const char* targetExes;
+    HWND windows[MAX_TARGET_WINDOWS];
+    int count;
+} TargetWindowSearch;
+
+static BOOL CALLBACK CollectTargetWindow(HWND hwnd, LPARAM lParam) {
+    TargetWindowSearch* search = (TargetWindowSearch*)lParam;
+
+    /* Visible, unowned and titled: what Process.MainWindowHandle accepts, but
+       for every window of the process, so a second editor window counts.
+       GetWindowTextW reads another process's caption without messaging it, so
+       a hung application cannot stall the lookup. */
+    WCHAR title[2];
+    if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != NULL ||
+        GetWindowTextW(hwnd, title, 2) <= 0) {
+        return TRUE;
+    }
+
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    const ProcessEntry* process = FindProcess(pid);
+    if (process && ExeListContains(search->targetExes, process->exeName) &&
+        search->count < MAX_TARGET_WINDOWS) {
+        search->windows[search->count++] = hwnd;
+    }
+    return TRUE;
+}
+
+/* --find-windows: every top-level window of the named executables, the
+   foreground one first, then front to back. */
+static int PrintTargetWindows(const char* targetExes) {
+    if (!LoadProcesses()) {
+        fprintf(stderr, "ERROR: Could not read the process list (error %lu)\n", GetLastError());
+        return 1;
+    }
+
+    static TargetWindowSearch search;
+    search.targetExes = targetExes;
+    EnumWindows(CollectTargetWindow, (LPARAM)&search);
+
+    HWND foreground = GetForegroundWindow();
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < search.count; i++) {
+            if ((search.windows[i] == foreground) == (pass == 0)) {
+                printf("WINDOW %llX\n", (unsigned long long)(uintptr_t)search.windows[i]);
+            }
+        }
+    }
+    fflush(stdout);
+    return 0;
+}
+
+#define MAX_ANCESTORS 64
+
+/* --window-info: the executable that owns a window, then that process and its
+   parents. A window that no longer exists prints an empty ancestry. */
+static int PrintWindowInfo(HWND hwnd) {
+    if (!LoadProcesses()) {
+        fprintf(stderr, "ERROR: Could not read the process list (error %lu)\n", GetLastError());
+        return 1;
+    }
+
+    DWORD pid = 0;
+    if (hwnd && IsWindow(hwnd)) GetWindowThreadProcessId(hwnd, &pid);
+    const ProcessEntry* process = pid ? FindProcess(pid) : NULL;
+    if (process) printf("EXE_NAME %s\n", process->exeName);
+
+    printf("ANCESTOR_EXES ");
+    DWORD seen[MAX_ANCESTORS];
+    int depth = 0;
+    while (process && depth < MAX_ANCESTORS) {
+        /* A recycled parent PID can point back down the chain. */
+        BOOL repeated = FALSE;
+        for (int i = 0; i < depth; i++) {
+            if (seen[i] == process->pid) repeated = TRUE;
+        }
+        if (repeated) break;
+
+        seen[depth] = process->pid;
+        printf(depth ? ",%s" : "%s", process->exeName);
+        depth++;
+        process = process->parentPid ? FindProcess(process->parentPid) : NULL;
+    }
+    printf("\n");
+    fflush(stdout);
+    return 0;
 }
 
 static void SetKey(INPUT* input, WORD vk, DWORD flags) {
@@ -237,6 +408,9 @@ int main(int argc, char* argv[]) {
     BOOL detectOnly = FALSE;
     BOOL copyMode = FALSE;
     BOOL capabilitiesOnly = FALSE;
+    BOOL windowInfoOnly = FALSE;
+    const char* findWindowsExes = NULL;
+    HWND infoWindow = NULL;
     HWND restoreWindow = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -246,6 +420,11 @@ int main(int argc, char* argv[]) {
             copyMode = TRUE;
         } else if (strcmp(argv[i], "--capabilities") == 0) {
             capabilitiesOnly = TRUE;
+        } else if (strcmp(argv[i], "--find-windows") == 0 && i + 1 < argc) {
+            findWindowsExes = argv[++i];
+        } else if (strcmp(argv[i], "--window-info") == 0 && i + 1 < argc) {
+            windowInfoOnly = TRUE;
+            infoWindow = (HWND)(uintptr_t)strtoull(argv[++i], NULL, 16);
         } else if (strcmp(argv[i], "--restore-window") == 0 && i + 1 < argc) {
             /* Base 16: the handle comes back exactly as --detect-only printed
                it with "TARGET %p" (hex, with or without an 0x prefix). */
@@ -254,8 +433,17 @@ int main(int argc, char* argv[]) {
     }
 
     if (capabilitiesOnly) {
-        printf("paste-v1 selection-copy-v1 target-identity-v1 focus-restore-v1\n");
+        printf("paste-v1 selection-copy-v1 target-identity-v1 focus-restore-v1 window-lookup-v1\n");
         return 0;
+    }
+
+    /* Lookups only read the desktop. They return here, before anything below
+       can change focus or send a key. */
+    if (findWindowsExes) {
+        return PrintTargetWindows(findWindowsExes);
+    }
+    if (windowInfoOnly) {
+        return PrintWindowInfo(infoWindow);
     }
 
     /* Restore the captured target to the foreground before pasting. If it is

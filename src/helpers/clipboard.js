@@ -42,6 +42,23 @@ const AUTO_SUBMIT_LAUNCH_TIMEOUT_MS = 30000;
 const AUTO_SUBMIT_LAUNCH_POLL_MS = 500;
 const AUTO_SUBMIT_LAUNCH_SETTLE_MS = 2500;
 
+// Finding a paste target's window and identifying it. The fast-paste helper
+// answers in milliseconds when it advertises this capability. PowerShell is the
+// fallback and pays process startup on every call, so its budget has to clear a
+// busy desktop: a lookup cut off early reads as "that app is not running".
+const WINDOWS_LOOKUP_CAPABILITY = "window-lookup-v1";
+const WINDOWS_NATIVE_LOOKUP_TIMEOUT_MS = 1500;
+const WINDOWS_POWERSHELL_LOOKUP_TIMEOUT_MS = 5000;
+const WINDOWS_POWERSHELL_ARGS = [
+  "-NoProfile",
+  "-NonInteractive",
+  "-WindowStyle",
+  "Hidden",
+  "-ExecutionPolicy",
+  "Bypass",
+  "-Command",
+];
+
 const DEFAULT_AUTO_SUBMIT_EXES = [
   "code.exe",
   "cursor.exe",
@@ -163,6 +180,8 @@ class ClipboardManager {
     this.fastPasteChecked = false;
     this.winFastPastePath = null;
     this.winFastPasteChecked = false;
+    this.winLookupHelper = null;
+    this.winLookupHelperChecked = false;
     this.linuxFastPastePath = null;
     this.linuxFastPasteChecked = false;
     this.portalDenied = false;
@@ -1655,11 +1674,103 @@ Write-Output 'opened'
     );
   }
 
-  _findWindowsTargetWindowsByExe(targetExes) {
-    if (targetExes.length === 0) return Promise.resolve([]);
+  // Runs one short-lived Windows lookup process. Resolves its stdout, or null
+  // when it could not start, exited non-zero or outlived timeoutMs. Failures
+  // are logged: an empty answer is otherwise indistinguishable from an app that
+  // is not running.
+  _runWindowsLookup(command, args, timeoutMs, lookup) {
     return new Promise((resolve) => {
-      const escapedTargetExes = targetExes.map((exe) => exe.replace(/'/g, "''")).join(",");
-      const script = `
+      let child = null;
+      let stdout = "";
+      let settled = false;
+      const finish = (outcome) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (outcome !== "ok") {
+          debugLogger.warn(
+            "Windows target lookup failed",
+            { lookup, outcome, timeoutMs, tool: path.basename(command) },
+            "clipboard"
+          );
+        }
+        resolve(outcome === "ok" ? stdout : null);
+      };
+      const timer = setTimeout(() => {
+        try {
+          killProcess(child, "SIGKILL");
+        } catch {}
+        finish("timeout");
+      }, timeoutMs);
+
+      try {
+        child = spawn(command, args, { windowsHide: true });
+      } catch {
+        finish("spawn_error");
+        return;
+      }
+      child.stdout?.on("data", (data) => {
+        stdout += data.toString();
+      });
+      child.on("error", () => finish("spawn_error"));
+      child.on("close", (code) => finish(code === 0 ? "ok" : `exit_${code}`));
+    });
+  }
+
+  // The bundled fast-paste helper when it can answer window lookups, else null.
+  // Prebuilt helpers predate lookup, so the answer is kept; a probe that failed
+  // outright is asked again on the next lookup.
+  async _getWindowsLookupHelper() {
+    if (this.winLookupHelperChecked) return this.winLookupHelper;
+    const binary = this.resolveWindowsFastPasteBinary();
+    const capabilities = binary
+      ? await this._runWindowsLookup(
+          binary,
+          ["--capabilities"],
+          WINDOWS_NATIVE_LOOKUP_TIMEOUT_MS,
+          "capabilities"
+        )
+      : "";
+    if (capabilities === null) return null;
+    this.winLookupHelper = capabilities.split(/\s+/).includes(WINDOWS_LOOKUP_CAPABILITY)
+      ? binary
+      : null;
+    this.winLookupHelperChecked = true;
+    return this.winLookupHelper;
+  }
+
+  // Top-level windows owned by the given executables, foreground first.
+  async _findWindowsTargetWindowsByExe(targetExes) {
+    if (targetExes.length === 0) return [];
+    const helper = await this._getWindowsLookupHelper();
+    const listed = helper
+      ? await this._runWindowsLookup(
+          helper,
+          ["--find-windows", targetExes.join(",")],
+          WINDOWS_NATIVE_LOOKUP_TIMEOUT_MS,
+          "find-windows"
+        )
+      : null;
+    if (listed !== null) {
+      return Array.from(listed.matchAll(/^WINDOW (\S+)\s*$/gm), (match) => match[1]).filter(
+        (hwnd) => normalizeWindowsWindowHandle(hwnd)
+      );
+    }
+    const stdout = await this._runWindowsLookup(
+      "powershell.exe",
+      [...WINDOWS_POWERSHELL_ARGS, this._windowsTargetWindowsScript(targetExes)],
+      WINDOWS_POWERSHELL_LOOKUP_TIMEOUT_MS,
+      "find-windows"
+    );
+    return (stdout ?? "")
+      .trim()
+      .split(/\s+/)
+      .filter((hwnd) => normalizeWindowsWindowHandle(hwnd));
+  }
+
+  _windowsTargetWindowsScript(targetExes) {
+    const escapedTargetExes = targetExes.map((exe) => exe.replace(/'/g, "''")).join(",");
+    return `
 Add-Type @"
 using System;
 using System.Collections.Generic;
@@ -1691,15 +1802,15 @@ public static class User32ConfiguredTarget {
 "@
 $targetExes = '${escapedTargetExes}'.Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ }
 $foreground = [User32ConfiguredTarget]::GetForegroundWindow()
+# Ask for the target processes by name. Reading the path of every running
+# process took over a second on a busy desktop, longer than this lookup used to
+# be allowed.
+$targetNames = @($targetExes | ForEach-Object { [System.Management.Automation.WildcardPattern]::Escape([System.IO.Path]::GetFileNameWithoutExtension($_)) })
 $targetPids = @{}
-foreach ($proc in Get-Process) {
-  try {
-    $exe = if ($proc.Path) { [System.IO.Path]::GetFileName($proc.Path) } else { "$($proc.ProcessName).exe" }
-  } catch {
-    $exe = "$($proc.ProcessName).exe"
+if ($targetNames.Count -gt 0) {
+  foreach ($proc in Get-Process -Name $targetNames -ErrorAction SilentlyContinue) {
+    $targetPids[[uint32]$proc.Id] = $true
   }
-  if ($targetExes -notcontains $exe.ToLowerInvariant()) { continue }
-  $targetPids[[uint32]$proc.Id] = $true
 }
 # MainWindowHandle exposes only one window per process. Enumerate the actual
 # top-level windows, including additional editor and Agents windows.
@@ -1716,50 +1827,8 @@ foreach ($hwnd in [User32ConfiguredTarget]::GetWindows()) {
 }
 $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index | ForEach-Object { $_.Hwnd.ToInt64().ToString('X') }
 `;
-      const child = spawn(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-WindowStyle",
-          "Hidden",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-Command",
-          script,
-        ],
-        { windowsHide: true }
-      );
-
-      let stdout = "";
-      let settled = false;
-      const finish = (code) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(
-          code === 0
-            ? stdout
-                .trim()
-                .split(/\s+/)
-                .filter((hwnd) => normalizeWindowsWindowHandle(hwnd))
-            : []
-        );
-      };
-
-      child.stdout?.on("data", (data) => {
-        stdout += data.toString();
-      });
-      child.on("error", finish);
-      child.on("close", finish);
-      const timer = setTimeout(() => {
-        try {
-          killProcess(child, "SIGKILL");
-        } catch {}
-        finish();
-      }, 1000);
-    });
   }
+
   async _shouldAutoSubmitWindowsTarget(targetWindow, options = {}) {
     const info = {
       enabled: false,
@@ -1831,9 +1900,33 @@ $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index
     return info;
   }
 
-  _getWindowsTargetExeName(targetWindow) {
-    return new Promise((resolve) => {
-      const script = `
+  // A window's own executable and its process ancestry from the native helper,
+  // or null when the helper cannot say.
+  async _getWindowsTargetInfo(targetWindow) {
+    const hwnd = normalizeWindowsWindowHandle(targetWindow);
+    const helper = hwnd ? await this._getWindowsLookupHelper() : null;
+    const stdout = helper
+      ? await this._runWindowsLookup(
+          helper,
+          ["--window-info", hwnd],
+          WINDOWS_NATIVE_LOOKUP_TIMEOUT_MS,
+          "window-info"
+        )
+      : null;
+    if (stdout === null) return null;
+    return {
+      exeName: stdout.match(/^EXE_NAME (.+?)\s*$/m)?.[1] ?? "",
+      ancestorExes: (stdout.match(/^ANCESTOR_EXES (.*?)\s*$/m)?.[1] ?? "")
+        .split(",")
+        .map((exe) => exe.trim())
+        .filter(Boolean),
+    };
+  }
+
+  async _getWindowsTargetExeName(targetWindow) {
+    const info = await this._getWindowsTargetInfo(targetWindow);
+    if (info) return info.exeName;
+    const script = `
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -1849,47 +1942,19 @@ if ($targetPid -gt 0) {
   try { [System.IO.Path]::GetFileName((Get-Process -Id $targetPid -ErrorAction Stop).Path) } catch { "" }
 }
 `;
-      const child = spawn(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-WindowStyle",
-          "Hidden",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-Command",
-          script,
-        ],
-        { windowsHide: true }
-      );
-
-      let stdout = "";
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(stdout.trim());
-      };
-
-      child.stdout?.on("data", (data) => {
-        stdout += data.toString();
-      });
-      child.on("error", finish);
-      child.on("close", finish);
-      const timer = setTimeout(() => {
-        try {
-          killProcess(child, "SIGKILL");
-        } catch {}
-        finish();
-      }, 750);
-    });
+    const stdout = await this._runWindowsLookup(
+      "powershell.exe",
+      [...WINDOWS_POWERSHELL_ARGS, script],
+      WINDOWS_POWERSHELL_LOOKUP_TIMEOUT_MS,
+      "window-exe"
+    );
+    return (stdout ?? "").trim();
   }
 
-  _getWindowsTargetAncestorExeNames(targetWindow) {
-    return new Promise((resolve) => {
-      const script = `
+  async _getWindowsTargetAncestorExeNames(targetWindow) {
+    const info = await this._getWindowsTargetInfo(targetWindow);
+    if (info) return info.ancestorExes;
+    const script = `
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -1915,48 +1980,17 @@ while ($targetPid -gt 0 -and -not $seen.ContainsKey([string]$targetPid)) {
 }
 $names -join ','
 `;
-      const child = spawn(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-WindowStyle",
-          "Hidden",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-Command",
-          script,
-        ],
-        { windowsHide: true }
-      );
-
-      let stdout = "";
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(
-          stdout
-            .trim()
-            .split(",")
-            .map((exe) => exe.trim())
-            .filter(Boolean)
-        );
-      };
-
-      child.stdout?.on("data", (data) => {
-        stdout += data.toString();
-      });
-      child.on("error", finish);
-      child.on("close", finish);
-      const timer = setTimeout(() => {
-        try {
-          killProcess(child, "SIGKILL");
-        } catch {}
-        finish();
-      }, 1000);
-    });
+    const stdout = await this._runWindowsLookup(
+      "powershell.exe",
+      [...WINDOWS_POWERSHELL_ARGS, script],
+      WINDOWS_POWERSHELL_LOOKUP_TIMEOUT_MS,
+      "window-ancestors"
+    );
+    return (stdout ?? "")
+      .trim()
+      .split(",")
+      .map((exe) => exe.trim())
+      .filter(Boolean);
   }
 
   _focusWindowsVsCodeChatComposer(targetWindow, targetMode = "vscode-codex-chat") {

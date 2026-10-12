@@ -4,6 +4,38 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Paste target lookups must not race a clock, October 11, 2026
+
+- **Cue:** dictation fails with "The selected chat editor is unavailable" while
+  that editor is open, or a plain target such as Notepad is skipped and the text
+  lands in whatever window had focus. Both happen only when dictation starts
+  outside the target.
+- **Cause and fix:** `_findWindowsTargetWindowsByExe` started PowerShell for
+  every paste, read the path of every running process and was killed after one
+  second. With about 470 processes it needed about 1.17 seconds, so it returned
+  no windows every time and the paste fell back to the captured foreground
+  window. An empty answer also means "that app is not running", so nothing told
+  the two apart and nothing was logged. The fast-paste helper now answers
+  `--find-windows` and `--window-info` (capability `window-lookup-v1`) in about
+  12 ms. Without that capability the PowerShell fallback asks for the target
+  processes by name, about 300 ms, inside a five-second budget. A lookup that
+  fails or times out is logged as `Windows target lookup failed`.
+- **Evidence:** the October 11 evening debug log shows the target set to Claude
+  Code at 19:33:02 local and two `Paste failed` entries after it; successful
+  pastes in that session took 2.1 to 2.8 seconds. Replaying the old script with
+  the app's own spawn arguments took 1,159 to 1,193 ms and was killed in five of
+  five runs under the old limit. `test/helpers/clipboardWindowsLookup.test.js`
+  failed nine tests before the change and passes twelve, including the built
+  helper compared with the real PowerShell fallback. A read-only run of the real
+  routing decision with the Claude Code target and no captured editor window
+  found the editor in 42 ms natively and 341 ms through PowerShell. This is not
+  a live voice test; the running app was not restarted.
+- **Next time:** time a helper script with the app's own spawn arguments before
+  trusting its timeout, and search the debug log for
+  `Windows target lookup failed`. Prebuilt helpers come from upstream and lack
+  `window-lookup-v1`; `scripts/build-windows-fast-paste.js` compiles locally to
+  add it and finds Visual Studio through `vswhere` when `cl` is not on PATH.
+
 ## Filesystem watcher fixture teardown, October 9, 2026
 
 - **Cue:** the full Electron-as-Node suite stalls in the Cursor filesystem
