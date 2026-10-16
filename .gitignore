@@ -352,3 +352,6 @@ src/assets/fonts/yowza/*.otf
 
 # Local scratch output from the Superpowers Claude Code plugin (SDD fix reports etc.).
 .superpowers/
+
+# MSVC intermediate objects (e.g. windows-key-listener.obj)
+*.obj
