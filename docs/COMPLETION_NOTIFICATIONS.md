@@ -34,7 +34,15 @@ Declined/unanswered calls and failed speech use the message route. The call wait
 up to 30 seconds for a verified remote participant; “Voice Connected” alone does
 not count as the other person answering. **OpenWhispr never invokes Disconnect.**
 Answered calls remain connected until the user hangs up. A ringing attempt is
-allowed to expire through Discord; OpenWhispr does not keep redialing.
+allowed to expire through Discord. OpenWhispr does not redial automatically.
+An explicitly requested retry can make one extra call for that exact notification
+ID after the original started and rang without an answered or unknown observation.
+The original full DM must already have verified receipts. The retry requires fresh
+idle evidence, the same approved contact, Call mode and Away speech readiness.
+It preserves the confirmed DM and never sends it again. Busy/Off/Home, ambiguous
+calls, uncertain/partial messages, active delivery, restart, and requests more than
+ten minutes after the original call completed refuse the retry. Once admitted,
+the extra attempt is consumed durably before dialing, including cancellation.
 Recognition stays gated during Piper output, then normal always-listening
 re-arms to capture the availability answer.
 
@@ -88,6 +96,7 @@ node scripts/completion-notifications.cjs mode call <approved-alias> project
 node scripts/completion-notifications.cjs mode message
 node scripts/completion-notifications.cjs mode off
 node scripts/completion-notifications.cjs status
+node scripts/completion-notifications.cjs retry-call <same-stable-id>
 ```
 
 The first command chooses the approved notification contact without changing
@@ -123,11 +132,17 @@ PUT  /v1/completion-notifications/settings
 POST /v1/completion-notifications
      {"id":"project:stable-run-id:final","type":"result",
       "project":"Project name","text":"Complete final answer"}
+POST /v1/completion-notifications/retry-call
+     {"id":"project:stable-run-id:final"}
 ```
 
 Use `type: "question"` to send a question without calling. Admission returns
 `accepted: true` only after local persistence. This is not a delivery receipt;
 inspect delivery status. Home/off mode returns `accepted: false`.
+Retry admission also returns `accepted: false` with a bounded reason when its
+safety conditions are not met. Do not change the ID or retry an uncertain request
+to bypass the one-extra-call limit. Status exposes the call-attempt proof,
+completion time and `callRetryCount`; acceptance alone is not a new call receipt.
 
 ```powershell
 node scripts/completion-notifications.cjs notify project:run-id:final result.txt result

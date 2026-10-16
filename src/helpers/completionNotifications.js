@@ -4,6 +4,7 @@ const { createCallGuard } = require("./completionCallGuard");
 const MODES = new Set(["off", "call", "message"]);
 const MAX_TEXT = 100000;
 const GREETING = "Hey, are you busy?";
+const CALL_RETRY_WINDOW_MS = 10 * 60 * 1000;
 const MESSAGE_STATUSES = new Set([
   "verified",
   "draft_blocked",
@@ -114,6 +115,7 @@ class CompletionNotifications {
     this.reply = null;
     this.running = null;
     this.stopped = false;
+    this.retryEligibleIds = new Set();
     const saved = load();
     if (saved) {
       if (saved.version !== 1 || !Array.isArray(saved.records) || !MODES.has(saved.settings?.mode))
@@ -176,6 +178,9 @@ class CompletionNotifications {
             callStatus,
             callReason,
             callTimeline,
+            callAttempt,
+            callCompletedAt,
+            callRetryCount,
             messageStatus,
             messageStage,
             receiptVerified,
@@ -188,6 +193,16 @@ class CompletionNotifications {
             reason,
             callStatus,
             callReason,
+            callAttempt: callAttempt
+              ? {
+                  started: callAttempt.started === true,
+                  ringingObserved: callAttempt.ringingObserved === true,
+                  answeredObserved: callAttempt.answeredObserved === true,
+                  unknownObserved: callAttempt.unknownObserved !== false,
+                }
+              : undefined,
+            callCompletedAt,
+            callRetryCount: callRetryCount || 0,
             callTimeline: Array.isArray(callTimeline)
               ? callTimeline
                   .slice(-32)
@@ -266,6 +281,55 @@ class CompletionNotifications {
     )
       throw new Error("Approved notification identity changed");
     return contact;
+  }
+
+  retryCall(input) {
+    const record = this.records.find((entry) => entry.id === input?.id);
+    if (!record) return { accepted: false, reason: "notification_not_found" };
+    if (this.active || this.running || this.records.some((entry) => entry.status === "pending"))
+      return { accepted: false, reason: "delivery_active" };
+    if (!this.deliveryAllowed(record, { call: true }))
+      return { accepted: false, reason: "call_policy_inactive" };
+    const age = this.now() - record.callCompletedAt;
+    if (
+      !this.retryEligibleIds.has(record.id) ||
+      !Number.isFinite(age) ||
+      age < 0 ||
+      age > CALL_RETRY_WINDOW_MS
+    )
+      return { accepted: false, reason: "call_retry_stale" };
+    if (record.callRetryCount) return { accepted: false, reason: "call_retry_exhausted" };
+    const proof = record.callAttempt;
+    if (
+      record.type !== "result" ||
+      record.callStatus !== "unanswered" ||
+      proof?.started !== true ||
+      proof.ringingObserved !== true ||
+      proof.answeredObserved !== false ||
+      proof.unknownObserved !== false ||
+      record.status !== "messaged" ||
+      record.receiptVerified !== true ||
+      record.messageStatus !== "verified" ||
+      record.sentParts !== messageParts(record).length
+    )
+      return { accepted: false, reason: "call_retry_unverified" };
+    const index = this.records.indexOf(record);
+    this.records[index] = {
+      ...record,
+      status: "pending",
+      reason: undefined,
+      callRetryCount: 1,
+      retryCallOnly: true,
+    };
+    try {
+      // Consume the one extra attempt durably before it can reach the desktop.
+      this.persist();
+    } catch (error) {
+      this.records[index] = record;
+      throw error;
+    }
+    this.drain();
+    return { accepted: true, status: "pending", callRetryCount: 1 };
   }
 
   deliveryAllowed(record, { call = false } = {}) {
@@ -414,6 +478,7 @@ class CompletionNotifications {
           this.setState(record, "calling");
           const call = await this.transport.call(this.contactFor(record), {
             signal: controller.signal,
+            requireIdle: record.retryCallOnly === true,
             onObservation: (state) => this.noteCallObservation(record, "answer_detection", state),
             authorize: () =>
               !controller.signal.aborted && this.deliveryAllowed(record, { call: true }),
@@ -423,6 +488,15 @@ class CompletionNotifications {
             ? call.status
             : "unavailable";
           record.callReason = /^[a-z_]{1,64}$/.test(call.reason || "") ? call.reason : undefined;
+          record.callAttempt = {
+            started: call.attempt?.started === true,
+            ringingObserved: call.attempt?.ringingObserved === true,
+            answeredObserved: call.attempt?.answeredObserved === true || call.status === "answered",
+            unknownObserved: call.attempt?.unknownObserved !== false,
+          };
+          record.callCompletedAt = this.now();
+          if (!record.retryCallOnly && record.callStatus === "unanswered")
+            this.retryEligibleIds.add(record.id);
           this.persist();
           if (
             call.status === "answered" &&
@@ -497,6 +571,8 @@ class CompletionNotifications {
       }
       if (this.stopped || this.settings.mode === "off" || !this.context()?.away)
         return this.setState(record, "held", "notifications_inactive");
+      // This explicit retry already has a complete verified DM. Never replay it.
+      if (record.retryCallOnly) return this.setState(record, "messaged");
       const parts = messageParts(record);
       for (let index = record.sentParts; index < parts.length; index++) {
         if (this.stopped || this.settings.mode === "off" || !this.context()?.away)

@@ -28,15 +28,30 @@ export interface HandsFreeState {
     warning?: string;
     hasMore?: boolean;
   };
-  target: { kind: string; spoken: string; mode: string; exes: string; contactAlias: string };
+  target: {
+    kind: string;
+    spoken: string;
+    mode: string;
+    exes: string;
+    contactAlias: string;
+    orchestrator?: OrchestratorVoiceStatus;
+  };
   pipeline: {
     stage: string;
     timings: { transcription?: number; cleanup?: number; send?: number };
     lastTimings?: { transcription?: number; cleanup?: number; send?: number };
+    captureBudget?: { remainingMs: number; remainingBytes: number };
   };
   selectedConversation: string;
   conversations: { id: string; kind: string; sessionId: string; project: string }[];
   items: ReadbackItem[];
+}
+
+export interface OrchestratorVoiceStatus {
+  mode: "new-request" | "answer" | "blocked";
+  questionCount: number;
+  question: { requestId: string; questionId: string; text: string } | null;
+  admission: { requestId: string; acceptedAt: number } | null;
 }
 
 export interface ApprovedContact {

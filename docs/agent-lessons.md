@@ -4,6 +4,85 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Paste target lookups must not race a clock, October 11, 2026
+
+- **Cue:** dictation fails with "The selected chat editor is unavailable" while
+  that editor is open, or a plain target such as Notepad is skipped and the text
+  lands in whatever window had focus. Both happen only when dictation starts
+  outside the target.
+- **Cause and fix:** `_findWindowsTargetWindowsByExe` started PowerShell for
+  every paste, read the path of every running process and was killed after one
+  second. With about 470 processes it needed about 1.17 seconds, so it returned
+  no windows every time and the paste fell back to the captured foreground
+  window. An empty answer also means "that app is not running", so nothing told
+  the two apart and nothing was logged. The fast-paste helper now answers
+  `--find-windows` and `--window-info` (capability `window-lookup-v1`) in about
+  12 ms. Without that capability the PowerShell fallback asks for the target
+  processes by name, about 300 ms, inside a five-second budget. A lookup that
+  fails or times out is logged as `Windows target lookup failed`.
+- **Evidence:** the October 11 evening debug log shows the target set to Claude
+  Code at 19:33:02 local and two `Paste failed` entries after it; successful
+  pastes in that session took 2.1 to 2.8 seconds. Replaying the old script with
+  the app's own spawn arguments took 1,159 to 1,193 ms and was killed in five of
+  five runs under the old limit. `test/helpers/clipboardWindowsLookup.test.js`
+  failed nine tests before the change and passes twelve, including the built
+  helper compared with the real PowerShell fallback. A read-only run of the real
+  routing decision with the Claude Code target and no captured editor window
+  found the editor in 42 ms natively and 341 ms through PowerShell. This is not
+  a live voice test; the running app was not restarted.
+- **Next time:** time a helper script with the app's own spawn arguments before
+  trusting its timeout, and search the debug log for
+  `Windows target lookup failed`. Prebuilt helpers come from upstream and lack
+  `window-lookup-v1`; `scripts/build-windows-fast-paste.js` compiles locally to
+  add it and finds Visual Studio through `vswhere` when `cl` is not on PATH.
+
+## Filesystem watcher fixture teardown, October 9, 2026
+
+- **Cue:** the full Electron-as-Node suite stalls in the Cursor filesystem
+  watcher test while the same three tests pass under Node.
+- **Cause and fix:** the fixture registered recursive temporary-directory removal
+  before closing its watcher. Under Electron 41 on Windows that order reproduced
+  a failed test followed by a busy hang. Keep cleanup in one callback: stop the
+  watcher first, then remove its synthetic directory. Use an optional watcher
+  reference so early setup failure still cleans up safely.
+- **Evidence:** `test/helpers/cursorReadbackWatcher.test.js`; the original
+  isolated Electron probe timed out, a detached cleanup-order copy passed, and the
+  final test file passed all three tests under Electron-as-Node. This is fixture
+  lifecycle evidence, not a change or live test of the application's watcher.
+- **Next time:** inspect watcher and directory teardown order before assuming a
+  stuck Electron test spawned a GUI or rebuilding SQLite for a different ABI.
+  Run required database tests with the installed Electron ABI rather than
+  replacing the native module while the voice app is in use.
+
+The ZIP fallback fixtures had a separate teardown race: their archive input
+streams were still open when synchronous recursive removal ran immediately after
+extraction completion or rejection. `test/helpers/extractArchive.test.js` now
+awaits bounded asynchronous temporary-directory removal. The original Electron
+fixtures reproduced two cleanup failures; a detached cleanup-only change and the
+final test file passed all five tests. Extraction assertions and product archive
+code are unchanged. Prefer awaited cleanup while stream close callbacks can
+still be pending, and keep any retries bounded to the synthetic fixture directory.
+
+## Launch checkout dependency drift, October 3, 2026
+
+- **Cue:** OpenWhispr is closed or its renderer cannot load after source integration;
+  Vite reports an unresolved `remark-gfm` import in `MarkdownRenderer.tsx`.
+- **Cause and fix:** the canonical checkout's installed dependencies did not match
+  its current manifests: `remark-gfm` and `emojibase-data` were missing, with older
+  Tiptap and Electron versions. `npm.cmd install --no-audit --no-fund` synchronized
+  the installation without changing either manifest. Check required runtime
+  binaries separately when npm reports skipped lifecycle scripts; the existing
+  Electron and FFmpeg installers completed successfully during this recovery.
+- **Evidence:** `npm.cmd ls --depth=0` and `npm.cmd run build:renderer` passed after
+  repair, the authenticated local `/v1/health` returned `ok: true`,
+  and the normal development launch logged `Microphone capture prepared` and
+  `Recording started with microphone`. These establish startup/capture recovery;
+  spoken-command recognition and physical readback still require a real voice test.
+- **Next time:** validate dependencies and the renderer in the actual launch
+  checkout after integrating source. Passing checks in a separate checkout does
+  not synchronize the canonical installation. Verify the renderer is available
+  before launching development Electron, and preserve the existing audio profile.
+
 ## Cross-platform Windows fixtures, October 3, 2026
 
 Ubuntu CI exposed two tests that assumed Windows: Discord contact selection and
@@ -593,6 +672,18 @@ API compatibility or live field behavior.
 
 ## Discord availability priority and confirmed message delivery (October 3, 2026)
 
+**October 8 regression check:** When pushed readback does not execute in a
+test, initialize its queue ref to `null` and inject the real
+`createPriorityReadbackQueue`; a truthy legacy array bypasses the scheduler.
+Queue activity must report transitions, and the idle transition must carry the
+finished item's generation. Otherwise empty initialization/duplicate idle
+notifications can schedule rearm, and old work can rearm after cancellation.
+`pushedReadback.test.js`, `priorityReadbackQueue.test.js`,
+`alwaysListeningRestart.test.js` and `relayReadbackIntegration.test.js` passed
+43 targeted synthetic checks, including the actual rearm callback with fake
+timers. Verified-send fixtures require `receiptVerified: true`; retain the
+production uncertain-delivery guard. These checks do not establish live audio.
+
 A hardcoded availability question can still wait behind an ordinary renderer
 readback. Give the verified call conversation priority, defer the original
 readback with its existing cancellation token, and hold ordinary playback while
@@ -632,3 +723,20 @@ tests cover these guards. The follow-up hearing-check question was later confirm
 posted by both the user's screenshot and the matching verified receipt. This
 proves actual message submission; a live missed-call fallback was not separately
 exercised. The original uncertain test remains unreplayed.
+
+## Always-listening retries must exclude normal audio waits (October 9, 2026)
+
+Waiting for spoken readback or an existing start/stop transition is not a failed
+microphone restart. Preserve the rearm attempt count while those guards are held;
+increment it only for an actual unavailable state or failed start. Otherwise a
+long reply can exhaust recovery before the next microphone start is attempted,
+leaving the listener off after a temporary start failure. Two actual-callback
+regressions fail before this correction and pass after it; the focused restart,
+watchdog and readback checks pass 48 tests. Typecheck, renderer build and scoped
+lint also pass. The running development app automatically recycled a silent
+capture at 120 seconds and rearmed 900 ms later after the patch loaded. This does
+not prove the cause of the user's earlier intermittent stop or physical speech
+acceptance. Preserve the separate 30-minute / 64 MiB safety pause and never
+discard an unmeasurable capture on the assumption that it is silent. Log idle age
+from the value computed before clearing the capture timer, which resets its
+start timestamp.

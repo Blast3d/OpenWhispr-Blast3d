@@ -14,6 +14,12 @@ import UpcomingMeetings from "./UpcomingMeetings";
 import { useSettingsStore } from "../stores/settingsStore";
 import { effectiveLocalHistoryEnabled } from "../stores/policyRules";
 import { usePolicyStore } from "../stores/policyStore";
+import {
+  useHistoryBrowser,
+  setHistoryFilters,
+  loadOlderTranscriptions,
+  initializeTranscriptions,
+} from "../stores/transcriptionStore";
 
 const EMPTY_PREVIEW_WIDTHS = ["w-full", "w-4/5", "w-3/5"];
 
@@ -54,6 +60,7 @@ export default function HistoryView({
 }: HistoryViewProps) {
   const { t } = useTranslation();
   const locale = useUiLocale();
+  const browser = useHistoryBrowser();
   const personalDataRetentionEnabled = useSettingsStore((s) => s.dataRetentionEnabled);
   const dataRetentionEnabled = usePolicyStore((policyState) =>
     effectiveLocalHistoryEnabled(policyState, personalDataRetentionEnabled)
@@ -97,6 +104,55 @@ export default function HistoryView({
   return (
     <div className="px-4 pt-4 pb-6">
       <div className="mx-auto max-w-5xl">
+        <div className="mb-4 flex flex-wrap gap-3 items-end" aria-label="History filters">
+          <label className="flex-1 min-w-48 text-xs">
+            Search dictation text
+            <input
+              dir="auto"
+              type="search"
+              value={browser.search}
+              maxLength={500}
+              className="mt-1 w-full rounded border border-border bg-background px-3 py-2 text-sm"
+              onChange={(event) =>
+                void setHistoryFilters({ search: event.target.value }).catch(() => {})
+              }
+            />
+          </label>
+          <label className="text-xs">
+            Date range
+            <select
+              value={browser.dateRange}
+              className="mt-1 block rounded border border-border bg-background px-3 py-2 text-sm"
+              onChange={(event) =>
+                void setHistoryFilters({
+                  dateRange: event.target.value as "all" | "today" | "week",
+                }).catch(() => {})
+              }
+            >
+              <option value="all">All dates</option>
+              <option value="today">Today</option>
+              <option value="week">Last 7 days</option>
+            </select>
+          </label>
+          <Button
+            variant="outline"
+            disabled={browser.loading}
+            onClick={() => void initializeTranscriptions().catch(() => {})}
+          >
+            Newest results
+          </Button>
+        </div>
+        {browser.error && (
+          <p role="alert" className="mb-3 text-sm text-destructive">
+            {browser.error}
+          </p>
+        )}
+        {browser.windowShifted && (
+          <p role="status" className="mb-3 text-xs text-muted-foreground">
+            Showing a window of up to 500 results. Load older pages to continue, or return to newest
+            results.
+          </p>
+        )}
         {!useCleanupModel && !aiCTADismissed && (
           <div className="mb-3 relative rounded-lg border border-primary/20 bg-primary/5 dark:bg-primary/10 p-3">
             <button
@@ -235,6 +291,17 @@ export default function HistoryView({
             />
           </div>
         </div>
+      </div>
+      <div className="mt-4 flex justify-center">
+        {browser.hasMore && (
+          <Button
+            variant="outline"
+            disabled={browser.loading}
+            onClick={() => void loadOlderTranscriptions().catch(() => {})}
+          >
+            {browser.loading ? "Loading older results…" : "Load older results"}
+          </Button>
+        )}
       </div>
     </div>
   );

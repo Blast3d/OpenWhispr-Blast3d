@@ -14,6 +14,8 @@ For the original-versus-fork comparison, see [Collaborator features](../COLLABOR
 
 ## Find what you need
 
+- [Browse older dictations](#browse-older-dictations)
+- [Voice recipient and capture safety status](#voice-recipient-and-capture-safety-status)
 - [Start and use dictation](#start-and-use-dictation)
 - [Record the development terminal](#record-the-development-terminal)
 - [Choose speech, cleanup, and readback models](#choose-speech-cleanup-and-readback-models)
@@ -25,6 +27,59 @@ For the original-versus-fork comparison, see [Collaborator features](../COLLABOR
 - [Stop the app completely](#stop-the-app-completely)
 - [Recovery and troubleshooting](#recovery-and-troubleshooting)
 - [Private data and safe updates](#private-data-and-safe-updates)
+
+## Browse older dictations
+
+The October 9, 2026 source update adds **Search dictation text**, **Date range**,
+**Load older results**, and **Newest results** to History. Search matches literal
+text, including `%` and `_`; it searches saved dictations beyond the visible page.
+The existing discarded-recording toggle combines with these filters. Deleted
+dictations remain excluded.
+
+Each page contains at most 50 results, ordered by timestamp and ID. Continue
+loading older pages past 500 results: the screen keeps a window of at most 500
+rows and shows a notice when newer rows leave that window. **Newest results**
+returns to the first page with your current filters. Changing a filter starts
+again at the newest matching page. A page that finishes after a filter change
+cannot replace the newer results.
+
+**Today** uses the computer's local calendar day. **Last 7 days** includes today
+and the preceding six local calendar days. **All dates** removes the date filter.
+These filters affect browsing; they do not change retention or saved audio.
+
+## Voice recipient and capture safety status
+
+When Orchestrator is the send target, the status strip shows whether the next
+voice submission starts a new OpenWhispr request or answers the one pending
+question. An answer preview includes the question text, request ID and question
+ID. More than one question blocks voice submission; review the pending requests
+until one question remains. The recipient is checked again when submitting, so
+a preview is current information rather than a reservation of that question.
+
+After a matching successful gateway admission, **Copy admission ID** copies only
+that request ID. Admission means the gateway accepted the request; final replies
+arrive separately. Failed or uncertain admission responses expose no new copyable
+receipt. The receipt stays in this app session and does not resend a task.
+
+Governed hands-free captures show their remaining safety time and memory in the
+status strip. The existing limits remain 30 minutes and 64 MiB. The countdown is
+separate from quiet-interval completion and does not trigger sending. At a safety
+pause, the recovery notice now identifies **Duration limit (30 minutes)** or
+**Memory limit (64 MiB)**. Read the recovery location or save-failure instructions,
+then use Retry or the dictation hotkey as directed. Captured audio is preserved
+through the existing recovery path and is not transcribed or sent by this pause.
+
+In **Settings > General > Audio profile**, **Check Home microphone** and **Check
+Away microphone** inspect the currently available input names. A check reports
+zero, one or multiple prefix matches, hidden names, or unavailable device access.
+Use the existing permission controls if names are hidden, and the microphone
+selector if matches are ambiguous. Use the Home/Away buttons to activate a
+profile. A name match does not verify audibility or an active Discord call.
+
+These additions are validated with automated database, state, capture and renderer
+fixtures. The normal voice app was not restarted for this update. Load the source
+through your usual development launch when you are ready; real microphone,
+spoken-command and audible-readback confirmation remain separate checks.
 
 ## Start and use dictation
 
@@ -500,6 +555,13 @@ ordinary in-memory history does not. If a saved entry is damaged, the app preser
 it and loads healthy replies around it. **Continue loading saved replies** checks
 the next group. A warning tells you when entries could not be loaded; no damaged
 copy is automatically deleted. Storage warnings need attention.
+
+For a task with reviewed skill instructions, open the Brain dashboard's
+**Skill packs** page, select `openwhispr`, review and load the selection, then
+choose **Copy OpenWhispr request**. Send that exact text to the selected
+Orchestrator target. The copied prefix selects the plan for one request; changed
+tasks or stale instructions require a new review. The gateway must be running.
+See the Orchestrator project's `docs/skill-packs.md` for the complete workflow.
 
 Orchestrator replies recovered after an app restart are saved to the inbox
 without automatic readback. Use **Replay** to hear a recovered reply. Its saved

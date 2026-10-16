@@ -12,6 +12,7 @@
 
 const { spawnSync } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 const isWindows = process.platform === "win32";
@@ -53,7 +54,7 @@ function isBinaryUpToDate() {
   }
 }
 
-function supportsSelectionCopy(binaryPath) {
+function hasCapability(binaryPath, capability) {
   // The capability probe executes the binary, which is only possible on
   // Windows itself; when cross-packaging, trust the downloaded artifact.
   if (process.platform !== "win32") {
@@ -64,9 +65,51 @@ function supportsSelectionCopy(binaryPath) {
       stdio: "pipe",
       windowsHide: true,
     });
-    return result.status === 0 && result.stdout.toString().includes("selection-copy-v1");
+    return result.status === 0 && result.stdout.toString().split(/\s+/).includes(capability);
   } catch {
     return false;
+  }
+}
+
+function supportsSelectionCopy(binaryPath) {
+  return hasCapability(binaryPath, "selection-copy-v1");
+}
+
+// Optional: without it the app finds paste targets through PowerShell, which
+// is slower but correct. Prebuilt releases come from upstream and may predate
+// it, so only a local build can be relied on to add it.
+function supportsWindowLookup(binaryPath) {
+  return hasCapability(binaryPath, "window-lookup-v1");
+}
+
+// Visual Studio's compiler is normally on PATH only inside a developer prompt.
+// Its environment script makes a plain shell (npm run dev) able to build too.
+function findVisualStudioEnvironment() {
+  const programFiles = process.env["ProgramFiles(x86)"];
+  if (!programFiles) return null;
+  const vswhere = path.join(programFiles, "Microsoft Visual Studio", "Installer", "vswhere.exe");
+  if (!fs.existsSync(vswhere)) return null;
+  try {
+    const result = spawnSync(
+      vswhere,
+      [
+        "-latest",
+        "-products",
+        "*",
+        "-requires",
+        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+        "-property",
+        "installationPath",
+      ],
+      { stdio: "pipe", windowsHide: true }
+    );
+    const installation =
+      result.status === 0 ? result.stdout.toString().split(/\r?\n/)[0].trim() : "";
+    const vcvars =
+      installation && path.join(installation, "VC", "Auxiliary", "Build", "vcvars64.bat");
+    return vcvars && fs.existsSync(vcvars) ? vcvars : null;
+  } catch {
+    return null;
   }
 }
 
@@ -126,6 +169,11 @@ function tryCompile() {
 
   log("Attempting local compilation...");
 
+  const vcvars = findVisualStudioEnvironment();
+  // Object files go to the temp directory rather than the project root. The
+  // separator is doubled because a single backslash would escape the closing
+  // quote on the compiler's command line.
+  const objectDir = `${os.tmpdir()}${path.sep}${path.sep}`;
   const compilers = [
     {
       name: "MSVC",
@@ -133,6 +181,13 @@ function tryCompile() {
       useShell: true,
       getCommand: () =>
         `cl /O2 /nologo ${quotePath(cSource)} /Fe:${quotePath(outputBinary)} user32.lib`,
+    },
+    {
+      name: "MSVC (Visual Studio environment)",
+      unavailable: !vcvars,
+      useShell: true,
+      getCommand: () =>
+        `call ${quotePath(vcvars)} >nul 2>&1 && cl /O2 /nologo ${quotePath(cSource)} /Fe:${quotePath(outputBinary)} /Fo${quotePath(objectDir)} user32.lib`,
     },
     {
       name: "MinGW-w64",
@@ -153,12 +208,12 @@ function tryCompile() {
   for (const compiler of compilers) {
     log(`Trying ${compiler.name}...`);
 
-    const checkResult = spawnSync(compiler.check.command, compiler.check.args, {
-      stdio: "pipe",
-      shell: true,
-    });
+    // Through a shell, a missing compiler is a non-zero exit, not a spawn error.
+    const checkResult = compiler.check
+      ? spawnSync(compiler.check.command, compiler.check.args, { stdio: "pipe", shell: true })
+      : { status: compiler.unavailable ? 1 : 0 };
 
-    if (checkResult.status !== 0 && checkResult.error) {
+    if (checkResult.status !== 0 || checkResult.error) {
       log(`${compiler.name} not found, trying next...`);
       continue;
     }
@@ -199,17 +254,29 @@ async function main() {
   ensureDir(outputDir);
 
   if (isBinaryUpToDate()) {
-    log("Binary is up to date, skipping build");
+    if (supportsWindowLookup(outputBinary)) {
+      log("Binary is up to date, skipping build");
+      return;
+    }
+    log("Binary works but lacks window-lookup-v1; a local build would add it");
+    if (!tryCompile()) {
+      log("Keeping the existing binary; paste targets will be found through PowerShell");
+    }
     return;
   }
 
   const downloaded = await tryDownload();
-  if (downloaded) {
+  if (downloaded && supportsWindowLookup(outputBinary)) {
     return;
   }
 
   const compiled = tryCompile();
   if (compiled) {
+    return;
+  }
+
+  if (downloaded) {
+    log("Using the prebuilt binary; paste targets will be found through PowerShell");
     return;
   }
 

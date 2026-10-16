@@ -30,6 +30,7 @@ import { followsSystemDefaultMic } from "./micSelectionRecovery";
 import { isCacheableMicrophoneResolution, resolvePreferredMicrophone } from "./microphoneSelection";
 import { isStaleDeviceError } from "./staleMicDevice";
 import { shouldSaveDiscardedRecording } from "./discardedRecording";
+import { captureSafetyDescription } from "../utils/captureSafety";
 import {
   ANALYTICS_COUNTER_VERSION,
   countSpokenWords,
@@ -1887,8 +1888,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this.onError?.({
         title: "Listening paused at the recording safety limit",
         description: result.success
-          ? `Nothing was transcribed or sent. Recovery audio: ${result.folderPath || "no audio captured"}. Press Retry or your dictation hotkey to resume.`
-          : `Nothing was sent. Captured audio remains in memory; do not close the app. Free disk space and press Retry to save it. ${result.error}`,
+          ? `${captureSafetyDescription(reason)} Nothing was transcribed or sent. Recovery audio: ${result.folderPath || "no audio captured"}. Press Retry or your dictation hotkey to resume.`
+          : `${captureSafetyDescription(reason)} Nothing was sent. Captured audio remains in memory; do not close the app. Free disk space and press Retry to save it. ${result.error}`,
       });
       return result.success;
     })();

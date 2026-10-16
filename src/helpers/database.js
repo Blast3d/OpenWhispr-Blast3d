@@ -1876,6 +1876,70 @@ class DatabaseManager {
     }
   }
 
+  getTranscriptionPage(options = {}) {
+    if (!options || typeof options !== "object" || Array.isArray(options))
+      throw new Error("Invalid history options");
+    const { cursor = null, search = "", includeDiscarded = false, from, until } = options;
+    if (typeof search !== "string" || search.length > 500)
+      throw new Error("History search must be at most 500 characters");
+    const validTimestamp = (value) =>
+      typeof value === "string" &&
+      value.length <= 35 &&
+      /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})?$/.test(value) &&
+      Number.isFinite(Date.parse(value));
+    if (
+      cursor !== null &&
+      (!cursor ||
+        typeof cursor !== "object" ||
+        Array.isArray(cursor) ||
+        !Number.isSafeInteger(cursor.id) ||
+        cursor.id < 1 ||
+        !validTimestamp(cursor.timestamp))
+    )
+      throw new Error("Invalid history cursor");
+    if (
+      (from !== undefined && !validTimestamp(from)) ||
+      (until !== undefined && !validTimestamp(until))
+    )
+      throw new Error("Invalid history date bounds");
+    if (from && until && Date.parse(from) >= Date.parse(until))
+      throw new Error("Invalid history date range");
+    const conditions = ["deleted_at IS NULL", "julianday(timestamp) IS NOT NULL"];
+    const values = [];
+    if (includeDiscarded !== true) conditions.push("status != 'discarded'");
+    if (search) {
+      conditions.push("text LIKE ? ESCAPE '\\'");
+      values.push(`%${search.replace(/[\\%_]/g, "\\$&")}%`);
+    }
+    if (from) {
+      conditions.push("julianday(timestamp) >= julianday(?)");
+      values.push(from);
+    }
+    if (until) {
+      conditions.push("julianday(timestamp) < julianday(?)");
+      values.push(until);
+    }
+    if (cursor) {
+      conditions.push(
+        "(julianday(timestamp) < julianday(?) OR (julianday(timestamp) = julianday(?) AND id < ?))"
+      );
+      values.push(cursor.timestamp, cursor.timestamp, cursor.id);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM transcriptions WHERE ${conditions.join(" AND ")} ORDER BY julianday(timestamp) DESC, id DESC LIMIT 51`
+      )
+      .all(...values);
+    const items = rows.slice(0, 50);
+    const last = items.at(-1);
+    const hasMore = rows.length > 50;
+    return {
+      items,
+      hasMore,
+      nextCursor: hasMore ? { timestamp: last.timestamp, id: last.id } : null,
+    };
+  }
+
   getTranscriptions(limit = 50, { includeDiscarded = false } = {}) {
     try {
       if (!this.db) {

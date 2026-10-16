@@ -4,6 +4,8 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+const { createPriorityReadbackQueue } = require("../../src/utils/priorityReadbackQueue.js");
+const { extractFunctionSource } = require("./harness/functionSource");
 
 // Run the actual hook callbacks with controlled audio/IPC boundaries. No mic,
 // Electron window, model, or user settings are accessed by these regressions.
@@ -11,9 +13,6 @@ const source = fs.readFileSync(
   path.join(__dirname, "../../src/hooks/useAudioRecording.js"),
   "utf8"
 );
-const start = source.indexOf("  const speakTargetResponseText =");
-const end = source.indexOf("  const startHandsFreeAutoStop =", start);
-assert.ok(start >= 0 && end > start, "readback callback test seam exists");
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 test("renderer carries helper voice role through FIFO without tagging the main reply", async () => {
@@ -56,7 +55,9 @@ function harness(initialState = {}, overrides = {}) {
     responseReadbackGenerationRef: { current: 0 },
     responseReadbackTokensRef: { current: { response: {}, discord: {} } },
     responseReadbackWaitingRef: { current: false },
-    responseReadbackQueueRef: { current: [] },
+    responseReadbackQueueRef: { current: null },
+    completionConversationRef: { current: false },
+    createPriorityReadbackQueue,
     responseReadbackDrainingRef: { current: false },
     activeReadbackRef: { current: null },
     window: { electronAPI: {} },
@@ -125,7 +126,9 @@ function harness(initialState = {}, overrides = {}) {
     context
   );
   vm.runInNewContext(
-    source.slice(start, end) + "\nglobalThis.push = speakPushedTargetResponse;",
+    `const speakTargetResponseText = (${extractFunctionSource(source, "speakTargetResponseText")});\n` +
+      `const speakPushedTargetResponse = (${extractFunctionSource(source, "speakPushedTargetResponse")});\n` +
+      "globalThis.push = speakPushedTargetResponse;",
     context
   );
   return {
@@ -151,6 +154,98 @@ function harness(initialState = {}, overrides = {}) {
     },
   };
 }
+
+function withRealRearm(h) {
+  const timers = new Map();
+  let id = 0;
+  let starts = 0;
+  const sleep = h.context.setTimeout;
+  Object.assign(h.context, {
+    alwaysListeningRestartTimerRef: { current: null },
+    alwaysListeningRestartGenerationRef: { current: 0 },
+    ALWAYS_LISTENING_RESTART_DELAY_MS: 900,
+    READBACK_INTERRUPT_REARM_DELAY_MS: 150,
+    REARM_RETRY_DELAY_MS: 500,
+    REARM_MAX_ATTEMPTS: 3,
+    resolveRearmAction: () => ({ action: "start" }),
+    setTimeout(fn, delay) {
+      if (delay === 250) return sleep(fn);
+      timers.set(++id, fn);
+      return id;
+    },
+    clearTimeout(timer) { timers.delete(timer); },
+    async performStartRecording() {
+      starts++;
+      h.context.clearAlwaysListeningRestart();
+      return true;
+    },
+  });
+  vm.runInNewContext(
+    `globalThis.clearAlwaysListeningRestart = (${extractFunctionSource(source, "clearAlwaysListeningRestart")});\n` +
+      `globalThis.scheduleAlwaysListeningRestart = (${extractFunctionSource(source, "scheduleAlwaysListeningRestart")});`,
+    h.context
+  );
+  return {
+    timers,
+    starts: () => starts,
+    async fire() {
+      const [timer, callback] = timers.entries().next().value;
+      timers.delete(timer);
+      await callback();
+    },
+  };
+}
+
+test("real rearm timer starts dictation once after two queued speech completions", async () => {
+  const finishes = [];
+  const h = harness({}, { speakFeedback: () => new Promise((resolve) => finishes.push(resolve)) });
+  const rearm = withRealRearm(h);
+  h.push("First", "codex");
+  h.push("Second", "discord");
+  await flush();
+  assert.equal(rearm.timers.size, 0);
+  finishes.shift()();
+  await flush();
+  assert.equal(rearm.timers.size, 0);
+  finishes.shift()();
+  await flush();
+  assert.equal(rearm.timers.size, 1);
+  await rearm.fire();
+  assert.equal(rearm.starts(), 1);
+  assert.equal(rearm.timers.size, 0);
+});
+
+test("real rearm ignores an invalidated reply but accepts new-generation work", async () => {
+  const h = harness({ isProcessing: true });
+  const rearm = withRealRearm(h);
+  h.push("Old", "codex");
+  await flush();
+  h.interrupt();
+  h.state.isProcessing = false;
+  await h.tick();
+  assert.equal(rearm.timers.size, 0);
+  h.push("New", "codex");
+  await flush();
+  assert.deepEqual(h.spoken, ["New"]);
+  assert.equal(rearm.timers.size, 1);
+  await rearm.fire();
+  assert.equal(rearm.starts(), 1);
+});
+
+test("readback-off still rearms once; soft pause cancels a pending real timer", async () => {
+  const h = harness({ isProcessing: true });
+  const rearm = withRealRearm(h);
+  h.push("Unread", "codex");
+  await flush();
+  h.setSettings({ spokenFeedbackEnabled: false });
+  h.state.isProcessing = false;
+  await h.tick();
+  assert.equal(rearm.timers.size, 1);
+  h.pause(true);
+  assert.equal(rearm.timers.size, 0);
+  assert.equal(rearm.starts(), 0);
+  assert.deepEqual(h.spoken, []);
+});
 
 test("incoming readback preserves an utterance that already heard speech", async () => {
   const h = harness({ isRecording: true });

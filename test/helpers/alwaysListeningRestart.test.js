@@ -80,6 +80,43 @@ test("a false startup result retries and recovers without a hotkey", async () =>
   assert.equal(h.timers.size, 0);
 });
 
+test("waiting for long readback preserves retries for a delayed microphone start", async () => {
+  for (const guard of ["alwaysListeningOutputInFlightRef", "responseReadbackWaitingRef"]) {
+    let ready = false;
+    const h = harness(async () => ready);
+    h.context[guard].current = true;
+    h.context.schedule("idle");
+    for (let i = 0; i < 10; i++) await h.tick();
+    assert.equal(h.attempts(), 0);
+
+    h.context[guard].current = false;
+    await h.tick();
+    assert.equal(h.attempts(), 1);
+    assert.equal(h.timers.size, 1);
+    ready = true;
+    await h.tick();
+    assert.equal(h.attempts(), 2);
+    assert.equal(h.timers.size, 0);
+  }
+});
+
+test("waiting for another capture transition does not exhaust recovery retries", async () => {
+  for (const guard of ["startLockRef", "stopLockRef"]) {
+    let ready = false;
+    const h = harness(async () => ready);
+    h.context[guard].current = true;
+    h.context.schedule("idle");
+    for (let i = 0; i < 10; i++) await h.tick();
+    h.context[guard].current = false;
+    await h.tick();
+    assert.equal(h.timers.size, 1);
+    ready = true;
+    await h.tick();
+    assert.equal(h.attempts(), 2);
+    assert.equal(h.timers.size, 0);
+  }
+});
+
 test("a thrown start is caught and retry attempts are bounded", async () => {
   const h = harness(async () => {
     throw new Error("Microphone temporarily unavailable");

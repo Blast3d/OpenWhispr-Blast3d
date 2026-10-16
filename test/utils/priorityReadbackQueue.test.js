@@ -3,6 +3,30 @@ const assert = require("node:assert/strict");
 const load = () => import("../../src/utils/priorityReadbackQueue.js");
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
+test("activity signals only transitions and identifies the work that became idle", async () => {
+  const { createPriorityReadbackQueue } = await load();
+  const events = [];
+  const releases = [];
+  const queue = createPriorityReadbackQueue({
+    run: () => new Promise((resolve) => releases.push(resolve)),
+    onActivity: (event) => events.push(event),
+  });
+  queue.setHeld(false);
+  assert.deepEqual(events, []);
+  const first = { id: "one", generation: 1 };
+  const second = { id: "two", generation: 2 };
+  queue.push(first);
+  queue.push(second);
+  assert.deepEqual(events.map((event) => event.waiting), [true]);
+  releases.shift()("read");
+  await flush();
+  assert.deepEqual(events.map((event) => event.waiting), [true]);
+  releases.shift()("read");
+  await flush();
+  assert.deepEqual(events.map((event) => event.waiting), [true, false]);
+  assert.equal(events[1].item, second);
+});
+
 test("greeting preempts an ordinary wait, preserves FIFO and holds replies while the user answers", async () => {
   const { createPriorityReadbackQueue } = await load();
   const started = [];

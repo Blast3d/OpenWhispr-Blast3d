@@ -69,9 +69,9 @@ function fixture(t, options = {}) {
       on: (key, fn) => listeners.set(key, fn),
     },
     transport: {
-      call: async () => {
+      call: async (...args) => {
         calls.push("call");
-        return { status: "answered", token: "connection" };
+        return options.call ? options.call(...args) : { status: "answered", token: "connection" };
       },
       verifyCall: async () =>
         options.verifyCall ? options.verifyCall() : { status: "answered", token: "connection" },
@@ -263,4 +263,31 @@ test("project trigger keeps turn finals in the inbox and admits one explicit rep
   assert.equal(f.runtime.status().settings.trigger, "project");
   const stored = createStore(path.join(f.directory, "completion-notifications.json")).load();
   assert.equal(stored.settings.trigger, "project");
+});
+
+test("runtime exposes one explicit retry while retaining the already verified full DM", async (t) => {
+  const f = fixture(t, {
+    call: async () => ({
+      status: "unanswered",
+      attempt: {
+        started: true,
+        ringingObserved: true,
+        answeredObserved: false,
+        unknownObserved: false,
+      },
+    }),
+  });
+  f.runtime.configure({ mode: "call", contactAlias: "self", trigger: "project" });
+  f.runtime.submit({ id: "project:retry:final", text: "Verified audit result" });
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(f.runtime.retryCall({ id: "project:retry:final" }).accepted, true);
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.messages.length, 1);
+  assert.equal(
+    createStore(path.join(f.directory, "completion-notifications.json")).load().records[0]
+      .callRetryCount,
+    1
+  );
 });

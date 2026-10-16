@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { Button } from "./ui/button";
+import OrchestratorVoiceStatus from "./OrchestratorVoiceStatus";
 import { useSettingsStore } from "../stores/settingsStore";
 import type {
   ApprovedContact,
@@ -14,6 +15,10 @@ const fieldClass =
   "mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus-visible:outline-primary";
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "The operation failed. Please retry.";
+const countdown = (ms: number) => {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
 
 export function HandsFreeStatusStrip({ state }: { state: HandsFreeState | null }) {
   if (!state) return null;
@@ -43,6 +48,15 @@ export function HandsFreeStatusStrip({ state }: { state: HandsFreeState | null }
           {stage}
         </span>
       </div>
+      {state.target.kind === "orchestrator" && state.target.orchestrator && (
+        <OrchestratorVoiceStatus status={state.target.orchestrator} />
+      )}
+      {state.pipeline.stage === "listening" && state.pipeline.captureBudget && (
+        <p role="status">
+          Capture safety budget: {countdown(state.pipeline.captureBudget.remainingMs)} remaining ·{" "}
+          {(state.pipeline.captureBudget.remainingBytes / 1024 / 1024).toFixed(1)} MiB remaining
+        </p>
+      )}
       <div
         className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1"
         title="Processing time after capture, not recording duration. Paste/send time does not confirm delivery."

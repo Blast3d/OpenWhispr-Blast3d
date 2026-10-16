@@ -315,6 +315,89 @@ test("unanswered call expires without invoking Disconnect", async () => {
   assert.ok(f.actions.every((action) => ["call", "status"].includes(action)));
 });
 
+test("explicit retry obtains fresh idle evidence before a new call", async () => {
+  const f = fixture([
+    { status: "idle", reason: "no_local_call" },
+    { status: "ringing", started: true, token: "a" },
+    { status: "answered", token: "a" },
+  ]);
+  const result = await f.transport.call(contact, { requireIdle: true, authorize: () => true });
+  assert.equal(result.status, "answered");
+  assert.deepEqual(f.actions, ["status", "call", "status"]);
+});
+
+test("retry refuses a ringing, answered, unavailable or ambiguous fresh snapshot", async () => {
+  for (const status of ["ringing", "answered", "unavailable", "unknown"]) {
+    const f = fixture([{ status, token: "a" }]);
+    const result = await f.transport.call(contact, { requireIdle: true, authorize: () => true });
+    assert.equal(result.status, "unavailable");
+    assert.equal(result.reason, "retry_call_not_idle");
+    assert.deepEqual(f.actions, ["status"]);
+  }
+});
+
+test("retry cancels after idle verification if policy changed or another call appeared", async () => {
+  let allowed = true;
+  const revoked = fixture([], {
+    desktop: async () => {
+      allowed = false;
+      return { status: "idle", reason: "no_local_call" };
+    },
+  });
+  assert.equal(
+    (
+      await revoked.transport.call(contact, {
+        requireIdle: true,
+        authorize: () => allowed,
+      })
+    ).reason,
+    "authorization_revoked"
+  );
+  assert.deepEqual(revoked.actions, ["status"]);
+  const raced = fixture([
+    { status: "idle", reason: "no_local_call" },
+    { status: "answered", token: "replacement" },
+  ]);
+  assert.equal(
+    (
+      await raced.transport.call(contact, {
+        requireIdle: true,
+        authorize: () => true,
+      })
+    ).reason,
+    "retry_call_not_started"
+  );
+  assert.deepEqual(raced.actions, ["status", "call"]);
+});
+
+test("started ringing followed by idle records verified no-answer proof", async () => {
+  const f = fixture([
+    { status: "ringing", started: true, token: "a" },
+    { status: "idle", reason: "no_local_call" },
+  ]);
+  const result = await f.transport.call(contact, { authorize: () => true });
+  assert.equal(result.status, "unanswered");
+  assert.deepEqual(result.attempt, {
+    started: true,
+    ringingObserved: true,
+    answeredObserved: false,
+    unknownObserved: false,
+  });
+});
+
+test("an unknown observation remains in retry proof even if subsequent snapshots ring", async () => {
+  const f = fixture([
+    { status: "unknown", started: true, token: "a" },
+    { status: "ringing", token: "a" },
+    { status: "ringing", token: "a" },
+  ]);
+  const result = await f.transport.call(contact, { authorize: () => true });
+  assert.equal(result.status, "unanswered");
+  assert.equal(result.attempt.started, true);
+  assert.equal(result.attempt.ringingObserved, true);
+  assert.equal(result.attempt.unknownObserved, true);
+});
+
 test("answer on final status poll wins over deadline", async () => {
   const f = fixture([
     { status: "ringing", started: true, token: "a" },

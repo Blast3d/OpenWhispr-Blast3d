@@ -37,3 +37,36 @@ export function resolveProfileMicrophone(devices, profile) {
 export function getProfilePiperOutputDevice(profile) {
   return getAudioProfile(profile)?.piperOutputDevice || "";
 }
+
+export async function inspectProfileMicrophone(profile, mediaDevices = navigator.mediaDevices) {
+  const config = getAudioProfile(profile);
+  if (!config) return { status: "unknown-profile", profile, matches: [] };
+  try {
+    const inputs = (await mediaDevices.enumerateDevices()).filter(
+      (device) => device.kind === "audioinput"
+    );
+    const prefix = config.microphoneLabelPrefix.toLowerCase();
+    const matches = inputs
+      .filter((device) =>
+        String(device.label || "")
+          .toLowerCase()
+          .startsWith(prefix)
+      )
+      .map((device) => device.label);
+    const status = inputs.some((device) => !device.label)
+      ? "unlabeled"
+      : matches.length > 1
+        ? "ambiguous"
+        : matches.length === 1
+          ? "unique"
+          : "missing";
+    return { status, profile, matches, expectedPrefix: config.microphoneLabelPrefix };
+  } catch {
+    return {
+      status: "unavailable",
+      profile,
+      matches: [],
+      expectedPrefix: config.microphoneLabelPrefix,
+    };
+  }
+}

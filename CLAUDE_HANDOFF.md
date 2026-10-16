@@ -1,5 +1,93 @@
 # OpenWhispr fork handoff
 
+## Windows paste target lookup, October 11, 2026
+
+Committed on branch `feat/voted-additions-and-paste-target-lookup` as
+`fix: find Windows paste targets without racing a PowerShell timeout`, on top of
+the October 9 additions, which that branch commits unchanged from the working
+tree. The change is confined to `src/helpers/clipboard.js`,
+`resources/windows-fast-paste.c`, `scripts/build-windows-fast-paste.js`, the
+capability check in `.github/workflows/build-windows-fast-paste.yml` and the new
+`test/helpers/clipboardWindowsLookup.test.js`.
+
+Finding the configured auto-send target's window no longer races a one-second
+PowerShell timeout. The fast-paste helper gained two read-only queries behind the
+capability `window-lookup-v1`. `clipboard.js` uses them when the helper
+advertises it, and otherwise falls back to PowerShell with a by-name process
+query and a five-second budget. Failed lookups are written to the debug log.
+Paste, focus and Enter behaviour, target semantics and the "selected chat editor
+is unavailable" guard are unchanged. The
+[lesson](docs/agent-lessons.md#paste-target-lookups-must-not-race-a-clock-october-11-2026)
+has the cause and evidence.
+
+`resources/bin/windows-fast-paste.exe` is git-ignored and was rebuilt locally by
+the build script, which now finds Visual Studio through `vswhere`. A prebuilt
+helper from `npm.cmd run download:windows-fast-paste` still works; it only lacks
+the fast lookup. Pushing the C source to `main` triggers the fast-paste workflow,
+which builds the helper and updates this fork's `windows-fast-paste-v2.0.0`
+release.
+
+Validation: 145 tests in the eleven clipboard and paste files and the full
+plain-Node suite (5,268 passed, 265 skipped, one todo, 5,534 total) passed with
+zero failures. Typecheck passed, lint kept its existing warnings, Prettier and
+`git diff --check` are clean. The Electron-ABI suite and the renderer build were
+not run; neither renderer nor database code changed.
+
+The running app was not restarted and still uses the old lookup. Next safe live
+check, coordinated with Jacob: restart, say a target command for Notepad and then
+for Claude Code, dictate with a different window focused each time, and confirm
+the text lands in the target. `Paste timing` in the debug log should fall from
+about two seconds.
+
+## Eight voted OpenWhispr additions, October 9, 2026
+
+On `main`, based on `9829e785e1198dc0359997c7ed0652ab9ca5b251`, the local source
+implements W02/W04/W10/W06/W01/W03/W13/W09 in their voted order. History now uses
+50-row timestamp/ID keyset pages with a bounded 500-row visible window, literal
+search and local-calendar date filters. The Orchestrator status strip previews
+the actual pending answer recipient and copies only confirmed admission IDs.
+Capture displays the existing safety budget and exact stop reason. Home/Away
+settings check matching input names without changing the selected profile.
+
+The answer path preserves a newer question arriving during an awaited answer.
+History cancels stale page results after a filter change; editing a filtered row
+refreshes the query. The actual IPC receiver restricts history browsing to the
+current control-panel main frame. Recovery retains the final audio batch and
+does not transcribe, send or automatically rearm at the safety limit.
+
+Focused validation passed 61 tests with zero failures or skips, including actual
+SQLite under Electron 41 ABI 145 with `REQUIRE_DB_TESTS=1`. Typecheck, lint and
+renderer build passed; lint retained existing warnings. Exact command receipts,
+hashes and per-feature evidence are in `review/openwhispr-build.*` of run
+`openwhispr-orchestrator-brain-50-to-20-20261009T051329Z-cf06908b`. The lead owns
+separate priority-readback work and broader integration validation in that run.
+
+The broader Electron suite exposed an existing Cursor watcher fixture teardown
+hang. Its cleanup now stops the watcher before recursively removing the synthetic
+directory. The original Electron test reproduced the failure, the detached
+cleanup-order experiment passed, and the final test file passes all three tests.
+The application's watcher is unchanged. See the corresponding project lesson.
+
+ZIP fixture cleanup also awaits bounded asynchronous directory removal while
+input readers close. The new search input follows the existing user-prose
+direction policy. SQLite tests reuse shared skip-or-fail: plain Node can skip an
+unavailable Electron binding, but `REQUIRE_DB_TESTS=1` rejects it; matching Electron
+runs all four new database tests. No native rebuild was performed.
+
+The lead's final full Electron suite passed 5,484 tests with zero failures,
+35 skips and one todo (5,520 total), with required SQLite coverage. The full
+plain-Node suite passed 5,254 tests with zero failures, 265 skips and one todo;
+that runtime skips unavailable Electron-native database bindings. The isolated
+browser fixture exercised all eight winner paths. These checks are separate from
+normal app activation, actual gateway sends and physical audio acceptance.
+
+All 18 pre-existing dirty paths are preserved. This worker did not commit, push,
+rebuild the native SQLite module or restart the normal app. A disposable browser
+fixture uses synthetic rows, question IDs and device names; its clipboard is an
+in-memory spy. Live spoken, microphone, actual gateway and audible acceptance
+remain separate from source and fixture checks. The next live check is the
+user's normal `npm.cmd run dev` activation at a suitable break in voice use.
+
 ## BlastRouter call timing and confirmed messages, October 4, 2026
 
 The calling fix is live in the canonical staging app and ready for publication

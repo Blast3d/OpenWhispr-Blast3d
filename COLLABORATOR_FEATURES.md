@@ -1,5 +1,30 @@
 # What this OpenWhispr fork adds
 
+## Voted feature implementation, October 9, 2026
+
+The local source now includes these eight winners from the OpenWhispr,
+Orchestrator and Brain feature panel, in the voted build order:
+
+| Overall rank | Idea | Added behavior |
+| --- | --- | --- |
+| 2 | W02 | Keyset history pages of 50 rows, with navigation beyond a bounded 500-row display window. |
+| 3 | W04 | Literal dictation-text search across saved history, combined with discard and date filters. |
+| 5 | W10 | Current Orchestrator question text and exact request/question IDs before an answer; ambiguity remains blocked. |
+| 11 | W06 | Local-calendar Today, Last 7 days and All dates history filters. |
+| 14 | W01 | Remaining time and byte budgets on governed hands-free capture, using the existing safety limits. |
+| 16 | W03 | Exact duration or memory trigger in the existing safety-pause recovery notice. |
+| 17 | W13 | Copy the immediate confirmed admission ID, without resending or claiming task completion. |
+| 19 | W09 | Home/Away microphone-name match checks, including absent, ambiguous and hidden-label outcomes. |
+
+History uses authenticated control-panel IPC and parameterized SQLite queries;
+stale responses cannot replace changed filters. Capture recovery, no-send guards,
+question ambiguity and profile activation keep their existing roles. An answer
+completion also preserves a newer question that arrived while the answer was
+in flight. See the [manual](docs/USER_MANUAL.md) for controls and limits and the
+[handoff](CLAUDE_HANDOFF.md) for validation. Automated fixtures do not establish
+live microphone, phone, delivery or audible-readback acceptance. The running voice
+app was left open; this is source implementation awaiting normal activation.
+
 The isolated notification feature adds optional Away completion calls, an
 availability greeting and persistent Busy/message-only delivery. See
 [completion notifications](docs/COMPLETION_NOTIFICATIONS.md) for the exact

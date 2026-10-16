@@ -118,3 +118,27 @@ test("invalid JSON is rejected and an empty body remains valid", async () => {
     assert.equal(res.statusCode, status);
   }
 });
+
+test("same-ID call retry route requires loopback authentication and passes only the explicit request", async () => {
+  for (const authorized of [false, true]) {
+    const f = requestFixture({
+      authorization: authorized ? "Bearer fixture-token" : "Bearer wrong",
+    });
+    const retries = [];
+    f.bridge.ipcHandlers.completionNotifications = {
+      retryCall: (body) => {
+        retries.push(body);
+        return { accepted: true, status: "pending", callRetryCount: 1 };
+      },
+    };
+    f.bridge.routes = f.bridge._buildRouteTable();
+    f.req.url = "/v1/completion-notifications/retry-call";
+    const handled = f.bridge._handleRequest(f.req, f.res);
+    f.req.emit("data", Buffer.from(JSON.stringify({ id: "project:retry:final" })));
+    f.req.emit("end");
+    await handled;
+    assert.equal(f.res.statusCode, authorized ? 202 : 401);
+    assert.equal(retries.length, authorized ? 1 : 0);
+    if (authorized) assert.equal(retries[0].id, "project:retry:final");
+  }
+});

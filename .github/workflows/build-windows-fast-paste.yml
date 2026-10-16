@@ -45,6 +45,10 @@ jobs:
               Write-Error "Binary does not advertise selection-copy-v1"
               exit 1
             }
+            if ($capabilities -notmatch "window-lookup-v1") {
+              Write-Error "Binary does not advertise window-lookup-v1"
+              exit 1
+            }
           } else {
             Write-Error "Binary not found"
             exit 1

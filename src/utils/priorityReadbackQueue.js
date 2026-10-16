@@ -10,10 +10,13 @@ export function createPriorityReadbackQueue({
   let active = null;
   let held = false;
   let draining = false;
-  const notify = () =>
-    onActivity({
-      waiting: !!active || pending.some((item) => item.priority || !held),
-    });
+  let waiting = false;
+  const notify = (item) => {
+    const next = !!active || pending.some((entry) => entry.priority || !held);
+    if (next === waiting) return;
+    waiting = next;
+    onActivity({ waiting, item });
+  };
   const insertPriority = (item) => {
     const index = pending.findIndex((entry) => !entry.priority);
     pending.splice(index < 0 ? pending.length : index, 0, item);
@@ -44,7 +47,7 @@ export function createPriorityReadbackQueue({
         } else {
           complete(item, status === "deferred" ? "skipped" : status || "skipped");
         }
-        notify();
+        notify(item);
       }
     } finally {
       draining = false;
