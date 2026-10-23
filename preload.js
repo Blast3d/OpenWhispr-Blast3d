@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   pasteText: (text, options) => ipcRenderer.invoke("paste-text", text, options),
   speakText: (text, options) => ipcRenderer.invoke("speak-text", text, options),
   stopSpeech: () => ipcRenderer.invoke("stop-speech"),
+  openReadbackVisualizer: () => ipcRenderer.invoke("readback-visualizer-open"),
   updateCompletionContext: (value) => ipcRenderer.invoke("completion-context", value),
   answerCompletionAvailability: (text) => ipcRenderer.invoke("completion-transcript", text),
   setCompletionMode: (mode) => ipcRenderer.invoke("completion-mode", mode),
@@ -807,6 +808,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   // llama-server
   llamaServerStart: (modelId) => ipcRenderer.invoke("llama-server-start", modelId),
+  prewarmLocalCleanup: (modelId) => ipcRenderer.invoke("prewarm-local-cleanup", modelId),
   llamaServerStop: () => ipcRenderer.invoke("llama-server-stop"),
   llamaServerStatus: () => ipcRenderer.invoke("llama-server-status"),
   llamaGpuReset: () => ipcRenderer.invoke("llama-gpu-reset"),

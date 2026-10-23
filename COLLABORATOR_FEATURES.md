@@ -1,5 +1,17 @@
 # What this OpenWhispr fork adds
 
+## Voice visualizer docked in VS Code, October 21, 2026
+
+The liquid-code voice visualizer can be docked as a VS Code or Cursor editor tab
+(or side-bar view) through a local extension in
+[`tools/vscode-voice-visualizer`](tools/vscode-voice-visualizer/README.md). The app
+gains an additive loopback link (`src/helpers/visualizerLink.js`, started from
+`main.js`): bearer token, `127.0.0.1` only, refuses browser `Origin` and foreign
+`Host` headers. The extension hosts the unchanged built page with a `postMessage`
+bridge, and remaps packet sequences so the tab survives app restarts. A drift test
+keeps the preload bridge, the link and the extension manifest in step. See the
+[handoff](CLAUDE_HANDOFF.md) for validation and the remaining live checks.
+
 ## Voted feature implementation, October 9, 2026
 
 The local source now includes these eight winners from the OpenWhispr,
@@ -137,7 +149,12 @@ The helper nickname is announced; the total is bounded to 60 words/450 character
 There is no summarization provider call. Parent conversation selection, inbox
 labels, saved overflow, replay, and per-request voice snapshots preserve helper
 identity. An app setting persists the opt-in and cancels only helper items when
-disabled. Other providers' helper identities are not integrated yet.
+disabled. October 21, 2026: Claude Code subagents (a `SubagentStop` hook through
+the new `/v1/readback/claude-code-helper` bridge route) and Agent Orchestrator
+workers dispatched under a Claude Code lead now arrive as helpers too, named by
+task description or worker model. Claude Code's own replies use the locally
+installed `en_US-ryan-high` voice (CC BY-NC-SA 4.0, never bundled); the main
+process picks it from the inbox reply being read, so the renderer is unchanged.
 The option was enabled locally at the September 10 19:15 MDT restart. One real
 helper completion reached Piper playback and normal microphone re-arm. The
 combined affected suite passed 209 tests; typecheck and renderer build passed.

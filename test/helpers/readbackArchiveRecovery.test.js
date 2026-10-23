@@ -257,7 +257,7 @@ test("damaged helper metadata stays on disk instead of loading with the lead voi
     { speakerName: "n".repeat(81) }, { helperSessionId: undefined },
     { helperSessionId: " " }, { helperSessionId: "s".repeat(513) },
     { helperSessionId: "parent" }, { sessionId: undefined }, { sessionId: "" },
-    { kind: "claude-code" },
+    { kind: "cursor" },
   ];
   const preserved = [];
   for (const [index, patch] of invalid.entries()) {

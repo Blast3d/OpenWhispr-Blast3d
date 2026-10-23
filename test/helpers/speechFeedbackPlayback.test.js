@@ -91,6 +91,47 @@ async function finishAll(h) {
   }
 }
 
+test("visualizer follows actual Piper playback markers and cannot restart after cancellation", async () => {
+  const h = harness();
+  const events = [];
+  const unsubscribe = h.speech.onSpeechPlayback((event) => events.push(event));
+  const pending = h.speech.speakText("Visualizer timing.");
+  await flush();
+  assert.equal(events[0].type, "reset");
+  events.length = 0;
+  const child = h.children[0];
+  child.stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_READY:5000\n"));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "ready");
+  assert.match(events[0].wavPath, /openwhispr-piper-.*\.wav$/);
+  child.stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_PLAY"));
+  assert.equal(events.length, 1);
+  child.stdout.emit("data", Buffer.from("ING\n"));
+  assert.equal(events[1].type, "playing");
+  assert.equal(events[1].id, events[0].id);
+  assert.ok(events[1].startedAt > 0);
+  child.stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_PLAYING\n"));
+  assert.equal(events.length, 2);
+  h.speech.stopSpeech();
+  assert.equal(events.at(-1).type, "reset");
+  child.stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_READY:5000\nOPENWHISPR_PIPER_PLAYING\n"));
+  assert.equal(events.at(-1).type, "reset");
+  child.finish();
+  await pending;
+  assert.equal(events.at(-1).type, "ended");
+  unsubscribe();
+});
+
+test("visualizer observer failures never break speech or its completion", async () => {
+  const h = harness();
+  h.speech.onSpeechPlayback(() => { throw new Error("visualizer unavailable"); });
+  const pending = h.speech.speakText("Playback continues.");
+  await flush();
+  h.children[0].stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_READY:5000\nOPENWHISPR_PIPER_PLAYING\n"));
+  h.children[0].finish();
+  assert.equal((await pending).success, true);
+});
+
 test("a long answer preserves its ending and plays bounded chunks in order", async () => {
   const h = harness();
   const answer = "This paragraph explains the application and its memory. ".repeat(130) + "The final sentence survives.";
@@ -340,6 +381,40 @@ const voiceEnvironment = () => ({
   OPENWHISPR_PIPER_VOICE: "main-cori.onnx",
   OPENWHISPR_HELPER_PIPER_VOICE: "helper-lessac.onnx",
   OPENWHISPR_PIPER_OUTPUT_DEVICE: "Main output",
+});
+
+test("playback metadata retains each queued speaker role across option changes and chunks", async () => {
+  const h = harness({ env: voiceEnvironment() });
+  const events = [];
+  h.speech.onSpeechPlayback((event) => events.push(event));
+  const helperOptions = { speakerRole: "helper", queue: true };
+  const pending = [
+    h.speech.speakText("Main begins.", { queue: true }),
+    h.speech.speakText("The helper summary continues. ".repeat(140), helperOptions),
+    h.speech.speakText("Main concludes.", { speakerRole: "unknown", queue: true }),
+  ];
+  helperOptions.speakerRole = "main";
+  await flush();
+  for (let index = 0; index < h.children.length; index++) {
+    assert.ok(index < 10, "Speech must remain bounded");
+    h.children[index].stdout.emit(
+      "data",
+      Buffer.from("OPENWHISPR_PIPER_READY:1000\nOPENWHISPR_PIPER_PLAYING\n")
+    );
+    h.children[index].finish();
+    await flush();
+  }
+  assert.ok((await Promise.all(pending)).every((result) => result.success));
+  const ready = events.filter((event) => event.type === "ready");
+  assert.equal(ready.length, h.children.length);
+  assert.ok(ready.length > 3, "Helper metadata must survive multiple chunks");
+  assert.equal(ready[0].speakerRole, "main");
+  assert.ok(ready.slice(1, -1).every((event) => event.speakerRole === "helper"));
+  assert.equal(ready.at(-1).speakerRole, "main");
+  assert.deepEqual(
+    events.filter((event) => event.type === "playing").map((event) => event.id),
+    ready.map((event) => event.id)
+  );
 });
 
 test("main, helper, main requests retain their own voice through the entire FIFO", async () => {

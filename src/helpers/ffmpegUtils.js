@@ -135,6 +135,7 @@ function runFFmpegConversion(args, outputPath, { signal } = {}) {
     });
 
     let stderr = "";
+    let processError = null;
 
     const onAbort = () => {
       try {
@@ -142,7 +143,7 @@ function runFFmpegConversion(args, outputPath, { signal } = {}) {
       } catch {
         // an uncaught throw here would escape the abort dispatch
       }
-      reject(createAbortError());
+      // Wait for close so callers can remove the output after Windows releases it.
     };
     signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -151,14 +152,19 @@ function runFFmpegConversion(args, outputPath, { signal } = {}) {
     });
 
     proc.on("error", (error) => {
-      signal?.removeEventListener("abort", onAbort);
-      if (signal?.aborted) return;
-      reject(new Error(`FFmpeg process error: ${error.message}`));
+      processError = error;
     });
 
     proc.on("close", (code) => {
       signal?.removeEventListener("abort", onAbort);
-      if (signal?.aborted) return;
+      if (signal?.aborted) {
+        reject(createAbortError());
+        return;
+      }
+      if (processError) {
+        reject(new Error(`FFmpeg process error: ${processError.message}`));
+        return;
+      }
       if (code !== 0) {
         const stderrPreview = stderr.slice(-500).trim();
         debugLogger.debug("FFmpeg conversion failed", { code, stderr: stderrPreview });

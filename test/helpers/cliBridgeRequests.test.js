@@ -15,7 +15,12 @@ vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
   require(name) {
     if (name === "./debugLogger") return { error() {}, info() {}, debug() {} };
     if (name === "./windowBroadcast") return { broadcastToWindows() {} };
-    if (name === "./codexReadbackWatcher" || name === "./cursorReadbackWatcher") return {};
+    if (
+      ["./codexReadbackWatcher", "./cursorReadbackWatcher", "./claudeActivityWatcher"].includes(
+        name
+      )
+    )
+      return {};
     if (name === "./responseReadback") return { truncateForSpeech: (text) => text };
     if (name === "../utils/serverUtils") return {};
     return sourceRequire(name);

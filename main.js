@@ -310,11 +310,15 @@ const { ensureYdotool } = require("./src/helpers/ensureYdotool");
 const sidecarRegistry = require("./src/helpers/sidecarRegistry");
 const { reapStaleSidecars } = require("./src/helpers/sidecarReaper");
 const { stopSpeech } = require("./src/helpers/speechFeedback");
+const ReadbackVisualizer = require("./src/helpers/readbackVisualizer");
+const VisualizerLink = require("./src/helpers/visualizerLink");
 
 // Manager instances - initialized after app.whenReady()
 let debugLogger = null;
 let environmentManager = null;
 let windowManager = null;
+let readbackVisualizer = null;
+let visualizerLink = null;
 let hotkeyManager = null;
 let databaseManager = null;
 let clipboardManager = null;
@@ -436,6 +440,7 @@ function initializeCoreManagers() {
   debugLogger.refreshLogLevel();
 
   windowManager = new WindowManager();
+  readbackVisualizer = new ReadbackVisualizer(windowManager);
   hotkeyManager = windowManager.hotkeyManager;
   databaseManager = new DatabaseManager();
   // Restore the last validated account scope before any window, IPC handler,
@@ -1022,6 +1027,13 @@ async function startApp() {
     cliBridge = null;
   });
 
+  // Lets the VS Code extension (tools/vscode-voice-visualizer) dock the voice visualizer.
+  visualizerLink = new VisualizerLink(readbackVisualizer);
+  visualizerLink.start().catch((err) => {
+    debugLogger.error("Visualizer link failed to start", { error: err.message });
+    visualizerLink = null;
+  });
+
   await migrateCookieToBearerToken();
 
   applyOpenWhisprOriginHeader(session.defaultSession);
@@ -1106,6 +1118,7 @@ async function startApp() {
   if (!startMinimized) {
     await windowManager.createControlPanelWindow();
   }
+  await readbackVisualizer.open({ focus: false });
 
   // Windows/Linux cold start delivers protocol URLs via argv (macOS uses
   // open-url); without this scan a deep link that launches the app is lost.
@@ -2042,6 +2055,10 @@ function performSyncTeardown() {
   if (cliBridge) {
     cliBridge.stop().catch(() => {});
     cliBridge = null;
+  }
+  if (visualizerLink) {
+    visualizerLink.stop().catch(() => {});
+    visualizerLink = null;
   }
   if (hotkeyManager) {
     hotkeyManager.unregisterAll();

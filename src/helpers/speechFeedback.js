@@ -15,6 +15,10 @@ const MAX_PLAYBACK_MS = 30 * 60 * 1000;
 const DEFAULT_PIPER_DIR = path.resolve(__dirname, "../../resources/tts/piper");
 const DEFAULT_PIPER_EXE = path.join(DEFAULT_PIPER_DIR, "piper", "piper.exe");
 const DEFAULT_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-lessac-high.onnx");
+// Claude Code's own replies (its voice as orchestrator) use a male voice when one
+// is installed locally. RyanSpeech is CC BY-NC-SA 4.0: download it, never bundle it.
+const DEFAULT_CLAUDE_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-ryan-high.onnx");
+const SPEAKER_KIND = /^[a-z][a-z-]{0,31}$/;
 
 const POWERSHELL_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const activeSpeechProcesses = new Set();
@@ -22,6 +26,23 @@ const activePromptSpeech = new Set();
 const SPEECH_PIPER_CONFIG = Symbol("speechPiperConfig");
 let queuedSpeech = Promise.resolve();
 let speechQueueGeneration = 0;
+let playbackSequence = 0;
+const playbackListeners = new Set();
+
+function onSpeechPlayback(listener) {
+  playbackListeners.add(listener);
+  return () => playbackListeners.delete(listener);
+}
+
+function notifySpeechPlayback(event) {
+  for (const listener of playbackListeners) {
+    try {
+      listener(event);
+    } catch (error) {
+      debugLogger.warn("Speech visualizer update failed", { error: error.message });
+    }
+  }
+}
 
 // SoundPlayer can only use Windows' default output.  This small, self-contained
 // WinMM player is used when a named Piper endpoint is configured, so readback
@@ -139,6 +160,8 @@ public static class OpenWhisprWaveOut {
       result = waveOutPrepareHeader(output, ref header, headerSize);
       if (result != MMSYSERR_NOERROR) throw new InvalidOperationException("Could not prepare Piper audio (WinMM " + result + ").");
       prepared = true;
+      Console.WriteLine("OPENWHISPR_PIPER_PLAYING");
+      Console.Out.Flush();
       result = waveOutWrite(output, ref header, headerSize);
       if (result != MMSYSERR_NOERROR) throw new InvalidOperationException("Could not play Piper audio (WinMM " + result + ").");
       while (true) {
@@ -205,30 +228,37 @@ function stopSpeech() {
   // A stop command must also discard answers waiting their turn; otherwise a
   // cancelled readback could begin speaking as soon as the current child exits.
   speechQueueGeneration += 1;
+  notifySpeechPlayback({ type: "reset" });
   const children = Array.from(activeSpeechProcesses);
   children.forEach((child) => killProcess(child, "SIGKILL"));
   activeSpeechProcesses.clear();
   return { success: true, stopped: children.length > 0 };
 }
 
+function claudePiperVoice() {
+  const voice =
+    String(process.env.OPENWHISPR_CLAUDE_PIPER_VOICE || "").trim() || DEFAULT_CLAUDE_PIPER_VOICE;
+  // A missing model or config keeps Claude on the main voice instead of failing.
+  return fs.existsSync(voice) && fs.existsSync(`${voice}.json`) ? voice : "";
+}
+
 function resolvePiperConfig(options = {}) {
   if (options[SPEECH_PIPER_CONFIG]) return options[SPEECH_PIPER_CONFIG];
   const exePath = options.piperPath || process.env.OPENWHISPR_PIPER_PATH || DEFAULT_PIPER_EXE;
+  const mainVoicePath = process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE;
+  const leadVoicePath = (options.speakerKind === "claude-code" && claudePiperVoice()) || mainVoicePath;
   const voicePath =
     options.speakerRole === "helper"
       ? String(process.env.OPENWHISPR_HELPER_PIPER_VOICE || "").trim()
-      : options.piperVoice || process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE;
+      : options.piperVoice || leadVoicePath;
   const outputDevice =
     options.piperOutputDevice || process.env.OPENWHISPR_PIPER_OUTPUT_DEVICE || "";
   return {
     exePath,
     voicePath,
     outputDevice,
-    ...(options.speakerRole === "helper"
-      ? {
-          mainVoicePath: process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE,
-        }
-      : {}),
+    // A helper must never sound like the lead it reports to.
+    ...(options.speakerRole === "helper" ? { mainVoicePath: leadVoicePath } : {}),
   };
 }
 
@@ -236,9 +266,11 @@ function helperPiperConfigError({ exePath, voicePath, mainVoicePath }) {
   if (!voicePath) return "helper_piper_voice_not_configured";
   const sameVoice = (main) =>
     main && path.resolve(main).toLowerCase() === path.resolve(voicePath).toLowerCase();
+  // One helper voice serves every lead, so it may match none of their voices.
   if (
     sameVoice(mainVoicePath) ||
-    sameVoice(process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE)
+    sameVoice(process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE) ||
+    sameVoice(claudePiperVoice())
   ) {
     return "helper_piper_voice_not_distinct";
   }
@@ -392,6 +424,9 @@ try {
   if ([string]::IsNullOrWhiteSpace($outputDevice)) {
     Add-Type -AssemblyName System.Windows.Forms
     $player = New-Object System.Media.SoundPlayer $wavPath
+    $player.Load()
+    [Console]::Out.WriteLine('OPENWHISPR_PIPER_PLAYING')
+    [Console]::Out.Flush()
     $player.PlaySync()
     $player.Dispose()
   } else {
@@ -408,7 +443,7 @@ ${NAMED_WAVE_OUT_PLAYER_SOURCE}
 `;
 }
 
-function runPowerShellSpeech(script, message, timeoutMs, label) {
+function runPowerShellSpeech(script, message, timeoutMs, label, wavPath, speakerRole = "main") {
   return new Promise((resolve) => {
     let stderr = "";
     let stdout = "";
@@ -416,6 +451,9 @@ function runPowerShellSpeech(script, message, timeoutMs, label) {
     let child;
     let timer;
     let playbackStarted = false;
+    let playbackNotified = false;
+    const playbackId = label === "piper" ? ++playbackSequence : null;
+    const playbackGeneration = speechQueueGeneration;
     const followWaveDuration = label === "piper" && timeoutMs === undefined;
 
     const finish = (result) => {
@@ -423,6 +461,7 @@ function runPowerShellSpeech(script, message, timeoutMs, label) {
       settled = true;
       clearTimeout(timer);
       activeSpeechProcesses.delete(child);
+      if (playbackId !== null) notifySpeechPlayback({ type: "ended", id: playbackId });
       resolve(result);
     };
     const armTimeout = (delayMs, phase) => {
@@ -464,23 +503,41 @@ function runPowerShellSpeech(script, message, timeoutMs, label) {
     );
 
     child.stdout?.on("data", (data) => {
-      if (!followWaveDuration || playbackStarted || settled) return;
+      if (label !== "piper" || settled || playbackGeneration !== speechQueueGeneration) return;
       // Only retain enough ASCII output to recognize our own stage marker.
       stdout = (stdout + data.toString()).slice(-4096);
       const ready = stdout.match(/(?:^|\n)OPENWHISPR_PIPER_READY:(\d+)\r?\n/);
-      if (!ready) return;
-      playbackStarted = true;
-      const durationMs = Number(ready[1]);
-      if (Number.isSafeInteger(durationMs) && durationMs >= 0 && durationMs <= MAX_PLAYBACK_MS) {
-        armTimeout(durationMs + PLAYBACK_GRACE_MS, "playback");
-        debugLogger.debug(
-          "Piper playback ready",
-          { durationMs, textLength: message.length },
-          "clipboard"
-        );
-      } else {
-        killProcess(child, "SIGKILL");
-        finish({ success: false, backend: label, error: "piper_audio_duration_unavailable" });
+      if (ready && !playbackStarted) {
+        playbackStarted = true;
+        const durationMs = Number(ready[1]);
+        if (Number.isSafeInteger(durationMs) && durationMs >= 0 && durationMs <= MAX_PLAYBACK_MS) {
+          if (followWaveDuration) armTimeout(durationMs + PLAYBACK_GRACE_MS, "playback");
+          notifySpeechPlayback({
+            type: "ready",
+            id: playbackId,
+            wavPath,
+            durationMs,
+            text: message,
+            speakerRole,
+          });
+          debugLogger.debug(
+            "Piper playback ready",
+            { durationMs, textLength: message.length },
+            "clipboard"
+          );
+        } else {
+          killProcess(child, "SIGKILL");
+          finish({ success: false, backend: label, error: "piper_audio_duration_unavailable" });
+        }
+      }
+      if (
+        playbackStarted &&
+        !playbackNotified &&
+        !settled &&
+        /(?:^|\n)OPENWHISPR_PIPER_PLAYING\r?\n/.test(stdout)
+      ) {
+        playbackNotified = true;
+        notifySpeechPlayback({ type: "playing", id: playbackId, startedAt: Date.now() });
       }
     });
 
@@ -536,7 +593,7 @@ function speakWithPiper(message, options, timeoutMs) {
     parentPid,
     outputDevice,
   });
-  return runPowerShellSpeech(script, message, timeoutMs, "piper");
+  return runPowerShellSpeech(script, message, timeoutMs, "piper", wavPath, options.speakerRole);
 }
 
 async function speakTextNow(text, options = {}) {
@@ -569,6 +626,7 @@ async function speakTextNow(text, options = {}) {
       textLength: message.length,
       chunks: chunks.length,
       speakerRole: options.speakerRole === "helper" ? "helper" : "main",
+      speakerKind: options.speakerKind || "unspecified",
     },
     "clipboard"
   );
@@ -598,10 +656,16 @@ function speakText(text, options = {}) {
   // Resolve once at request admission, before a FIFO wait or a chunk boundary.
   // Request-local snapshots keep helper/main voices and output endpoints stable
   // without ever swapping the process-wide environment to select a speaker.
+  const speakerRole = options.speakerRole === "helper" ? "helper" : "main";
+  const speakerKind = SPEAKER_KIND.test(options.speakerKind || "") ? options.speakerKind : undefined;
   const speechOptions = {
     ...options,
+    speakerRole,
+    speakerKind,
     backend: selectedSpeechBackend(options),
-    [SPEECH_PIPER_CONFIG]: Object.freeze({ ...resolvePiperConfig(options) }),
+    [SPEECH_PIPER_CONFIG]: Object.freeze({
+      ...resolvePiperConfig({ ...options, speakerRole, speakerKind }),
+    }),
   };
   if (speechOptions.queue !== true) {
     const run = speakTextNow(text, speechOptions);
@@ -632,6 +696,7 @@ function speakText(text, options = {}) {
 }
 
 module.exports = {
+  onSpeechPlayback,
   speakText,
   stopSpeech,
   selectedSpeechBackend,

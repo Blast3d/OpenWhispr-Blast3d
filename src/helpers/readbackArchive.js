@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
-const { MAX_READBACK_CHARS } = require("./readbackText");
+const { HELPER_READBACK_KINDS, MAX_READBACK_CHARS } = require("./readbackText");
 
 const KEY = /^\d{13}-[a-f0-9-]{36}\.json$/;
 const KINDS = new Set([
@@ -338,7 +338,7 @@ class ReadbackArchive {
       const speakerName = boundedString(item.speakerName, MAX_SPEAKER_NAME);
       const helperSessionId = boundedString(item.helperSessionId, MAX_FIELD);
       if (
-        item.kind !== "codex" ||
+        !HELPER_READBACK_KINDS.has(item.kind) ||
         item.speakerRole !== "helper" ||
         !speakerName ||
         !helperSessionId ||

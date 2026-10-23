@@ -49,6 +49,14 @@ const AUTO_SUBMIT_LAUNCH_SETTLE_MS = 2500;
 const WINDOWS_LOOKUP_CAPABILITY = "window-lookup-v1";
 const WINDOWS_NATIVE_LOOKUP_TIMEOUT_MS = 1500;
 const WINDOWS_POWERSHELL_LOOKUP_TIMEOUT_MS = 5000;
+const WINDOWS_FOCUS_FAILURE_CODES = new Set([
+  "modifier_key_down",
+  "target_not_foreground",
+  "root_not_found",
+  "root_not_found_after_tab",
+  "composer_not_found",
+  "composer_focus_not_confirmed",
+]);
 const WINDOWS_POWERSHELL_ARGS = [
   "-NoProfile",
   "-NonInteractive",
@@ -1680,6 +1688,7 @@ Write-Output 'opened'
   // is not running.
   _runWindowsLookup(command, args, timeoutMs, lookup) {
     return new Promise((resolve) => {
+      const startedAt = Date.now();
       let child = null;
       let stdout = "";
       let settled = false;
@@ -1687,10 +1696,18 @@ Write-Output 'opened'
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        if (outcome !== "ok") {
+        if (outcome === "ok") {
+          this._logWindowsPasteStage(`lookup:${lookup}`, startedAt, outcome);
+        } else {
           debugLogger.warn(
             "Windows target lookup failed",
-            { lookup, outcome, timeoutMs, tool: path.basename(command) },
+            {
+              lookup,
+              outcome,
+              timeoutMs,
+              elapsedMs: Math.max(0, Date.now() - startedAt),
+              tool: path.basename(command),
+            },
             "clipboard"
           );
         }
@@ -1715,6 +1732,14 @@ Write-Output 'opened'
       child.on("error", () => finish("spawn_error"));
       child.on("close", (code) => finish(code === 0 ? "ok" : `exit_${code}`));
     });
+  }
+
+  _logWindowsPasteStage(stage, startedAt, outcome) {
+    debugLogger[outcome === "ok" ? "info" : "warn"](
+      "Windows paste stage",
+      { stage, outcome, elapsedMs: Math.max(0, Date.now() - startedAt) },
+      "clipboard"
+    );
   }
 
   // The bundled fast-paste helper when it can answer window lookups, else null.
@@ -1995,8 +2020,10 @@ $names -join ','
 
   _focusWindowsVsCodeChatComposer(targetWindow, targetMode = "vscode-codex-chat") {
     return new Promise((resolve) => {
+      const startedAt = Date.now();
       const hwndHex = normalizeWindowsWindowHandle(targetWindow);
       if (!hwndHex) {
+        this._logWindowsPasteStage("focus", startedAt, "invalid_target");
         resolve({ success: false, error: "Missing VS Code window handle." });
         return;
       }
@@ -2148,7 +2175,9 @@ function Select-TargetTab($rootElement, $tabName) {
   return ("tab_clicked name={0} class={1} score={2}" -f $tabMatch.Name, $tabMatch.Class, $tabMatch.Score)
 }
 $tabDetail = Select-TargetTab $root $targetTabName
-Start-Sleep -Milliseconds 700
+# An already selected pane is mounted; only a changed or missing tab needs
+# the existing settling interval before its composer is inspected.
+if ($tabDetail -notlike 'tab_already_selected *') { Start-Sleep -Milliseconds 700 }
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 if ($null -eq $root) { Write-Output "ERROR root_not_found_after_tab"; exit 0 }
 switch ($targetMode) {
@@ -2259,6 +2288,7 @@ try {
       let stdout = "";
       let stderr = "";
       let settled = false;
+      let processOutcome = null;
       const finish = () => {
         if (settled) return;
         settled = true;
@@ -2266,9 +2296,15 @@ try {
         const output = stdout.trim();
         if (output.startsWith("OK")) {
           const runtimeId = output.match(/^FOCUS_ID (-?\d+(?:,-?\d+)+)$/m)?.[1];
+          this._logWindowsPasteStage("focus", startedAt, "ok");
           resolve({ success: true, detail: output.split(/\r?\n/)[0].slice(2).trim(), runtimeId });
           return;
         }
+        const reportedCode = output.match(/^ERROR ([a-z_]+)\b/)?.[1];
+        const outcome =
+          processOutcome ||
+          (WINDOWS_FOCUS_FAILURE_CODES.has(reportedCode) ? reportedCode : "focus_failed");
+        this._logWindowsPasteStage("focus", startedAt, outcome);
         resolve({
           success: false,
           error:
@@ -2283,11 +2319,13 @@ try {
         stderr += data.toString();
       });
       child.on("error", (error) => {
+        processOutcome = "spawn_error";
         stderr += error.message;
         finish();
       });
       child.on("close", finish);
       const timer = setTimeout(() => {
+        processOutcome = "timeout";
         try {
           killProcess(child, "SIGKILL");
         } catch {}
@@ -2298,6 +2336,7 @@ try {
   }
   _sendWindowsEnter(autoSubmitInfo = {}) {
     return new Promise((resolve, reject) => {
+      const startedAt = Date.now();
       const hwndHex = normalizeWindowsWindowHandle(autoSubmitInfo.targetWindow);
       const chatTarget = isVsCodeChatAutoSubmitMode(autoSubmitInfo.targetMode);
       const runtimeId = String(autoSubmitInfo.composerRuntimeId || "");
@@ -2306,6 +2345,7 @@ try {
           "Auto-send could not be confirmed. Your text may already be in the composer. Check it before sending again."
         );
       if (!hwndHex || (chatTarget && !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId))) {
+        this._logWindowsPasteStage("enter", startedAt, "invalid_target");
         reject(failure());
         return;
       }
@@ -2349,16 +2389,18 @@ try {
             { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }
           );
         } catch {
+          this._logWindowsPasteStage("enter", startedAt, "spawn_error");
           reject(failure());
           return;
         }
 
         let settled = false;
         let output = "";
-        const finish = (success) => {
+        const finish = (success, outcome) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          this._logWindowsPasteStage("enter", startedAt, success ? "ok" : outcome);
           if (success) resolve();
           else reject(failure());
         };
@@ -2366,13 +2408,19 @@ try {
         child.stdout?.on("data", (data) => {
           output = (output + data.toString()).slice(0, 128);
         });
-        child.on("error", () => finish(false));
-        child.on("close", (code) => finish(code === 0 && output.trim() === "ENTER_SENT"));
+        child.on("error", () => finish(false, "spawn_error"));
+        child.on("close", (code) =>
+          finish(
+            code === 0 && output.trim() === "ENTER_SENT",
+            { 2: "target_not_foreground", 3: "composer_changed", 4: "modifier_key_down" }[code] ||
+              (code === 0 ? "missing_receipt" : "process_failed")
+          )
+        );
         const timer = setTimeout(() => {
           try {
             killProcess(child, "SIGKILL");
           } catch {}
-          finish(false);
+          finish(false, "timeout");
         }, 3500);
       }, 260);
     });
@@ -2736,6 +2784,7 @@ Start-Sleep -Milliseconds 50
 
   async pasteWithPowerShell(originalClipboard, options = {}) {
     return new Promise((resolve, reject) => {
+      const startedAt = Date.now();
       const pasteDelay = PASTE_DELAYS.win32_pwsh;
       const restoreDelay = RESTORE_DELAYS.win32_pwsh;
       const chatTarget = options.verifiedChatTarget;
@@ -2745,6 +2794,7 @@ Start-Sleep -Milliseconds 50
         const hwnd = normalizeWindowsWindowHandle(chatTarget.targetWindow);
         const runtimeId = String(chatTarget.composerRuntimeId || "");
         if (!hwnd || !/^-?\d+(?:,-?\d+){1,31}$/.test(runtimeId)) {
+          this._logWindowsPasteStage("paste", startedAt, "invalid_target");
           reject(
             new Error(
               "The selected chat composer could not be verified. Your text is on the clipboard."
@@ -2777,7 +2827,7 @@ Write-Output 'PASTE_SENT'
       }
 
       setTimeout(() => {
-        let hasTimedOut = false;
+        let settled = false;
         const startTime = Date.now();
 
         this.safeLog(`🪟 PowerShell paste starting (delay: ${pasteDelay}ms)`);
@@ -2808,12 +2858,14 @@ Write-Output 'PASTE_SENT'
         });
 
         pasteProcess.on("close", (code) => {
-          if (hasTimedOut) return;
+          if (settled) return;
+          settled = true;
           clearTimeout(timeoutId);
 
           const elapsed = Date.now() - startTime;
 
           if (code === 0 && (!chatTarget || output.trim() === "PASTE_SENT")) {
+            this._logWindowsPasteStage("paste", startedAt, "ok");
             this.safeLog(`✅ PowerShell paste success`, {
               elapsedMs: elapsed,
               restoreDelayMs: restoreDelay,
@@ -2829,6 +2881,15 @@ Write-Output 'PASTE_SENT'
               resolve({ restoreComplete: Promise.resolve() });
             }
           } else {
+            this._logWindowsPasteStage(
+              "paste",
+              startedAt,
+              (chatTarget &&
+                { 2: "target_not_foreground", 3: "composer_changed", 4: "modifier_key_down" }[
+                  code
+                ]) ||
+                (code === 0 ? "missing_receipt" : "process_failed")
+            );
             this.safeLog(`❌ PowerShell paste failed`, {
               code,
               elapsedMs: elapsed,
@@ -2847,7 +2908,9 @@ Write-Output 'PASTE_SENT'
         });
 
         pasteProcess.on("error", (error) => {
-          if (hasTimedOut) return;
+          if (settled) return;
+          settled = true;
+          this._logWindowsPasteStage("paste", startedAt, "spawn_error");
           clearTimeout(timeoutId);
           const elapsed = Date.now() - startTime;
           this.safeLog(`❌ PowerShell paste error`, {
@@ -2862,7 +2925,9 @@ Write-Output 'PASTE_SENT'
         });
 
         const timeoutId = setTimeout(() => {
-          hasTimedOut = true;
+          if (settled) return;
+          settled = true;
+          this._logWindowsPasteStage("paste", startedAt, "timeout");
           const elapsed = Date.now() - startTime;
           this.safeLog(`⏱️ PowerShell paste timeout`, { elapsedMs: elapsed });
           killProcess(pasteProcess, "SIGKILL");

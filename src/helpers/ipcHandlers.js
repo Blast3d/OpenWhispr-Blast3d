@@ -32,6 +32,7 @@ const {
 const { classifyAndLog } = require("./networkErrors");
 const { resolveSystemDefaultMicrophone } = require("./systemDefaultMicrophone");
 const { speakText, stopSpeech } = require("./speechFeedback");
+const { handsFreeSession } = require("./handsFreeSession");
 const { getDiscordLaunchPath } = require("./discordDesktop");
 const { OutboundSubmissionGuard } = require("./outboundSubmissionGuard");
 const { OrchestratorTarget } = require("./orchestratorTarget");
@@ -2028,8 +2029,12 @@ class IPCHandlers {
 
     ipcMain.handle("db-get-transcription-page", (event, options) => {
       const win = this.windowManager.controlPanelWindow;
-      if (!win || win.isDestroyed() || event.sender !== win.webContents ||
-          event.senderFrame !== win.webContents.mainFrame)
+      if (
+        !win ||
+        win.isDestroyed() ||
+        event.sender !== win.webContents ||
+        event.senderFrame !== win.webContents.mainFrame
+      )
         throw new Error("History browsing is restricted to the control panel");
       return this.databaseManager.getTranscriptionPage(options);
     });
@@ -3440,7 +3445,10 @@ class IPCHandlers {
     });
 
     ipcMain.handle("speak-text", async (_event, text, options = {}) => {
-      return speakText(text, options);
+      // Queued readbacks speak in the voice of the inbox reply being read;
+      // prompts and other unqueued speech keep the main voice.
+      const reading = options?.queue === true ? handsFreeSession.readingSpeaker(text) : null;
+      return speakText(text, reading ? { ...options, speakerKind: reading.kind } : options);
     });
 
     ipcMain.handle("stop-speech", () => {
@@ -3491,6 +3499,7 @@ class IPCHandlers {
     });
 
     ipcMain.handle("paste-text", async (event, text, options) => {
+      const spokenCommandOnly = options?.spokenCommandOnly === true;
       // An onboarding demo already puts the transcript in its own textarea from
       // the demo event, and that textarea is what has focus — pasting on top of
       // it appends the same sentence a second time. This is a successful no-op,
@@ -3501,7 +3510,7 @@ class IPCHandlers {
       }
 
       if (
-        options?.spokenCommandOnly &&
+        spokenCommandOnly &&
         isRelayTarget() &&
         /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
       ) {
@@ -3512,7 +3521,7 @@ class IPCHandlers {
         };
       }
       if (
-        options?.spokenCommandOnly &&
+        spokenCommandOnly &&
         !isOrchestratorTarget() &&
         !isRelayTarget() &&
         /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
@@ -3522,7 +3531,7 @@ class IPCHandlers {
         return this.clipboardManager.focusWindowsCodexQuestion(capturedWindow);
       }
       if (
-        options?.spokenCommandOnly &&
+        spokenCommandOnly &&
         isOrchestratorTarget() &&
         /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
       ) {
@@ -3539,7 +3548,7 @@ class IPCHandlers {
       // is focused, pasted into, or scraped; stdout is final-response-only.
       if (
         isHermesCliTarget() &&
-        !options?.spokenCommandOnly &&
+        !spokenCommandOnly &&
         !this.clipboardManager.hasWindowsCodexQuestionRoute?.()
       ) {
         dispatchHermesPrompt(text);
@@ -3566,7 +3575,9 @@ class IPCHandlers {
         }
       }
 
-      const autoSubmitCommand = resolveAutoSubmitCommand(text);
+      // Ordinary dictation has already passed the renderer's command settings.
+      // Only an explicit control request may change targets instead of pasting.
+      const autoSubmitCommand = spokenCommandOnly ? resolveAutoSubmitCommand(text) : null;
       if (autoSubmitCommand) {
         try {
           this._relayTarget?.disarmQuestions?.();
@@ -3629,7 +3640,7 @@ class IPCHandlers {
         debugLogger.info("Auto-submit voice command handled", result, "clipboard");
         return { success: true, autoSubmitCommand: true, message: result.message };
       }
-      if (options?.spokenCommandOnly) {
+      if (spokenCommandOnly) {
         return {
           success: false,
           autoSubmitCommand: false,
@@ -5943,6 +5954,36 @@ class IPCHandlers {
       }
 
       this._syncStartupEnv(setVars, clearVars);
+    });
+
+    ipcMain.handle("prewarm-local-cleanup", async (event, modelId) => {
+      if (typeof modelId !== "string" || !modelId.trim() || event.sender.isDestroyed()) {
+        return { success: false };
+      }
+      try {
+        const modelManager = require("./modelManagerBridge").default;
+        const selectedModel = modelId.trim();
+        if (!modelManager.findModelById(selectedModel)) return { success: false };
+
+        const authHeaders = await getAuthHeader(event);
+        if (authHeaders.Authorization || authHeaders.Cookie) {
+          const snapshot = await workspacePolicyManager.getPolicy({
+            expectedAuthGeneration: tokenStore.getState().generation,
+            authHeaders,
+          });
+          if (
+            !snapshot?.success ||
+            (snapshot.managed && !snapshot.policy?.llm?.allowedModes?.includes("local"))
+          ) {
+            return { success: false };
+          }
+        }
+        if (event.sender.isDestroyed()) return { success: false };
+        return { success: await modelManager.prewarmServer(selectedModel) };
+      } catch {
+        // Warm-up is optional; normal cleanup remains responsible for reporting errors.
+        return { success: false };
+      }
     });
 
     ipcMain.handle("process-local-reasoning", async (event, text, modelId, _agentName, config) => {

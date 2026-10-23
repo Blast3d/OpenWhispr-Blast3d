@@ -349,9 +349,18 @@ export default function HandsFreeDashboard({
             Your send destination and readback conversation are independent.
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={onOpenSettings}>
-          Voice settings
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void window.electronAPI?.openReadbackVisualizer?.()}
+          >
+            Voice visualizer
+          </Button>
+          <Button size="sm" variant="outline" onClick={onOpenSettings}>
+            Voice settings
+          </Button>
+        </div>
       </header>
       {!state && (
         <p role="status">

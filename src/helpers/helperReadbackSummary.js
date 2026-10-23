@@ -18,6 +18,29 @@ function sanitizeHelperName(value) {
   return /[\p{L}\p{N}]/u.test(name) ? name : "Helper";
 }
 
+const AGENT_TYPE_NAMES = { "general-purpose": "General", explore: "Explore", plan: "Plan" };
+const MAX_DESCRIPTION_NAME_CHARS = 48;
+// Readback can reach a call or shared speakers, so a description naming a path,
+// link, address or file is never spoken; the agent type is used instead.
+const UNSPOKEN_DESCRIPTION = /[\\/<>{}@:]|https?|www\.|\b[\w-]+\.[a-z\d]{1,5}\b/i;
+
+// Claude Code subagents and dispatched workers have no nickname. Name them by
+// their task description, then by agent type.
+function helperSpeakerName({ description, agentType } = {}) {
+  if (typeof description === "string" && !UNSPOKEN_DESCRIPTION.test(description)) {
+    const words = description.replace(/_+/g, " ").trim().split(/\s+/).slice(0, 6);
+    while (words.length > 1 && words.join(" ").length > MAX_DESCRIPTION_NAME_CHARS) words.pop();
+    const name = sanitizeHelperName(words.join(" ").slice(0, MAX_DESCRIPTION_NAME_CHARS));
+    if (name !== "Helper") return name;
+  }
+  if (typeof agentType === "string" && agentType.trim()) {
+    const known = AGENT_TYPE_NAMES[agentType.trim().toLowerCase()];
+    const name = sanitizeHelperName(known || agentType.replace(/[-_]+/g, " "));
+    if (name !== "Helper") return name;
+  }
+  return "Helper";
+}
+
 function proseParagraphs(text) {
   const raw = (typeof text === "string" ? text : "")
     .slice(0, MAX_INPUT_CHARS)
@@ -120,6 +143,7 @@ function summarizeHelperReply(text, nickname) {
 }
 
 module.exports = {
+  helperSpeakerName,
   sanitizeHelperName,
   summarizeHelperReply,
   MAX_HELPER_SUMMARY_CHARS,

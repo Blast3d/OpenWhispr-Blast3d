@@ -4,6 +4,91 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Never reload a VS Code webview that needs audio, October 22, 2026
+
+- **Cause:** the docked visualizer tab opened while OpenWhispr was down, so its calls failed and the
+  extension reloaded it when the link came back. A reload is a new document: VS Code forgets the
+  user's click, and the webview's WebAudio stays suspended until another click, so the globule
+  ignored speech while the app's own window (autoplay allowed) kept working.
+- **Evidence:** the extension log refused port 8220 from 12:16 to 22:09 UTC; the user's control
+  changes at 22:09:14 failed with `not_connected` just before the 22:09 restart; after one more
+  click the tab followed a test clip with captions.
+- **Next time:** recover a webview in place (the extension posts `reconnected`, the shim raises
+  `openwhispr-visualizer-reconnected`, the page refetches its state) and treat any failed call as a
+  reason to refresh, including one that fails after the link already came back.
+
+## Run tests from the correctly cased repository path, October 21, 2026
+
+- **Cause:** Node keys its module cache by the exact path string. Started from
+  `c:\users\jacob\openwhispr` (the casing an editor session can hand the shell), the
+  suite loaded React from both `C:\Users\...` and `C:\users\...`, so components rendered
+  with one copy while hooks read the other's empty dispatcher.
+- **Evidence:** 35 component and hook files failed with `Cannot read properties of null
+  (reading 'useState')` (or `useContext`, `useCallback`), and `assistantPanel.test.js`
+  hung the whole run. One React 19.2.7 is installed. Rerun from `C:\Users\jacob\openwhispr`,
+  all 36 files passed with no code change.
+- **Next time:** `Set-Location "C:\Users\jacob\openwhispr"` (capital U) before `npm test`.
+  Mixed path casing in a stack trace means a duplicated module, not a React bug.
+
+## Claude subagents need SubagentStop, and the live renderer must not hot-reload, October 21, 2026
+
+- **Cause:** Claude Code's `Stop` hook fires only for the main agent. Subagents fire
+  `SubagentStop`, which was never registered, and `helperMetadata` rejected helper
+  identity for any kind but `codex`, so Claude's spun-up bots were silent.
+- **Evidence and fix:** `~/.claude/settings.json` held only `Stop`; the official hooks
+  reference documents `SubagentStop` with `agent_id`, `agent_type`,
+  `agent_transcript_path` and `last_assistant_message`, an empty `agent_type` for
+  Claude Code's internal agents, and `SubagentHandback` reports on v2.1.271+. The hook
+  script now handles both events and `claude-code` helpers pass the inbox and archive.
+- **Next time:** register helper events per agent, not only final-turn events. Prefer the
+  hook's `last_assistant_message` over transcript reads, which can lag. While the dev
+  app runs, a saved `src/hooks/useAudioRecording.js` reaches the dictation window through
+  Vite Fast Refresh, which re-runs that hook's effects; their cleanup calls
+  `audioManager.cleanup()`. Keep live-app changes in the main process (here, speaker
+  selection from the inbox reply being read) or coordinate a restart first. This hazard
+  was read from source, not reproduced.
+
+## Model fixtures must isolate the cache root, October 21, 2026
+
+- **Cause:** mocking Electron's home does not isolate model files on Windows.
+  `modelDirUtils.getCacheRoot()` prefers an inherited cache override or USERPROFILE,
+  so the context-sizing test wrote its synthetic GGUF into the real model cache.
+- **Evidence and fix:** the zero-tensor file matched the fixture byte for byte.
+  `modelManagerContextSizing.test.js` now stubs `getCacheRoot` and asserts its
+  models directory is inside the test's temporary home before any fixture writes.
+  The context-sizing and local-reasoning chain tests passed 22 checks with an
+  adversarial temporary cache override, which remained empty.
+- **Next time:** isolate the actual filesystem boundary before running model
+  tests. A size threshold alone cannot establish that a GGUF contains a usable
+  model. Preserve suspicious cache bytes and verify provenance before recovery.
+
+## Audit boundary and cancellation repairs, October 14, 2026
+
+- **Command boundary:** the renderer owns the spoken-command settings. Main-process
+  `paste-text` must require `spokenCommandOnly: true` before interpreting a control
+  phrase; otherwise an ordinary transcript can silently change its destination.
+  Apply noun-context checks consistently to complete, fragment and contact paths.
+  A leading explicit recipient must win over ambiguous bare suffixes. Regressions:
+  `ipcSpokenCommandBoundary.test.js` and `spokenCommandBoundaries.test.js`.
+- **Capture ownership:** cancellation can arrive at every await, including target
+  capture, provider configuration, prepared media, native device open and worklet
+  initialization. Recheck the attempt after each boundary and dispose late media.
+  Preparation-only cancellation must abandon an entered start without stopping an
+  established recording. Silent streaming recycling must use streaming cancellation
+  and retain its safety deadline until cancellation completes. Regressions:
+  `captureStartCancellation.test.js` and `captureIdleRecycle.test.js`.
+- **Persistence and cleanup:** acknowledge encrypted key updates only after ordered
+  persistence, including clears and reset across manager instances. A missing
+  keyring entry does not prove a fresh install: recover the existing backup before
+  generating a key and preserve an unreadable backup. Conversion rejection must
+  follow child close before deleting temporary audio on Windows. A bridge that
+  fails after listen must close before main drops its reference. Regressions:
+  `secretPersistence.test.js` and `auditResourceCleanup.test.js` use synthetic data
+  and isolated resources, not the user's keys, microphone or active listener.
+- **Validation limits:** run database tests with the installed Electron ABI and
+  `REQUIRE_DB_TESTS=1`; rebuilding SQLite for plain Node can break the running app.
+  Automated tests establish these code paths, not live speech or provider proof.
+
 ## Garbled commands must not become Discord contacts, October 11, 2026
 
 - **Cue:** dictation says "<name> is not in your approved contacts" for a name
@@ -772,3 +857,89 @@ acceptance. Preserve the separate 30-minute / 64 MiB safety pause and never
 discard an unmeasurable capture on the assumption that it is silent. Log idle age
 from the value computed before clearing the capture timer, which resets its
 start timestamp.
+
+## Optional cleanup warm-up must yield to real work (October 21, 2026)
+
+Start local cleanup preparation only after dictation owns its capture, without
+awaiting it. Use the resolved cleanup scope and policy, and skip active inference
+or a different resident model. Reserve server startup before asynchronous teardown
+and recheck model, drafter and context after another startup finishes. A failed
+optional warm-up must not consume a waiting real request's normal startup attempt.
+On completion, synchronize the bridge's model ID to the loaded model path even
+when another request is still checking its files; otherwise a stale ID can route
+that request to the newly warmed model. Keep optional setting resolution inside
+the warm-up error boundary so a selector failure cannot tear down capture.
+Keep the idle timer disarmed until all overlapping inference requests finish.
+Actual-module regressions reproduce the startup races and pass after correction;
+they do not establish live microphone timing or faster end-to-end dictation.
+
+## Paste helpers must settle once across error, close and timeout (October 21, 2026)
+
+A child process can emit `error` and later `close`. Guard every completion path
+with one settled state: otherwise a late success can restore the clipboard after
+the caller was told the paste failed. Regression tests reproduce that restoration
+and verify that late receipts neither restore nor retry an uncertain paste.
+Skip the 700 ms tab settling wait only for an already-selected pane; keep target,
+foreground, composer identity and modifier guards. Log bounded stage/reason codes
+and elapsed time to distinguish protective refusals without recording UI text.
+The removed wait is source-derived, not a measured end-to-end speedup. An
+unavailable nircmd status does not establish that the native fast-paste helper is
+missing; inspect that helper's capabilities separately.
+
+## Helper isolation includes the camera, and control writes must leave the renderer immediately (October 21, 2026)
+
+Zeroing the main blob's speech uniforms is insufficient when a shared camera
+still follows helper amplitude. Keep the main body's uniforms and camera fit
+independent of helper audio through playback and merge; reset that isolation
+when main speech begins. Native frame samples verified a constant camera and
+zero main pulse while helper amplitude varied. Include panel offsets in framing
+checks: opening the left console initially clipped the daughter on the right.
+
+Visualizer control persistence uses validated partial writes to the app's user
+data, independent of the sandbox's temporary browser partition. Do not leave a
+later edit waiting behind an earlier renderer acknowledgement: closing that
+window can destroy the queued edit before it reaches the main process. Dispatch
+native patches immediately and order visible save status by request identity.
+Verify separate-process restoration, damaged-file defaults and pending-ack edits.
+Keep silent Codex activity on a separate bounded display channel with explicit
+public message phases; never loosen the completed-answer speech gate to obtain
+progress text. The actual current rollout uses `phase: commentary/final_answer`.
+
+## Claude Code activity records need both outer-type and block checks (October 21, 2026)
+
+The VS Code extension's transcript uses `entrypoint: claude-vscode` and
+`isSidechain: false` on display records. A `user` record can contain a legitimate
+`tool_result`, while an `api-request-blob` can contain copied assistant content
+and private thinking. For a silent mirror, validate the filename/session UUID,
+outer record type, role and individual content block; accept user tool results
+only after a tracked same-session tool call. Never flatten arbitrary messages
+or replay request blobs. Preserve EOF baselines and invalidate pending tool
+identities on replacement, truncation or cache eviction. Tests in
+`claudeActivity.test.js` and `claudeActivityWatcher.test.js`, plus native fixture
+appends through `fs.watch` and the sandboxed visualizer, verified these cases.
+That fixture proof does not establish a live capture from the user's running
+Claude task. No Claude hook, settings change or process control is needed.
+
+## Hosting the visualizer outside its window: sequences, webview audio and Node timeouts (October 21, 2026)
+
+The visualizer page drops any packet whose `sequence` is not newer than the last one, and the
+app's sequences restart at 0 on every launch. A host that outlives the app (the VS Code extension
+in `tools/vscode-voice-visualizer`) must give the page its own ever-increasing numbers per channel,
+and ignore an older snapshot from the same app run so a delayed call reply cannot roll the page
+back (`FeedState`). Verified by unit tests and by keeping an Electron and a VS Code tab open across
+a simulated app restart.
+
+A VS Code webview starts its AudioContext `suspended` (measured in VS Code 1.143 with the installed
+.vsix), even though both webview iframes delegate `autoplay`; the app's own Electron window does
+not. A suspended context analyses nothing, and the page waits on `resume()`. The shim shows a
+one-click hint and resumes every context on the first click or key; pending `resume()` promises
+then complete, so the clip already playing continues. Test it with a DevTools `Runtime.evaluate`
+`userGesture: true` against the webview target, not with synthetic events alone.
+
+Assigning an identical string to `webview.html` does not reload the page; append a changing
+comment to force a reload. In Node, `server.requestTimeout` is only enforced by the connection
+check, which runs every 30 s by default, so set `connectionsCheckingInterval` with it. A raw `net`
+test client must read (a `data` listener or `resume()`), or it never sees the server's 408 and
+close. On Windows `fs.renameSync` replaces an existing file but fails with `EPERM` while another
+process holds the destination open; retry briefly, then write in place. An independent reviewer
+had the right risk but the wrong cause for that last one, which only an experiment showed.

@@ -12,6 +12,35 @@ Open **Hands Free** in the Windows control-panel sidebar. This page complements
 the existing General settings; it does not replace the readback toggles or change
 your speech/cleanup models.
 
+## Voice visualizer
+
+The liquid code avatar opens automatically when OpenWhispr starts. Use **Voice
+visualizer** beside **Voice settings** to reopen or focus it. Its canvas fills
+the window, with speech subtitles and a bottom **Controls** button. That button
+contains the palette, animation settings, and **Open dashboard** shortcut;
+Escape closes the controls.
+
+Subtitle letters fly from different parts of the code into two-line passages as
+Piper speaks. Future text stays hidden, and captions clear when speech stops.
+Timing follows the waveform and its pauses with a small estimated lead; Piper
+does not provide exact word timestamps. Reduced-motion mode reveals letters
+without their flight animation.
+
+The spikes, red nucleus, and orbiting red particles follow Piper readback audio.
+The visualizer analyzes a muted copy while the normal playback retains its
+selected output device. Closing it does not stop speech; reopening during a clip
+resumes at the current position. SAPI fallback currently has no amplitude sync.
+The live window uses bundled assets and needs no internet connection.
+
+**Dock it in VS Code.** The same page can live in a VS Code or Cursor editor tab,
+next to Claude Code or Codex chats. Install the extension in
+[`tools/vscode-voice-visualizer`](../tools/vscode-voice-visualizer/README.md) and
+run **OpenWhispr: Open Voice Visualizer**. The tab follows readback, subtitles,
+Codex and Claude activity and saved controls through an authenticated loopback
+link that the app starts on launch (`~/.openwhispr/visualizer-link.json`). It keeps
+working across app restarts. The standalone window still opens at startup; close
+it if you only want the docked tab.
+
 ## Status strip
 
 The strip across the control panel shows the configured send app and Discord

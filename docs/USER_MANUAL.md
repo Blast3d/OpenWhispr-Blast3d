@@ -233,6 +233,13 @@ or the Back mouse button before speaking; the microphone does not listen for a
 stop command during readback. Turning a channel off keeps its unread replies
 pending for later Replay.
 
+When the command prefix is optional, use `send to buddy` or
+`command message buddy ...` for an approved contact. Bare phrases such as "send
+it" and "I've already sent it" remain dictated text. A message that starts with
+`command buddy ...` keeps that recipient even when its body ends with "send it".
+Ordinary references to a command, such as "Rerun the npm command again" or "Is
+that command done?", also remain text.
+
 ### Relay target
 
 On Windows, open your existing Relay chat in the ChatGPT desktop app, then say
@@ -476,23 +483,38 @@ ends there, OpenWhispr asks for the rest instead of treating it as a contact.
 
 Long agent replies play in consecutive chunks. Listening resumes after the full
 reply and any other queued replies finish. Page Down/mouse Back still interrupts
-the readback and discards the remaining chunks. Codex helper-agent completions
-are silent unless **Short helper summaries** is enabled.
+the readback and discards the remaining chunks. Helper completions (Codex
+helpers, Claude Code subagents and Agent Orchestrator workers) are silent unless
+**Short helper summaries** is enabled.
+
+Claude Code's own replies use a male voice, `en_US-ryan-high`, whenever that
+Piper model is installed in `resources/tts/piper/voices/`, so you can tell Claude
+leading from Codex. Set `OPENWHISPR_CLAUDE_PIPER_VOICE` to another installed
+model to change it; without the model Claude uses the usual lead voice. The Ryan
+model is licensed CC BY-NC-SA 4.0 (non-commercial): install it locally, and never
+bundle or redistribute it.
 
 **Short helper summaries** reads the helper's name and one or two complete
 sentences from its completed written reply, up to 60 words/450 characters, in
 an alternate Piper voice. It uses a brief extract without sending the reply to
 another model. The full report remains in the source conversation. If there is
 no suitable short prose, the helper directs you to its written reply instead.
-Lead replies keep their usual voice. On this setup, Cori is the lead voice and
-Lessac is the helper voice. Helpers share the readback queue, so they take turns.
+Lead replies keep their usual voice. On this setup, Cori is the Codex lead voice,
+Ryan is the Claude voice and Lessac is the helper voice. Helpers share the
+readback queue, so two bots finishing at the same moment take turns: the second
+waits until the first summary (and any reply already playing) ends.
 Page Down/mouse Back still stops all readback. Turning the helper option off
 cancels helper updates alone; the main response remains queued.
 
-This option currently supports Codex helpers. Selecting a conversation also
-includes its direct helpers. Copied history and uncertain helper identity are
-excluded. Saved helper replies retain the alternate voice when replayed, and
-the helper option must be on to play them.
+This option supports Codex helpers, Claude Code subagents, and workers that the
+Agent Orchestrator dispatches while Claude Code leads. A Claude subagent is named
+by its task description (for example "Helper Brain subsystem code audit."), a
+dispatched worker by its model ("Helper Gemini worker."). Claude Code's own
+background agents, such as prompt suggestions, stay silent. Selecting a
+conversation also includes its direct helpers. Copied history and uncertain helper
+identity are excluded. Saved helper replies retain the alternate voice when
+replayed, and the helper option must be on to play them. The voice visualizer
+shows every helper summary as it plays.
 
 Helper summaries were enabled on this installation and loaded at 19:15 MDT on
 September 10. A real helper completion passed through Piper playback and
@@ -519,8 +541,12 @@ does not turn on Discord readback, and a per-contact permission cannot override 
 global off setting.
 
 Codex supplies local session completion events. Claude Code uses the bundled
-[Stop hook](../scripts/claude-code-stop-hook.js) with the authenticated local app
-bridge. Cursor has a local transcript watcher and an optional
+[hook script](../scripts/claude-code-stop-hook.js) with the authenticated local app
+bridge, registered for both `Stop` (its own replies) and `SubagentStop` (its
+subagents, with `"async": true`) in `~/.claude/settings.json`; the script's header
+shows the exact entries. The Agent Orchestrator dispatcher announces finished
+workers itself; set `AGENT_ORCHESTRATOR_WORKER_READBACK=off` to silence it. Cursor
+has a local transcript watcher and an optional
 [Stop hook](../scripts/cursor-stop-hook.js). A fresh machine needs the relevant
 agent installed and any required hook registered in that agent's configuration;
 copying this repo alone does not install global hooks. Preserve existing hooks

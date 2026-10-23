@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "methods": [
+    "getPlayback",
+    "getSettings",
+    "saveSettings",
+    "getActivity",
+    "selectActivitySession",
+    "clearActivity",
+    "getClaudeActivity",
+    "selectClaudeActivitySession",
+    "clearClaudeActivity",
+    "openDashboard"
+  ],
+  "subscriptions": {
+    "onPlayback": "playback",
+    "onActivity": "activity",
+    "onClaudeActivity": "claude-activity"
+  },
+  "snapshotMethods": {
+    "getPlayback": "playback",
+    "getActivity": "activity",
+    "selectActivitySession": "activity",
+    "clearActivity": "activity",
+    "getClaudeActivity": "claude-activity",
+    "selectClaudeActivitySession": "claude-activity",
+    "clearClaudeActivity": "claude-activity"
+  }
+}

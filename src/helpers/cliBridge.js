@@ -7,8 +7,11 @@ const debugLogger = require("./debugLogger");
 const { isPortAvailable } = require("../utils/serverUtils");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
+const { isHelperReadbackEnabled } = require("./helperReadbackSettings");
+const { helperSpeakerName, summarizeHelperReply } = require("./helperReadbackSummary");
 const codexReadbackWatcher = require("./codexReadbackWatcher");
 const cursorReadbackWatcher = require("./cursorReadbackWatcher");
+const claudeActivityWatcher = require("./claudeActivityWatcher");
 
 const PORT_RANGE_START = 8200;
 const PORT_RANGE_END = 8219;
@@ -121,40 +124,58 @@ class CliBridge {
 
   async start() {
     if (this.server) return;
-
-    this.token = crypto.randomBytes(32).toString("hex");
-    this.port = await findAvailablePort();
-    this.server = http.createServer((req, res) => {
-      this._handleRequest(req, res).catch((err) => {
-        debugLogger.error("CLI bridge handler error", { error: err.message }, "cli-bridge");
-        if (!res.headersSent) {
-          sendV1Error(res, 500, "internal_error", "Internal server error");
-        }
+    let descriptorAttempted = false;
+    try {
+      this.token = crypto.randomBytes(32).toString("hex");
+      this.port = await findAvailablePort();
+      this.server = http.createServer((req, res) => {
+        this._handleRequest(req, res).catch((err) => {
+          debugLogger.error("CLI bridge handler error", { error: err.message }, "cli-bridge");
+          if (!res.headersSent) {
+            sendV1Error(res, 500, "internal_error", "Internal server error");
+          }
+        });
       });
-    });
 
-    await new Promise((resolve, reject) => {
-      const onError = (err) => {
-        this.server = null;
-        reject(err);
-      };
-      this.server.once("error", onError);
-      this.server.listen(this.port, HOST, () => {
-        this.server.removeListener("error", onError);
-        resolve();
+      await new Promise((resolve, reject) => {
+        const onError = (err) => {
+          reject(err);
+        };
+        this.server.once("error", onError);
+        this.server.listen(this.port, HOST, () => {
+          this.server.removeListener("error", onError);
+          resolve();
+        });
       });
-    });
 
-    this._writeBridgeFile();
-    debugLogger.info("CLI bridge started", { port: this.port }, "cli-bridge");
-    // Piggybacks on the bridge's start/stop lifecycle for convenience — this
-    // watcher has nothing to do with the HTTP server itself, it just needs a
-    // single reliable "app is up" / "app is quitting" hook to attach to.
-    codexReadbackWatcher.start();
-    cursorReadbackWatcher.start();
+      descriptorAttempted = true;
+      this._writeBridgeFile();
+      debugLogger.info("CLI bridge started", { port: this.port }, "cli-bridge");
+      // Piggybacks on the bridge's start/stop lifecycle for convenience — this
+      // watcher has nothing to do with the HTTP server itself, it just needs a
+      // single reliable "app is up" / "app is quitting" hook to attach to.
+      codexReadbackWatcher.start();
+      cursorReadbackWatcher.start();
+      claudeActivityWatcher.start();
+    } catch (error) {
+      // main.js drops a failed bridge, so release every resource before rejecting.
+      cursorReadbackWatcher.stop();
+      claudeActivityWatcher.stop();
+      codexReadbackWatcher.stop();
+      if (this.server) {
+        const server = this.server;
+        await new Promise((resolve) => server.close(resolve));
+      }
+      this.server = null;
+      this.port = null;
+      this.token = null;
+      if (descriptorAttempted) this._removeBridgeFile();
+      throw error;
+    }
   }
 
   async stop() {
+    claudeActivityWatcher.stop();
     cursorReadbackWatcher.stop();
     codexReadbackWatcher.stop();
     if (!this.server) return;
@@ -432,6 +453,45 @@ class CliBridge {
             fullText: text,
             sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 512) : "",
             project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
+          });
+          return { data: { accepted: true } };
+        },
+        202
+      ),
+      // Pushed by the same hook on `SubagentStop`, and by the Agent Orchestrator
+      // dispatcher when a worker started by a Claude Code lead finishes. Like
+      // Codex thread-spawn helpers, these speak a short summary in the helper
+      // voice, only while helper summaries are enabled.
+      exact(
+        "POST",
+        "/v1/readback/claude-code-helper",
+        ({ body }) => {
+          const text = typeof body?.text === "string" ? body.text.trim() : "";
+          const bounded = (value) =>
+            typeof value === "string" && value.trim() && value.length <= 512 ? value.trim() : "";
+          const sessionId = bounded(body?.sessionId);
+          const helperSessionId = bounded(body?.agentId);
+          if (!text || !sessionId || !helperSessionId || helperSessionId === sessionId) {
+            const err = new Error("'text', 'sessionId' and a distinct 'agentId' are required");
+            err.code = "VALIDATION";
+            throw err;
+          }
+          if (!isHelperReadbackEnabled()) {
+            return { data: { accepted: false, reason: "helper_readback_disabled" } };
+          }
+          const speakerName = helperSpeakerName({
+            description: body.description,
+            agentType: body.agentType,
+          });
+          const digest = crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
+          broadcastToWindows("claude-code-response-ready", {
+            text: summarizeHelperReply(text, speakerName),
+            sessionId,
+            helperSessionId,
+            speakerRole: "helper",
+            speakerName,
+            project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
+            sourceEventId: `claude-code-helper:${sessionId}:${helperSessionId}:${digest}`,
           });
           return { data: { accepted: true } };
         },

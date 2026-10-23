@@ -9,6 +9,7 @@ const { shouldSpeakCodexMessage } = require("./codexReadbackFilter");
 const { IncrementalJsonlReader } = require("./incrementalJsonlReader");
 const { isHelperReadbackEnabled } = require("./helperReadbackSettings");
 const { sanitizeHelperName, summarizeHelperReply } = require("./helperReadbackSummary");
+const { codexActivity } = require("./codexActivity");
 
 const MAX_HELPER_READBACK_TURNS = 512;
 
@@ -134,6 +135,7 @@ class CodexReadbackWatcher {
     this.pendingTimers.clear();
     this.reader.clear();
     this.helperReadbackTurns.clear();
+    codexActivity.reset();
   }
 
   _onChange(sessionsDir, filename) {
@@ -170,6 +172,14 @@ class CodexReadbackWatcher {
         // its own header. The reader obtains the file owner's metadata from
         // that first physical header, including when it spans several polls.
         return;
+      }
+      if (state.metadataHeader?.status === "complete") {
+        try {
+          codexActivity.observe(entry, state.metadata);
+        } catch (error) {
+          // A display subscriber must never interrupt completed-answer readback.
+          debugLogger.warn("Codex activity display unavailable", { error: error.message }, "clipboard");
+        }
       }
       const question = completionQuestion(entry);
       if (

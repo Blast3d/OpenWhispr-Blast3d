@@ -78,6 +78,9 @@ class ModelManager {
     this.downloadLifecycleVersion = 0;
     this.serverManager = new LlamaServerManager();
     this.currentServerModelId = null;
+    this._inferenceInFlight = 0;
+    this._prewarmPromise = null;
+    this._prewarmingModelId = null;
     this._initialized = false;
 
     // IMPORTANT: Do NOT call app.getPath() here!
@@ -633,6 +636,15 @@ class ModelManager {
   }
 
   async runInference(modelId, prompt, options = {}) {
+    this._inferenceInFlight++;
+    try {
+      return await this._runInference(modelId, prompt, options);
+    } finally {
+      this._inferenceInFlight--;
+    }
+  }
+
+  async _runInference(modelId, prompt, options = {}) {
     this.ensureInitialized();
     const startTime = Date.now();
     debugLogger.logReasoning("INFERENCE_START", {
@@ -873,7 +885,32 @@ class ModelManager {
   }
 
   async prewarmServer(modelId) {
-    if (!modelId) return false;
+    if (typeof modelId !== "string" || !modelId.trim()) return false;
+    if (this._prewarmPromise) {
+      return this._prewarmingModelId === modelId ? this._prewarmPromise : false;
+    }
+    this._prewarmingModelId = modelId;
+    const pending = this._prewarmServer(modelId)
+      .catch((error) => {
+        debugLogger.warn("Failed to pre-warm llama-server", { error: error.message });
+        return false;
+      })
+      .finally(() => {
+        if (this._prewarmPromise === pending) {
+          this._prewarmPromise = null;
+          this._prewarmingModelId = null;
+        }
+      });
+    this._prewarmPromise = pending;
+    return pending;
+  }
+
+  async _prewarmServer(modelId) {
+    const busy = () =>
+      this._inferenceInFlight > 0 ||
+      this.serverManager.activeInferenceCount > 0 ||
+      this.serverManager.startupPromise;
+    if (busy()) return false;
     this.ensureInitialized();
 
     const modelInfo = this.findModelById(modelId);
@@ -883,16 +920,22 @@ class ModelManager {
     if (!(await this.checkModelValid(modelPath))) return false;
 
     if (!this.serverManager.isAvailable()) return false;
-
-    try {
-      await this.serverManager.start(modelPath, await this.serverStartOptions(modelInfo));
-      this.currentServerModelId = modelId;
-      debugLogger.info("llama-server pre-warmed", { modelId });
+    if (busy()) return false;
+    if (this.serverManager.process || this.serverManager.ready) {
+      if (!this.serverManager.ready || this.serverManager.modelPath !== modelPath) return false;
+      this.serverManager.resetIdleTimer();
       return true;
-    } catch (error) {
-      debugLogger.warn("Failed to pre-warm llama-server", { error: error.message });
-      return false;
     }
+
+    const options = await this.serverStartOptions(modelInfo);
+    // A real request may have claimed the shared server during model-file checks.
+    if (busy() || this.serverManager.process || this.serverManager.ready) return false;
+    await this.serverManager.start(modelPath, { ...options, prewarm: true });
+    if (this.serverManager.modelPath === modelPath) {
+      this.currentServerModelId = modelId;
+    }
+    debugLogger.info("llama-server pre-warmed", { modelId });
+    return true;
   }
 }
 

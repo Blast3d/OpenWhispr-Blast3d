@@ -98,7 +98,7 @@ function buildCompletionHarness(overrides = {}) {
   return { fn, calls };
 }
 
-function buildStartHarness({ canStart, forceStopped = false } = {}) {
+function buildStartHarness({ canStart, forceStopped = false, pauseMediaOnDictation = false } = {}) {
   const audioManager = {
     resumeAfterCaptureSafety: async () => true,
     getState: () => ({ isRecording: true }),
@@ -110,7 +110,7 @@ function buildStartHarness({ canStart, forceStopped = false } = {}) {
     shouldUseStreaming: () => false,
     startRecording: async () => true,
   };
-  const calls = { toasts: [] };
+  const calls = { toasts: [], mediaPauses: 0 };
   const context = {
     appServicesShuttingDownRef: { current: false },
     startLockRef: { current: false },
@@ -132,7 +132,7 @@ function buildStartHarness({ canStart, forceStopped = false } = {}) {
     isManagedTranscriptionActive: () => false,
     isAgentAllowed: () => true,
     isScreenContextAllowed: () => true,
-    getSettings: () => ({ pauseMediaOnDictation: false, voiceAgentScreenContext: false }),
+    getSettings: () => ({ pauseMediaOnDictation, voiceAgentScreenContext: false }),
     canStartDictation: () => canStart,
     getOnboardingDemoKind: () => "dictation",
     waitForVisualFrames: async () => {},
@@ -151,7 +151,9 @@ function buildStartHarness({ canStart, forceStopped = false } = {}) {
         captureDictationTarget: async () => {},
         unregisterCancelHotkey: () => {},
         registerCancelHotkey: () => {},
-        pauseMediaPlayback: () => {},
+        pauseMediaPlayback: () => {
+          calls.mediaPauses++;
+        },
         getSttConfig: async () => ({ success: false }),
       },
     },
@@ -160,7 +162,7 @@ function buildStartHarness({ canStart, forceStopped = false } = {}) {
     setIsAssistantVoice: () => {},
   };
   const fn = vm.runInNewContext(`(${extractPerformStartRecording()})`, context);
-  return { fn, context };
+  return { fn, context, calls };
 }
 
 test("a forced-stopped ordinary transcript is never pasted; it is saved and clipboard-recovered", async () => {
@@ -297,4 +299,16 @@ test("an admitted start clears the forced-stop flag before preparation begins", 
     false,
     "an admitted new capture clears the forced flag so the next dictation delivers"
   );
+});
+
+test("a user-started dictation pauses media when the setting is on", async () => {
+  const { fn, calls } = buildStartHarness({ canStart: true, pauseMediaOnDictation: true });
+  assert.equal(await fn({}), true);
+  assert.equal(calls.mediaPauses, 1);
+});
+
+test("an always-listening automatic re-arm never pauses media", async () => {
+  const { fn, calls } = buildStartHarness({ canStart: true, pauseMediaOnDictation: true });
+  assert.equal(await fn({ automatic: true }), true);
+  assert.equal(calls.mediaPauses, 0);
 });

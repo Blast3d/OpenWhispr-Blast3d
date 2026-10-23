@@ -1,0 +1,116 @@
+<title>Liquid Code — OpenWhispr</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Sans:wght@400;500&family=JetBrains+Mono:wght@500&display=swap">
+<style>__STUDIO_CSS__
+  .wrap {max-width:1400px;}
+  .studio {grid-template-columns:minmax(0,1fr) 310px;}
+  #view {height:min(78vh,800px);min-height:480px;touch-action:none;}
+  .stage::before {opacity:.45;}
+  .notes {color:var(--dim);font-size:13px;max-width:none;}
+  .notes p {margin:0;}
+  .notes a {color:var(--accent);}
+  .meter {grid-template-columns:62px minmax(0,1fr) 34px;}
+  @media(max-width:940px){.studio{grid-template-columns:minmax(0,1fr);} .rail{grid-template-columns:1fr 1fr;}}
+  @media(max-width:600px){.rail{grid-template-columns:1fr;}#view{height:62vh;min-height:390px;}.status{max-width:54%;white-space:normal;text-align:right;font-size:9px;}.ident .nm{font-size:17px;}}
+  body{overflow:hidden;}
+  .wrap{display:block;max-width:none;padding:0;}
+  header,.notes,.hud.top,.hint{display:none;}
+  .studio{display:block;}
+  .stage{position:fixed;inset:0;border:0;border-radius:0;}
+  #view{width:100vw;height:100vh;height:100dvh;min-height:0;}
+  .hud.bottom{bottom:66px;padding:0 22px;}
+  .caption{max-width:min(1080px,calc(100vw - 44px));font:500 32px/1.55 'JetBrains Mono',Consolas,monospace;color:var(--ink);background:transparent;}
+  .subtitle-line{display:block;white-space:pre;height:1.55em;}
+  .subtitle-letter{display:inline-block;height:1.55em;text-shadow:0 1px 6px #000;vertical-align:top;}
+  #subtitleFlights{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;pointer-events:none;z-index:3;}
+  body:has(#status[data-state="idle"]) .hud.bottom{display:none;}
+  .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
+  .rail[hidden]{display:none!important;}
+  .controls-toggle{position:fixed;z-index:6;right:18px;bottom:16px;background:rgba(5,12,18,.85);border-color:color-mix(in srgb,var(--accent) 35%,var(--rule));border-radius:999px;padding:9px 15px;color:var(--accent);}
+  .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:210px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;pointer-events:none;}
+  .activity-panel{position:relative;flex:1;min-height:140px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
+  .activity-panel[hidden]{display:none;}
+  .activity-head{display:flex;align-items:center;justify-content:space-between;padding:15px 15px 10px;color:#b5def3;font:500 12px 'JetBrains Mono',monospace;}
+  .activity-head span::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#76ccff;box-shadow:0 0 9px #58baff;margin-right:9px;}
+  .activity-head small{color:#79a1b8;font-size:10px;letter-spacing:.12em;text-transform:uppercase;}
+  .activity-tools{display:flex;gap:8px;padding:0 12px 10px;border-bottom:1px solid #7ac9ff19;}
+  .activity-tools select{min-width:0;flex:1;background:#071521;color:#9cbdd1;border:1px solid #62b8f233;border-radius:7px;padding:5px;font:11px 'JetBrains Mono',monospace;}
+  .activity-tools button{font:11px 'JetBrains Mono',monospace;padding:5px 7px;color:#9cbdd1;border:1px solid #62b8f233;border-radius:7px;background:transparent;}
+  .activity-log{overflow:auto;flex:1;min-height:0;padding:12px 14px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#285470 transparent;color:#c4d8e5;font:500 12px/1.65 'JetBrains Mono',Consolas,monospace;}
+  .activity-entry{margin:0 0 17px;overflow-wrap:anywhere;}
+  .activity-meta{color:#67add3;font-size:10px;display:block;margin-bottom:3px;}
+  .activity-text{white-space:pre-wrap;}
+  .activity-char{visibility:hidden;}
+  .activity-empty{color:#66899f;margin:0;font:inherit;}
+  .activity-follow{margin:0 12px 10px;padding:5px 9px;color:#b8e4ff;background:#12314a;border:1px solid #6ecaff55;border-radius:8px;font:11px 'JetBrains Mono',monospace;}
+  .activity-follow[hidden]{display:none;}
+  #toggleActivity{left:18px;right:auto;color:#87cefa;border-color:#4cafe755;}
+  #activityFlights,#claudeActivityFlights{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none;z-index:3;}
+  .claude-panel{border-color:#d9775799;background:linear-gradient(150deg,#22150fed,#110d0bed);box-shadow:0 0 22px #d9775728,inset 0 0 24px #d977570c;}
+  .claude-panel .activity-head{color:#efc2af;}
+  .claude-panel .activity-head>span{display:flex;align-items:center;gap:9px;}
+  .claude-panel .activity-head span::before{display:none;}
+  .claude-mascot{width:25px;height:21px;flex:none;filter:drop-shadow(0 0 5px #d9775755);}
+  .claude-panel .activity-head small{color:#b68d7e;}
+  .claude-panel .activity-tools{border-color:#d9775726;}
+  .claude-panel .activity-tools select{background:#1c120e;color:#d1af9f;border-color:#d9775744;}
+  .claude-panel .activity-tools button{color:#d1af9f;border-color:#d9775744;}
+  .claude-panel .activity-log{color:#e5cfc4;scrollbar-color:#714835 transparent;}
+  .claude-panel .activity-meta{color:#db987c;}
+  .claude-panel .activity-empty{color:#ac8b7a;}
+  .claude-panel .activity-follow{background:#392218;border-color:#d9775755;color:#efc2af;}
+  #claudeToggleActivity{left:110px;right:auto;color:#e7a68b;border-color:#d9775766;}
+  #settingsStatus{font-size:11px;color:#f3c887;margin:0;}
+  @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;}.activity-panel{min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
+</style>
+<div class="wrap">
+  <header><span class="eyebrow">OpenWhispr · Voice in motion</span><h1>Liquid code</h1><p class="lede">Swirling characters. A shifting form. Every word sets it in motion.</p></header>
+  <div class="studio">
+    <div class="stage" id="stage">
+      <canvas id="view" aria-label="Amorphous liquid globule made of swirling code characters"></canvas>
+      <p class="nogl" id="nogl" hidden>This preview needs WebGL. Open it in a desktop Chrome, Edge or Firefox window.</p>
+      <div class="hud top"><div class="ident"><span class="nm" id="hudName">Vesper</span><span class="tc">Liquid code</span></div><div class="status" id="status" data-state="idle"><i></i><span id="statusText">Waiting for readback</span></div></div>
+      <div class="hud bottom"><p class="caption" id="caption" aria-label="Speech subtitles"></p></div>
+      <canvas id="subtitleFlights" aria-hidden="true"></canvas>
+      <canvas id="activityFlights" aria-hidden="true"></canvas>
+      <canvas id="claudeActivityFlights" aria-hidden="true"></canvas>
+      <p class="hint">Drag to rotate</p>
+    </div>
+    <div class="activity-panels">
+    <section class="activity-panel" id="activityPanel" aria-label="Codex activity console">
+      <div class="activity-head"><span>Codex activity</span><small>Silent</small></div>
+      <div class="activity-tools"><select id="activitySession" aria-label="Codex conversation"><option value="">Follow latest conversation</option></select><button type="button" id="clearActivity">Clear</button></div>
+      <div class="activity-log" id="activityLog" role="log" aria-live="off" aria-label="Public Codex progress and tool output" tabindex="0"><p class="activity-empty">Waiting for new Codex activity…</p></div>
+      <button class="activity-follow" type="button" id="followActivity" hidden>Back to live ↓</button>
+    </section>
+    <section class="activity-panel claude-panel" id="claudeActivityPanel" aria-label="Claude Code activity console">
+      <div class="activity-head"><span>__CLAWD__Claude Code</span><small>Silent</small></div>
+      <div class="activity-tools"><select id="claudeActivitySession" aria-label="Claude Code conversation"><option value="">Follow latest conversation</option></select><button type="button" id="claudeClearActivity">Clear</button></div>
+      <div class="activity-log" id="claudeActivityLog" role="log" aria-live="off" aria-label="Public Claude Code progress and tool output" tabindex="0"><p class="activity-empty">Waiting for new Claude Code activity…</p></div>
+      <button class="activity-follow" type="button" id="claudeFollowActivity" hidden>Back to live ↓</button>
+    </section>
+    </div>
+    <aside class="rail" id="controlsPanel" aria-label="Visualizer controls" hidden>
+      <section class="block"><h2 id="color-h">Color</h2><div class="faces" id="palettes" role="radiogroup" aria-labelledby="color-h"></div></section>
+      <section class="block"><h2>Voice</h2><p class="voice">Piper · Original sample clips</p><div class="clips" id="clips"></div><div class="actions"><input id="file" type="file" accept="audio/*,.wav,.mp3"><label class="btn" for="file">Play your own WAV or MP3</label><button class="btn" id="stop" type="button" aria-disabled="true">Stop</button></div><p class="err" id="err" hidden></p></section>
+      <section class="block"><h2>Movement</h2>
+        <label class="ctl" for="flow"><span class="lab">Flow speed <output id="flowOut">0.80×</output></span><input id="flow" type="range" min="20" max="180" value="80"></label>
+        <label class="ctl" for="morph"><span class="lab">Liquid deformation <output id="morphOut">1.00×</output></span><input id="morph" type="range" min="30" max="140" value="100"></label>
+        <label class="ctl" for="response"><span class="lab">Voice response <output id="responseOut">1.00×</output></span><input id="response" type="range" min="0" max="180" value="100"></label>
+        <label class="ctl" for="spikes"><span class="lab">Speech protrusions <output id="spikesOut">1.00×</output></span><input id="spikes" type="range" min="0" max="160" value="100"></label>
+        <label class="ctl" for="size"><span class="lab">Code size <output id="sizeOut">1.00×</output></span><input id="size" type="range" min="65" max="150" value="100"></label>
+        <label class="check"><input id="motion" type="checkbox" checked> Swirl and rotate</label>
+      </section>
+      <section class="block"><h2>Voice energy</h2><div class="meters" id="meters"></div></section>
+      <p id="settingsStatus" role="status"></p>
+    </aside>
+  </div>
+  <button class="btn controls-toggle" id="toggleControls" type="button" aria-controls="controlsPanel" aria-expanded="false">Controls</button>
+  <button class="btn controls-toggle" id="toggleActivity" type="button" aria-controls="activityPanel" aria-expanded="true">Codex</button>
+  <button class="btn controls-toggle" id="claudeToggleActivity" type="button" aria-controls="claudeActivityPanel" aria-expanded="true">Claude</button>
+  <footer class="notes"><p>Standalone preview · Play a sample or load your own audio. <a href="original/preview.html" target="_blank" rel="noopener">Original Vesper faces</a></p></footer>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="application/json" id="clip-data">__CLIPS__</script>
+<script type="application/json" id="spike-cell-data">__SPIKE_CELLS__</script>
+<script id="liquid-src">__LIQUID__</script>

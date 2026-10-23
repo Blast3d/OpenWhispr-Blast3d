@@ -117,6 +117,72 @@ test("piper config accepts an explicit output-device name", () => {
   );
 });
 
+test("Claude Code replies use the Claude voice and its helpers stay distinct from it", (t) => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-claude-voice-"));
+  const names = [
+    "OPENWHISPR_CLAUDE_PIPER_VOICE",
+    "OPENWHISPR_PIPER_VOICE",
+    "OPENWHISPR_HELPER_PIPER_VOICE",
+  ];
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const voice = (name) => {
+    const file = path.join(dir, `${name}.onnx`);
+    fs.writeFileSync(file, "model");
+    fs.writeFileSync(`${file}.json`, "{}");
+    return file;
+  };
+  const claude = voice("en_US-ryan-high");
+  const main = voice("en_GB-cori-high");
+  const helper = voice("en_US-lessac-high");
+  process.env.OPENWHISPR_CLAUDE_PIPER_VOICE = claude;
+  process.env.OPENWHISPR_PIPER_VOICE = main;
+  process.env.OPENWHISPR_HELPER_PIPER_VOICE = helper;
+
+  assert.equal(resolvePiperConfig({ speakerKind: "claude-code" }).voicePath, claude);
+  assert.equal(resolvePiperConfig({ speakerKind: "codex" }).voicePath, main);
+  assert.equal(resolvePiperConfig().voicePath, main);
+  assert.equal(
+    resolvePiperConfig({ speakerKind: "claude-code", piperVoice: main }).voicePath,
+    main,
+    "an explicit voice still wins"
+  );
+  const claudeHelper = resolvePiperConfig({ speakerRole: "helper", speakerKind: "claude-code" });
+  assert.equal(claudeHelper.voicePath, helper);
+  assert.equal(claudeHelper.mainVoicePath, claude);
+  assert.equal(
+    isPiperAvailable({ piperPath: __filename, speakerRole: "helper", speakerKind: "claude-code" }),
+    true
+  );
+  process.env.OPENWHISPR_HELPER_PIPER_VOICE = claude;
+  assert.equal(
+    isPiperAvailable({ piperPath: __filename, speakerRole: "helper", speakerKind: "claude-code" }),
+    false,
+    "a Claude helper may not borrow Claude's own voice"
+  );
+  assert.equal(
+    isPiperAvailable({ piperPath: __filename, speakerRole: "helper", speakerKind: "codex" }),
+    false,
+    "the shared helper voice may not sound like any lead, Codex helpers included"
+  );
+
+  fs.rmSync(`${claude}.json`);
+  assert.equal(
+    resolvePiperConfig({ speakerKind: "claude-code" }).voicePath,
+    main,
+    "an incomplete Claude voice falls back to the main voice"
+  );
+});
+
 test("stopSpeech is a no-op when nothing is speaking", () => {
   assert.deepEqual(stopSpeech(), { success: true, stopped: false });
 });

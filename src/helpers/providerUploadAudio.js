@@ -37,7 +37,16 @@ async function prepareProviderUpload(sourcePath, { signal } = {}) {
     getSafeTempDir(),
     `ow-upload-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.mp3`
   );
-  await convertToMp3(sourcePath, mp3Path, { signal });
+  try {
+    await convertToMp3(sourcePath, mp3Path, { signal });
+  } catch (error) {
+    try {
+      fs.rmSync(mp3Path, { force: true });
+    } catch {
+      // The startup sweep retries orphan cleanup if the filesystem is unavailable.
+    }
+    throw error;
+  }
   return {
     path: mp3Path,
     cleanup() {

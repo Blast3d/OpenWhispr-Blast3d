@@ -86,11 +86,13 @@ class LlamaServerManager {
     // one just paid to open. See #2142.
     this.contextSize = null;
     this.startupPromise = null;
+    this._startupIsPrewarm = false;
     this.healthCheckInterval = null;
     this.healthCheckFailures = 0;
     this.cachedServerBinaryPaths = null;
     this.activeBackend = null;
     this.idleTimer = null;
+    this.activeInferenceCount = 0;
   }
 
   getServerBinaryPaths() {
@@ -172,7 +174,18 @@ class LlamaServerManager {
   }
 
   async start(modelPath, options = {}) {
-    if (this.startupPromise) return this.startupPromise;
+    // A warmup may be loading another model. Recheck identity after it settles.
+    let skippedFailedPrewarm = false;
+    while (this.startupPromise) {
+      const optionalStartup = this._startupIsPrewarm;
+      try {
+        await this.startupPromise;
+      } catch (error) {
+        if (options.prewarm || !optionalStartup || skippedFailedPrewarm) throw error;
+        // A speculative failure must not consume a real request's startup attempt.
+        skippedFailedPrewarm = true;
+      }
+    }
 
     // A change in drafter presence for the same model must still restart the
     // server so the new speculative-decoding flags take effect.
@@ -186,18 +199,20 @@ class LlamaServerManager {
     )
       return;
 
-    if (this.process) {
-      await this.stop();
-    }
-
-    this.startupPromise = this._doStart(modelPath, options);
-    try {
-      await this.startupPromise;
+    // Own admission before stop() yields so concurrent callers cannot spawn twice.
+    this._startupIsPrewarm = options.prewarm === true;
+    this.startupPromise = (async () => {
+      if (this.process) await this.stop();
+      await this._doStart(modelPath, options);
       // The ladder may have stepped the context down to get a GPU rung to
       // start; record what loaded, not what was asked for.
       this.contextSize = this.activeContextSize ?? requestedContextSize;
+    })();
+    try {
+      await this.startupPromise;
     } finally {
       this.startupPromise = null;
+      this._startupIsPrewarm = false;
     }
   }
 
@@ -728,6 +743,7 @@ class LlamaServerManager {
 
     const body = JSON.stringify(requestBody);
 
+    this.activeInferenceCount++;
     return new Promise((resolve, reject) => {
       const startTime = Date.now();
 
@@ -791,7 +807,10 @@ class LlamaServerManager {
 
       req.write(body);
       req.end();
-    }).finally(() => this.resetIdleTimer());
+    }).finally(() => {
+      this.activeInferenceCount--;
+      if (this.activeInferenceCount === 0) this.resetIdleTimer();
+    });
   }
 
   async stop() {

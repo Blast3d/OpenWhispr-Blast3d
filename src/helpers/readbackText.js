@@ -3,6 +3,9 @@
 const MAX_READBACK_CHARS = 12000;
 const READBACK_LIMIT_NOTICE =
   "Readback limit reached. The rest of this reply is available in the source app.";
+// Targets whose watcher or hook can report a verified helper (subagent or
+// dispatched worker) separately from the lead's own reply.
+const HELPER_READBACK_KINDS = new Set(["codex", "claude-code"]);
 
 function boundReadbackText(text) {
   const value = typeof text === "string" ? text.trim() : "";
@@ -16,4 +19,4 @@ function boundReadbackText(text) {
   return `${prefix}${/[.!?]$/.test(prefix) ? " " : ". "}${READBACK_LIMIT_NOTICE}`;
 }
 
-module.exports = { MAX_READBACK_CHARS, boundReadbackText };
+module.exports = { MAX_READBACK_CHARS, HELPER_READBACK_KINDS, boundReadbackText };

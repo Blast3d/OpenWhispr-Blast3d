@@ -1,0 +1,174 @@
+# Liquid code voice visualizer
+
+Run `node examples/readback-avatar/build.cjs` from the project root to generate
+the previews and bundled app page. Then double-click `Open Avatar Preview.cmd`,
+or open `liquid.html` in Chrome or Edge.
+`preview.html` now opens the liquid version too. Choose a sample voice clip or
+load a WAV/MP3 from the bottom **Controls** button. The avatar fills the window;
+subtitles and a silent activity console remain visible with the controls closed. Escape
+closes the controls. The globule swirls and rotates at rest; speech pushes sharp,
+irregular code tendrils out of its surface. The protrusions rise and retract
+with voice energy while the code brightens and ripples.
+The 480 varied spikes share one continuous surface with the resting globule.
+Each section morphs into a straight, pointed projection, with no second rounded
+blob drawn underneath. Extension and retraction follow a smoothed voice signal.
+The approved spike geometry is unchanged by the code and nucleus refinements.
+The view makes extra room during speech and returns to its resting framing.
+
+A bright red nucleus and soft red halo glow inside the code during speech.
+Their size and brightness follow linear audio amplitude with a fast attack and
+release, making individual syllables flash and expand the glow. Peak brightness
+and halo strength are boosted independently of the unchanged spike animation.
+The nucleus fades away between phrases and at rest.
+Six thin, glowing circular orbits surround it on varied planes. They slowly
+precess and brighten with speech like an atom. Small red particles race along
+each orbit, leaving glowing trails that fade behind them.
+The rings fade with the nucleus and follow the idle-motion control.
+
+Subtitles assemble one grapheme at a time. Each flying character is drawn from
+a different visible point on the deformed code surface, briefly leaving a gap
+there, and follows a randomized curved path into the caption. Upcoming text is
+not displayed. Long replies page through at most two lines; Stop and completion
+clear both the caption and its flying letters. Reduced-motion mode keeps the
+timed reveal without flying characters.
+
+Caption timing is estimated locally from the decoded Piper waveform, weighted
+text, and punctuation matched to detected pauses. Arrivals target a 130 ms lead
+over the estimated speech positions. This follows the playback clock and pauses;
+it is not phoneme/word forced alignment, because this Piper path supplies no word
+timestamps. No extra model request or second audible playback is used.
+
+Helper readback divides a smaller speaker from the main globule over 1.1 seconds.
+A connected sleeve of code stretches and pinches before separation. It uses the
+same code rain, deformation, spikes, nucleus and orbits, with a color chosen
+from the other existing palettes for each clip. The main globule rests while
+the helper speaks; flying letters are plucked from the helper's own surface.
+The smaller form merges back after playback ends or is stopped. Narrow windows
+stack the two forms, and reduced motion switches their positions immediately.
+Subtitles are 32 px, with letters growing to that size during their original
+curved flight. The helper palette stays stable for the current clip and changes
+only if a selected main color would otherwise match it.
+Helper audio does not move the shared camera or pulse the main body, including
+the brief merge after completion. Main speech retains its original response.
+
+Vesper starts with green digital rain. Halcyon, Nyx, and Aurelia offer blue,
+violet, and amber. Flow speed, deformation, voice response, speech protrusions,
+character size, and idle motion can be adjusted. Set Speech protrusions to zero
+for a smooth speaking form. Drag the form to rotate it manually.
+
+Palette, all five sliders, idle motion, and the open/closed state of Controls and
+Codex and Claude panels are saved automatically across app restarts. The live app stores them
+in `visualizer-controls.json` under its user-data directory; a damaged file falls
+back to defaults. A save failure is shown in Controls. Standalone previews use
+browser storage. Manual drag orientation is temporary.
+
+The rounded blue **Codex** panel repeats new public Codex progress, final
+text, tool status, and bounded readable terminal output without playing audio.
+Its letters use the same glyph-plucking and curved flight as subtitles, sourced
+from the main blob. Scroll upward to pause following; **Back to live** resumes it.
+The conversation selector follows the latest active main conversation by default
+or pins one conversation. Switching starts a fresh display; Clear removes the
+current scrollback. Existing session history, user input, reasoning, and helper
+transcripts are excluded. The native buffer holds at most 200 entries and the
+panel shows the latest 80. Replies are limited to 12,000 characters so they read
+whole; tool output stays limited to 2,000, because every update resends the
+visible entries. Only the first 24 letters of a new entry fly in (under half a
+second); the rest of its text appears at once. Tool arguments and arbitrary
+structured payloads are not displayed. Nothing in this
+panel feeds the speech queue; completed-reply readback keeps its existing rules.
+
+The orange **Claude** panel follows the Claude Code extension in VS Code through
+its local transcript files. It shows visible assistant text, tool names and
+matched readable tool output with orange flying letters. Thinking, signatures,
+tool arguments, ordinary user messages, CLI runs and subagent transcripts are
+excluded. It has independent conversation selection, clear, scrollback and saved
+visibility. Both panels stack on the left at desktop sizes and sit side by side
+on narrow windows. The Clawd mascot is the SVG supplied in Anthropic's installed
+Claude Code VS Code extension version 2.1.306 (`resources/clawd.svg`).
+
+The watcher opens Claude transcript files read-only and never changes Claude's
+hooks, settings, task or process. First observation establishes an EOF baseline;
+subsequent appended records appear. It does not replay old transcripts or change
+the existing Claude final-response Stop hook and speech behavior.
+
+The resting flow, base surface, offsets, and rotation match the approved rounded
+version saved in `liquid-rounded.html`. The build checks those source sections.
+New protrusions have zero displacement at rest. Whole-body swelling during
+speech is reduced so localized projections carry the voice response.
+
+The surface consists of characters from the visualizer's JavaScript source.
+There are no portrait textures. Characters retain the original latitude rows,
+spacing, atlas, and Vesper rain formula. They are mapped to the continuous surface
+independently of its mesh vertices, avoiding clumps at triangle seams. A matching
+depth pass hides occluded characters by their centers, keeping visible letters
+whole instead of clipping fragments out of them. Character size compensates for
+the camera retreat during speech so the code remains readable.
+
+## Source and build
+
+- `liquid.js`: GPU deformation, code atlas, colors, controls, and animation.
+- `liquid-mesh.js`: continuous mesh, character placement, and occlusion geometry.
+- `spike-cells.json`: 480 spherical Voronoi regions with shared boundaries.
+- `liquid-template.html`: preview layout.
+- `build-liquid.cjs`: copies the original audio player/analyser and clips from
+  `original/preview.html`, then embeds everything in the output HTML.
+- `node build.cjs`: builds `preview.html`, `liquid.html`, and `readback-avatar.html`.
+- `liquid-preservation-checks.json`: generated syntax and audio analyser results
+  from the latest build; kept local by Git ignore rules.
+- `build-live.cjs`: builds the bundled OpenWhispr window without demo clips.
+- `live-audio.js`: feeds live Piper PCM into the original analyser through a
+  muted connection, using native playback timestamps to seek to the current point.
+- `subtitle-timing.js`: builds the pause-aware letter timeline from decoded PCM.
+- `subtitle-flight.js`: projects source glyphs, animates curved flights, and pages
+  the progressively assembled caption.
+- `speaker-state.js` and `speaker-visuals.js`: helper palette, split/merge lifecycle,
+  and a shared-effect visual with independent uniforms and subtitle glyph gaps.
+- `control-state.js`: loads and saves visualizer controls through the isolated bridge.
+- `activity-console.js`: bounded silent scrollback, conversation selection, and glyph flights.
+- `clawd.svg`: Anthropic's Clawd graphic identifying the Claude Code activity panel.
+
+The original analyser is unchanged. Its voice level controls the pulse,
+voiced energy affects deformation, and high-frequency energy adds fine ripples.
+Vesper uses the original falling-code brightness formula on the new geometry.
+The standalone preview loads Three.js r128 and fonts from CDNs, as the original
+did. The live app bundles both locally and makes no external requests.
+
+## OpenWhispr integration
+
+The voice visualizer opens automatically on app startup. **Hands Free → Voice
+visualizer** opens or focuses the same window. **Controls → Open dashboard**
+returns to the app. Closing the visualizer does not stop speech; reopening it
+during a Piper clip resumes visualization at the current playback position.
+
+Native Piper playback remains the audible source and retains its device routing.
+The visualizer receives a muted copy of each generated WAV, its actual playback
+start timestamp, and caption text. Stop, cancellation, and completion clear the
+visualizer. SAPI fallback does not currently provide amplitude visualization.
+Run `node examples/readback-avatar/build.cjs` from the project root after editing
+the visualizer, then build the renderer for packaged output.
+
+## Verification and scope
+
+Run the maintained regressions from the project root:
+
+```powershell
+node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/readbackVisualizer.test.js test/helpers/readbackSubtitleTiming.test.js test/helpers/readbackSpeakerState.test.js test/helpers/speechFeedbackPlayback.test.js
+node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/visualizerSettings.test.js test/helpers/visualizerControls.test.js test/helpers/codexActivity.test.js test/helpers/codexReadbackWatcher.test.js test/helpers/incrementalJsonlReader.test.js
+node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/claudeActivity.test.js test/helpers/claudeActivityWatcher.test.js
+```
+
+These cover window/IPC boundaries, cancellation, playback recovery, subtitle
+timing, speech playback, saved controls and public-only activity projection. The build separately checks JavaScript syntax,
+audio analyser preservation and the approved resting geometry. Automated checks
+do not establish live microphone behavior or headset audibility.
+
+Old screenshots, portrait studies and dated verification reports have been
+removed from the source folder. New screenshots under `output/`, generated
+preview pages and verification reports stay local through Git ignore rules.
+Keep executable regression tests with the source they exercise.
+
+`original/preview.html` remains an active build input for the original audio
+player, styles and sample clips. `liquid-rounded.html` remains the resting-geometry
+baseline. Neither should be removed without replacing its build dependency.
+Spoken statements about tests and worker completion are original sample audio,
+not reports about the current build.

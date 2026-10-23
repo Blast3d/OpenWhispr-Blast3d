@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
+  helperSpeakerName,
   sanitizeHelperName,
   summarizeHelperReply,
   MAX_HELPER_SUMMARY_CHARS,
@@ -173,4 +174,27 @@ test("combined prefix and excerpt always fit both word and character budgets", (
 test("summary scanning is bounded even when useful prose appears far beyond the input budget", () => {
   const result = summarizeHelperReply(`${"# Heading\n".repeat(2000)}A late result passed.`, "Kepler");
   assert.equal(result, "Helper Kepler. The written reply has the details.");
+});
+
+test("subagent and worker names come from the task, never from a path, link or file", () => {
+  assert.equal(helperSpeakerName({ description: "Brain subsystem code audit" }), "Brain subsystem code audit");
+  assert.equal(helperSpeakerName({ description: "Gemini worker", agentType: "orchestrator-worker" }), "Gemini worker");
+  assert.equal(
+    helperSpeakerName({ description: "Review the rollout and the release notes for gaps", agentType: "Plan" }),
+    "Review the rollout and the release"
+  );
+  for (const description of [
+    "Inspect /Users/jacob/.ssh/id_rsa for leaked keys",
+    "Read C:\\Users\\jacob\\notes",
+    "Open notes\\private\\plan",
+    "Fetch https://example.test/report",
+    "Reply to jacob@example.com",
+    "Review worker_readback.py",
+    "See www.example.test",
+  ]) {
+    assert.equal(helperSpeakerName({ description, agentType: "general-purpose" }), "General", description);
+  }
+  assert.equal(helperSpeakerName({ description: "", agentType: "Explore" }), "Explore");
+  assert.equal(helperSpeakerName({ agentType: "security-reviewer" }), "security reviewer");
+  assert.equal(helperSpeakerName({}), "Helper");
 });

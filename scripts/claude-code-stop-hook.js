@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Claude Code "Stop" hook: fires once per finished assistant turn, after all
-// tool calls for that turn are done. We read the turn's final text out of the
-// session transcript and forward it to a running OpenWhispr desktop app so it
-// can be read aloud hands-free — no VS Code UI Automation scraping involved,
-// so it doesn't matter what the chat panel looks like or whether a given
-// build renders a "done" marker anywhere.
+// Claude Code "Stop" and "SubagentStop" hook. Stop fires once per finished
+// main-agent turn; its final answer is forwarded to a running OpenWhispr
+// desktop app and read aloud hands-free. SubagentStop fires when a subagent
+// the session spawned finishes; its report is forwarded as a helper reply,
+// which OpenWhispr speaks as a short summary in the helper voice. No VS Code
+// UI Automation scraping is involved, so it doesn't matter what the chat panel
+// looks like or whether a given build renders a "done" marker anywhere.
 //
 // Setup: add to ~/.claude/settings.json (global, so it applies in every
 // project) or a project's .claude/settings.json:
@@ -13,6 +14,9 @@
 //     "hooks": {
 //       "Stop": [
 //         { "hooks": [ { "type": "command", "command": "node C:/Users/jacob/openwhispr/scripts/claude-code-stop-hook.js" } ] }
+//       ],
+//       "SubagentStop": [
+//         { "hooks": [ { "type": "command", "command": "node C:/Users/jacob/openwhispr/scripts/claude-code-stop-hook.js", "async": true } ] }
 //       ]
 //     }
 //   }
@@ -28,6 +32,11 @@ const path = require("path");
 const REQUEST_TIMEOUT_MS = 4000;
 const TRANSCRIPT_STABILITY_INTERVAL_MS = 300;
 const TRANSCRIPT_STABILITY_MAX_ATTEMPTS = 6;
+// The answer is at the end of the transcript; long sessions grow to tens of MB.
+const TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024;
+// OpenWhispr speaks a one- or two-sentence extract of a helper report.
+const MAX_HELPER_TEXT_CHARS = 16000;
+const MAX_DESCRIPTION_CHARS = 200;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -45,27 +54,48 @@ function readStdin() {
   });
 }
 
-// Extracts the plain-text content of the last assistant message that
-// actually has text, scanning from the end so trailing tool-call-only
-// entries (no natural-language content) are skipped.
-function extractFinalAssistantText(transcriptPath) {
+function trimmedString(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+// Newest-first parsed JSONL entries from the transcript's tail. A partial
+// first line left by the byte cut is dropped rather than misparsed.
+function readTranscriptEntries(transcriptPath) {
   let raw;
   try {
-    raw = fs.readFileSync(transcriptPath, "utf8");
+    const fd = fs.openSync(transcriptPath, "r");
+    try {
+      const { size } = fs.fstatSync(fd);
+      const length = Math.min(size, TRANSCRIPT_TAIL_BYTES);
+      const buffer = Buffer.alloc(length);
+      fs.readSync(fd, buffer, 0, length, size - length);
+      raw = buffer.toString("utf8");
+      if (length < size) raw = raw.slice(raw.indexOf("\n") + 1);
+    } finally {
+      fs.closeSync(fd);
+    }
   } catch {
-    return "";
+    return [];
   }
-
+  const entries = [];
   const lines = raw.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i].trim();
     if (!line) continue;
-    let entry;
     try {
-      entry = JSON.parse(line);
+      entries.push(JSON.parse(line));
     } catch {
-      continue;
+      // Ignore a torn or non-JSON line.
     }
+  }
+  return entries;
+}
+
+// Extracts the plain-text content of the last assistant message that
+// actually has text, scanning from the end so trailing tool-call-only
+// entries (no natural-language content) are skipped.
+function extractFinalAssistantText(transcriptPath) {
+  for (const entry of readTranscriptEntries(transcriptPath)) {
     if (entry?.type !== "assistant") continue;
     const content = entry?.message?.content;
     if (!Array.isArray(content)) continue;
@@ -79,21 +109,117 @@ function extractFinalAssistantText(transcriptPath) {
   return "";
 }
 
-// The Stop hook can fire a beat before Claude Code finishes flushing the
-// final assistant entry to transcript_path on disk — reading it immediately
-// once already caught a mid-turn message ("I'll update the config to Opus
-// 5.") instead of the real final answer that followed a tool call. Poll
-// until two consecutive reads agree, so a still-settling file gets one more
-// chance instead of being trusted on the first read.
-async function extractStableFinalAssistantText(transcriptPath) {
-  let previous = extractFinalAssistantText(transcriptPath);
+function transcriptSnapshot(transcriptPath, extract) {
+  let size = -1;
+  try {
+    size = fs.statSync(transcriptPath).size;
+  } catch {
+    // Not written yet.
+  }
+  return { size, text: size >= 0 ? extract(transcriptPath) : "" };
+}
+
+// A hook can fire a beat before Claude Code finishes flushing the transcript
+// on disk — reading it immediately once already caught a mid-turn message
+// ("I'll update the config to Opus 5.") instead of the real final answer
+// that followed a tool call. Poll until two reads of an existing, unchanged
+// file agree; a missing or still-growing file gets another chance.
+async function readSettled(transcriptPath, extract) {
+  let previous = transcriptSnapshot(transcriptPath, extract);
   for (let attempt = 0; attempt < TRANSCRIPT_STABILITY_MAX_ATTEMPTS; attempt++) {
     await sleep(TRANSCRIPT_STABILITY_INTERVAL_MS);
-    const current = extractFinalAssistantText(transcriptPath);
-    if (current === previous) return current;
+    const current = transcriptSnapshot(transcriptPath, extract);
+    if (current.size >= 0 && current.size === previous.size && current.text === previous.text) {
+      return current.text;
+    }
     previous = current;
   }
-  return previous;
+  return previous.text;
+}
+
+function extractStableFinalAssistantText(transcriptPath) {
+  return readSettled(transcriptPath, extractFinalAssistantText);
+}
+
+// A subagent may deliver its report through the SubagentHandback tool, in
+// which case last_assistant_message holds only its closing text.
+function extractHandbackReport(agentTranscriptPath) {
+  for (const entry of readTranscriptEntries(agentTranscriptPath)) {
+    if (entry?.type !== "assistant" || !Array.isArray(entry?.message?.content)) continue;
+    for (const block of [...entry.message.content].reverse()) {
+      const message = trimmedString(block?.input?.message);
+      if (block?.type === "tool_use" && block.name === "SubagentHandback" && message) return message;
+    }
+  }
+  return "";
+}
+
+// The task description from the Agent call, saved beside the transcript.
+function readAgentDescription(agentTranscriptPath) {
+  if (!/\.jsonl$/i.test(agentTranscriptPath)) return "";
+  try {
+    const meta = JSON.parse(
+      fs.readFileSync(agentTranscriptPath.replace(/\.jsonl$/i, ".meta.json"), "utf8")
+    );
+    return trimmedString(meta?.description).slice(0, MAX_DESCRIPTION_CHARS);
+  } catch {
+    return "";
+  }
+}
+
+async function buildSubagentRequest(payload) {
+  // Claude Code's own internal agents (prompt suggestions, side questions)
+  // also fire SubagentStop, with an empty agent type. They are not helpers.
+  const agentType = trimmedString(payload.agent_type);
+  const agentId = trimmedString(payload.agent_id);
+  const sessionId = trimmedString(payload.session_id);
+  if (!agentType || !agentId || !sessionId) return null;
+  const agentTranscript = trimmedString(payload.agent_transcript_path);
+  // The handback call precedes the closing text, but may not be on disk yet.
+  const handback = agentTranscript ? await readSettled(agentTranscript, extractHandbackReport) : "";
+  const text =
+    handback ||
+    trimmedString(payload.last_assistant_message) ||
+    (agentTranscript ? await extractStableFinalAssistantText(agentTranscript) : "");
+  if (!text) return null;
+  return {
+    route: "/v1/readback/claude-code-helper",
+    body: {
+      text: text.slice(0, MAX_HELPER_TEXT_CHARS),
+      sessionId,
+      agentId,
+      agentType,
+      description: agentTranscript ? readAgentDescription(agentTranscript) : "",
+      project: trimmedString(payload.cwd),
+    },
+  };
+}
+
+async function buildStopRequest(payload) {
+  const transcriptPath = trimmedString(payload.transcript_path);
+  // Claude Code supplies the final text directly; the transcript on disk can
+  // lag behind it, so it is only a fallback for versions without the field.
+  const text =
+    trimmedString(payload.last_assistant_message) ||
+    (transcriptPath ? await extractStableFinalAssistantText(transcriptPath) : "");
+  if (!text) return null;
+  return {
+    route: "/v1/readback/claude-code-response",
+    body: {
+      text,
+      sessionId:
+        trimmedString(payload.session_id) ||
+        (transcriptPath ? path.basename(transcriptPath, ".jsonl") : ""),
+      project: trimmedString(payload.cwd),
+    },
+  };
+}
+
+function buildReadbackRequest(payload) {
+  if (!payload || typeof payload !== "object") return Promise.resolve(null);
+  return payload.hook_event_name === "SubagentStop"
+    ? buildSubagentRequest(payload)
+    : buildStopRequest(payload);
 }
 
 function readBridgeConfig() {
@@ -108,17 +234,17 @@ function readBridgeConfig() {
   }
 }
 
-async function postReadback(config, text, metadata = {}) {
+async function postReadback(config, route, body) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    await fetch(`http://127.0.0.1:${config.port}/v1/readback/claude-code-response`, {
+    await fetch(`http://127.0.0.1:${config.port}${route}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${config.token}`,
       },
-      body: JSON.stringify({ text, ...metadata }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
   } catch {
@@ -137,21 +263,24 @@ async function main() {
     payload = {};
   }
 
-  const transcriptPath = payload?.transcript_path;
-  if (!transcriptPath) return;
-
-  const text = await extractStableFinalAssistantText(transcriptPath);
-  if (!text) return;
+  const request = await buildReadbackRequest(payload);
+  if (!request) return;
 
   const bridgeConfig = readBridgeConfig();
   if (!bridgeConfig) return;
 
-  await postReadback(bridgeConfig, text, {
-    sessionId: payload.session_id || path.basename(transcriptPath, ".jsonl"),
-    project: payload.cwd || "",
-  });
+  await postReadback(bridgeConfig, request.route, request.body);
 }
 
-main()
-  .catch(() => {})
-  .finally(() => process.exit(0));
+if (require.main === module) {
+  main()
+    .catch(() => {})
+    .finally(() => process.exit(0));
+}
+
+module.exports = {
+  buildReadbackRequest,
+  extractFinalAssistantText,
+  extractHandbackReport,
+  readAgentDescription,
+};

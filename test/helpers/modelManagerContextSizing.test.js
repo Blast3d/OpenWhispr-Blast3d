@@ -38,8 +38,15 @@ function loadModelManager() {
     return originalLoad.call(this, request, parent, isMain);
   };
   try {
-    require("../../src/helpers/modelDirUtils.js");
-    return require("../../src/helpers/modelManagerBridge.js").default;
+    // USERPROFILE and inherited cache overrides must never select real models.
+    const cacheRoot = path.join(electronHome, ".cache", "openwhispr");
+    require("../../src/helpers/modelDirUtils.js").getCacheRoot = () => cacheRoot;
+    const modelManager = require("../../src/helpers/modelManagerBridge.js").default;
+    assert.equal(
+      modelManager.getModelsDir(),
+      path.join(electronHome, ".cache", "openwhispr", "models")
+    );
+    return modelManager;
   } finally {
     Module._load = originalLoad;
   }

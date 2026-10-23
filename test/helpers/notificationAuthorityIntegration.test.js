@@ -420,7 +420,8 @@ test(
   async () => {
     for (const corrupt of [
       (grant) => {
-        grant.expiresAt = Date.now() - 1;
+        // Node and PowerShell can round the current millisecond differently.
+        grant.expiresAt = Date.now() - 60_000;
       },
       (grant) => {
         grant.operationId = "00000000-0000-0000-0000-000000000000";
@@ -504,7 +505,7 @@ test(
             child.stdin.write = (data) => {
               const grant = JSON.parse(data);
               if (grant.kind === "authorization" && grant.stage === "submit_message")
-                grant.expiresAt = Date.now() - 1;
+                grant.expiresAt = Date.now() - 60_000;
               return write(JSON.stringify(grant) + "\n");
             };
             return child;

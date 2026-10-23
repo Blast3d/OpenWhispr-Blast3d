@@ -52,6 +52,7 @@ import {
   effectiveLocalHistoryEnabled,
   isAgentAllowed,
   isCloudBackupAllowed,
+  isLlmSelectionAllowed,
   isTranscriptionContextAllowed,
   isTranscriptionSelectionAllowed,
 } from "../stores/policyRules";
@@ -525,6 +526,9 @@ class AudioManager {
     this.cachedApiKeyProvider = null;
     this._micWarmedAt = 0;
     this._startInProgress = false;
+    this._batchStartInProgress = false;
+    this._batchCancellationGeneration = 0;
+    this._disposed = false;
     this._micOpenReported = false;
     this.preparedMicCapture = new PreparedMicCapture({
       dispose: (prepared) => this._disposePrepared(prepared),
@@ -1087,7 +1091,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     // Preparing opens the device, so it answers to the same policy as the
     // recording it anticipates — otherwise a blocked user's key-down would
     // still light the mic and buffer pre-roll.
-    if (!this.isRecordingAllowedByPolicy()) return null;
+    if (this._disposed || !this.isRecordingAllowedByPolicy()) return null;
     // A start already awaiting the mic open leaves isRecording false for as long
     // as that open takes, so without this guard a second prepare would open the
     // device again and buffer a pre-roll no recording ever answers.
@@ -1215,16 +1219,23 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async _acquireCaptureStream(constraints) {
+    if (this._disposed) throw new Error("Microphone acquisition was cancelled");
     const key = this._constraintsKey(constraints);
     const held = this.micStreamHold.acquireClone(key);
     if (held) {
       this._stampMicWarm();
       return held;
     }
-    const stream = await this.acquireHealthyMicStream(
-      await navigator.mediaDevices.getUserMedia(constraints),
-      constraints
-    );
+    const rawStream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (this._disposed) {
+      rawStream.getTracks().forEach((track) => track.stop());
+      throw new Error("Microphone acquisition was cancelled");
+    }
+    const stream = await this.acquireHealthyMicStream(rawStream, constraints);
+    if (this._disposed) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw new Error("Microphone acquisition was cancelled");
+    }
     this._stampMicWarm();
     return this.micStreamHold.adoptAndClone(stream, key);
   }
@@ -1307,11 +1318,60 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return stream;
   }
 
+  prewarmLocalCleanup() {
+    if (
+      !this.isRecording ||
+      this._disposed ||
+      (this.voiceAgentRequested && !this.translationRequested)
+    ) {
+      return;
+    }
+    // Capture already owns its microphone. Optional model loading must not delay it.
+    try {
+      const settings = getSettings();
+      const cleanup = selectResolvedLLMConfig(settings, "dictationCleanup");
+      if (
+        !settings.useCleanupModel ||
+        cleanup.mode !== "local" ||
+        !cleanup.model?.trim() ||
+        !isLlmSelectionAllowed(usePolicyStore.getState(), cleanup)
+      )
+        return;
+      Promise.resolve(window.electronAPI?.prewarmLocalCleanup?.(cleanup.model)).catch(() => {});
+    } catch {
+      // Cleanup can still load on demand when the recording finishes.
+    }
+  }
+
   async startRecording(forceDefaultMic = false) {
+    if (
+      this._disposed ||
+      this._startInProgress ||
+      this._batchStartInProgress ||
+      this.streamingStartInProgress
+    )
+      return false;
     let prepared = null;
     let preparedAdopted = false;
     let freshTap = null;
-    this._startInProgress = true;
+    let acquiredStream = null;
+    const cancellationGeneration = this._batchCancellationGeneration || 0;
+    const wasCancelled = () => cancellationGeneration !== (this._batchCancellationGeneration || 0);
+    const releaseUnadoptedCapture = () => {
+      if (preparedAdopted) return;
+      freshTap?.close();
+      freshTap = null;
+      if (prepared) this._disposePrepared(prepared);
+      else if (acquiredStream) {
+        acquiredStream.getTracks().forEach((track) => track.stop());
+        this._markCaptureStreamReleased();
+      }
+      prepared = null;
+      acquiredStream = null;
+    };
+    const startAttempt = {};
+    this._batchStartInProgress = startAttempt;
+    this._startInProgress = startAttempt;
     try {
       if (!this.isRecordingAllowedByPolicy()) {
         logger.warn("Recording blocked by workspace policy", {}, "audio");
@@ -1329,11 +1389,15 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       const startRequestedAt = performance.now();
       prepared = forceDefaultMic ? null : await this.preparedMicCapture.take();
+      if (wasCancelled()) return false;
       const constraints =
         prepared?.constraints ?? (await this.getAudioConstraints(forceDefaultMic));
+      if (wasCancelled()) return false;
       // Without a prepared capture the tap starts here, before the mic opens.
       freshTap = prepared ? null : this._startPcmTap();
       const micStream = prepared?.stream ?? (await this._acquireCaptureStream(constraints));
+      acquiredStream = micStream;
+      if (wasCancelled()) return false;
       const micReadyAt = performance.now();
 
       const audioTrack = micStream.getAudioTracks()[0];
@@ -1417,6 +1481,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         isProcessing: false,
         micCaptureStatus: "active",
       });
+      if (wasCancelled()) return false;
       logger.info(
         "Recording start timing",
         {
@@ -1449,6 +1514,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           this._previewAudioContext = new AudioContext({ sampleRate: 16000 });
           this._previewSource = this._previewAudioContext.createMediaStreamSource(micStream);
           await this._previewAudioContext.audioWorklet.addModule(this.getWorkletBlobUrl());
+          if (wasCancelled()) return false;
 
           this._previewProcessor = new AudioWorkletNode(
             this._previewAudioContext,
@@ -1486,18 +1552,21 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
 
       await this.beginMicRecovery(micStream);
-
+      if (wasCancelled()) return false;
+      this.prewarmLocalCleanup();
       return true;
     } catch (error) {
       // A prepared value the recording never adopted still owns a live stream
       // (and possibly a pre-roll recorder); release it before any retry.
-      freshTap?.close();
-      if (prepared && !preparedAdopted) this._disposePrepared(prepared);
+      releaseUnadoptedCapture();
+      if (wasCancelled()) return false;
       if (isStaleDeviceError(error) && !forceDefaultMic) {
         // Pinned mic is gone (Chromium rotates IDs / device unplugged). Retry once on the default mic. See #900.
         logger.warn("Pinned microphone unavailable, retrying on default mic", {}, "audio");
         this.cachedMicDeviceId = null;
-        return this.startRecording(true);
+        this._batchStartInProgress = false;
+        this._startInProgress = false;
+        return await this.startRecording(true);
       }
 
       let errorTitle = "Recording Error";
@@ -1526,7 +1595,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       });
       return false;
     } finally {
-      this._startInProgress = false;
+      releaseUnadoptedCapture();
+      if (this._batchStartInProgress === startAttempt) {
+        this._batchStartInProgress = false;
+      }
+      if (this._startInProgress === startAttempt) this._startInProgress = false;
     }
   }
 
@@ -1903,6 +1976,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   cancelRecording() {
+    this._batchCancellationGeneration = (this._batchCancellationGeneration || 0) + 1;
+    const cancelledStart = !!this._batchStartInProgress;
+    if (cancelledStart) this.preparedMicCapture?.cancel();
     this.micRecovery.stop();
     if (this._rotatingBatchRecorder) {
       this._cancelRequestedDuringMicRecovery = true;
@@ -1936,7 +2012,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this.discardBatchRecording();
       return true;
     }
-    return false;
+    return cancelledStart;
   }
 
   discardBatchRecording() {
@@ -4571,17 +4647,35 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async startStreamingRecording(forceDefaultMic = false) {
+    if (
+      this._disposed ||
+      this._startInProgress ||
+      this._batchStartInProgress ||
+      this.streamingStartInProgress
+    )
+      return false;
     let acquiredStream = null;
     let usedPreparedCapture = false;
     let sessionId = null;
     let startWasCancelled = () => false;
-    this._startInProgress = true;
+    const startAttempt = {};
+    this._startInProgress = startAttempt;
+    const releaseAcquiredStream = () => {
+      if (!acquiredStream) return;
+      acquiredStream.getTracks().forEach((track) => track.stop());
+      acquiredStream = null;
+      this._markCaptureStreamReleased();
+    };
+    const abandonCancelledStart = async () => {
+      releaseAcquiredStream();
+      await this.cleanupStreaming();
+      this._settleStreamingStart();
+      this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
+      return false;
+    };
     try {
       if (!this.isRecordingAllowedByPolicy()) {
         logger.warn("Streaming recording blocked by workspace policy", {}, "audio");
-        return false;
-      }
-      if (this.streamingStartInProgress) {
         return false;
       }
       this.streamingStartInProgress = true;
@@ -4597,22 +4691,27 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this._activeStreamingSessionId = sessionId;
       const ownsSession = () => this._activeStreamingSessionId === sessionId;
       const cancellationGeneration = this._streamingCancellationGeneration;
-      startWasCancelled = () => cancellationGeneration !== this._streamingCancellationGeneration;
+      startWasCancelled = () =>
+        this._disposed || cancellationGeneration !== this._streamingCancellationGeneration;
 
       const t0 = performance.now();
       const prepared = forceDefaultMic ? null : await this.preparedMicCapture.take();
+      acquiredStream = prepared?.stream ?? null;
       // Prepared while batch mode was expected; keep the stream, drop the pre-roll
       // (the streaming transcript comes from the PCM worklet, not these chunks).
       discardPreRoll(prepared);
+      if (startWasCancelled()) return await abandonCancelledStart();
       usedPreparedCapture = !!prepared;
       const constraints =
         prepared?.constraints ?? (await this.getAudioConstraints(forceDefaultMic));
+      if (startWasCancelled()) return await abandonCancelledStart();
       const tConstraints = performance.now();
 
       // 1. Get mic stream (can take 10-15s on a cold driver — unless a prepared
       //    capture or a held master stream already opened the device).
       const stream = prepared?.stream ?? (await this._acquireCaptureStream(constraints));
       acquiredStream = stream;
+      if (startWasCancelled()) return await abandonCancelledStart();
       const tMedia = performance.now();
 
       const audioTrack = stream.getAudioTracks()[0];
@@ -4641,9 +4740,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       //    Frames sent before the connection is open are buffered (bounded) by
       //    sendAudio(), not dropped.
       const audioContext = await this.getOrCreateAudioContext();
+      if (startWasCancelled()) return await abandonCancelledStart();
       this.streamingAudioContext = audioContext;
       this.streamingSource = audioContext.createMediaStreamSource(stream);
       this.streamingStream = stream;
+      acquiredStream = null;
 
       // Level source for the live waveform: the batch path reads the
       // speech-gate analyser, which never attaches to streaming recordings.
@@ -4653,6 +4754,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       if (!this.workletModuleLoaded) {
         await audioContext.audioWorklet.addModule(this.getWorkletBlobUrl());
+        if (startWasCancelled()) return await abandonCancelledStart();
         this.workletModuleLoaded = true;
       }
 
@@ -4728,20 +4830,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       });
 
       this.streamingCleanupFns = [partialCleanup, finalCleanup, errorCleanup, sessionEndCleanup];
-      if (startWasCancelled()) {
-        // Cancelled while the mic was opening: never flip to recording.
-        await this.cleanupStreaming();
-        if (ownsSession()) this._activeStreamingSessionId = null;
-        // cancelStreamingRecording may already be awaiting this start's
-        // settlement before it can disconnect the provider.
-        this._settleStreamingStart();
-        this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
-        return false;
-      }
+      if (startWasCancelled()) return await abandonCancelledStart();
       this.isRecording = true;
       this.recordingStartTime = Date.now();
       this.onStateChange?.({ isRecording: true, isProcessing: false, isStreaming: true });
       await this.beginMicRecovery(stream);
+      if (startWasCancelled()) return await abandonCancelledStart();
 
       // 4. Connect WebSocket — audio is already flowing from the pipeline above,
       //    so Deepgram receives data immediately (no idle timeout).
@@ -4780,14 +4874,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         return res;
       });
       const tWs = performance.now();
-      this._settleStreamingStart();
-      if (startWasCancelled()) return false;
+      if (startWasCancelled()) return await abandonCancelledStart();
 
       if (result.needsFallback) {
         this.isRecording = false;
         this.recordingStartTime = null;
         this.stopRequestedDuringStreamingStart = false;
         await this.cleanupStreaming();
+        if (startWasCancelled()) return await abandonCancelledStart();
         if (ownsSession()) this._activeStreamingSessionId = null;
         this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
         logger.debug(
@@ -4795,8 +4889,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           {},
           "streaming"
         );
-        return this.startRecording();
+        this._settleStreamingStart();
+        this._startInProgress = false;
+        return await this.startRecording();
       }
+      this._settleStreamingStart();
 
       logger.info(
         "Streaming start timing",
@@ -4818,20 +4915,17 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         logger.debug("Applying deferred streaming stop requested during startup", {}, "streaming");
         return this.stopStreamingRecording();
       }
+      this.prewarmLocalCleanup();
       return true;
     } catch (error) {
       const stopRequested = this.stopRequestedDuringStreamingStart;
-      this._settleStreamingStart();
       this.stopRequestedDuringStreamingStart = false;
 
       // A stream the pipeline never took ownership of would leak the device
       // (and, when prepared, keep the mic indicator lit) — release it here.
-      if (acquiredStream && this.streamingStream !== acquiredStream) {
-        acquiredStream.getTracks().forEach((track) => track.stop());
-        this._markCaptureStreamReleased();
-      }
+      releaseAcquiredStream();
 
-      if (startWasCancelled()) return false;
+      if (startWasCancelled()) return await abandonCancelledStart();
 
       if (isStaleDeviceError(error) && !forceDefaultMic && !stopRequested) {
         // Pinned mic is gone (Chromium rotates IDs / device unplugged). Retry once on the default mic. See #900.
@@ -4842,13 +4936,16 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         );
         this.cachedMicDeviceId = null;
         await this.cleanupStreaming();
+        if (startWasCancelled()) return await abandonCancelledStart();
         if (this._activeStreamingSessionId === sessionId) {
           this._activeStreamingSessionId = null;
         }
         this.isRecording = false;
         this.recordingStartTime = null;
         this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
-        return this.startStreamingRecording(true);
+        this._settleStreamingStart();
+        this._startInProgress = false;
+        return await this.startStreamingRecording(true);
       }
 
       logger.error(
@@ -4890,10 +4987,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
       this.isRecording = false;
       this.recordingStartTime = null;
+      this._settleStreamingStart();
       this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
       return false;
     } finally {
-      this._startInProgress = false;
+      if (this._startInProgress === startAttempt) this._startInProgress = false;
     }
   }
 
@@ -5664,6 +5762,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   cleanup() {
+    this._disposed = true;
+    this._batchCancellationGeneration = (this._batchCancellationGeneration || 0) + 1;
     this.micRecovery.stop();
     this._unsubscribeSettings?.();
     this.preparedMicCapture.cancel();
@@ -5671,7 +5771,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.micStreamHold.drop();
     this.lastAudioBlob = null;
     this.lastAudioMetadata = null;
-    if (this.isStreaming) {
+    if (this.streamingStartInProgress) {
+      void this.cancelStreamingRecording();
+    } else if (this.isStreaming) {
       this.cleanupStreaming();
     }
     if (this.mediaRecorder?.state === "recording") {

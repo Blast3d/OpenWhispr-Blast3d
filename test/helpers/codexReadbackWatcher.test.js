@@ -6,6 +6,7 @@ const vm = require("node:vm");
 const { shouldSpeakCodexMessage } = require("../../src/helpers/codexReadbackFilter");
 const { IncrementalJsonlReader } = require("../../src/helpers/incrementalJsonlReader");
 const helperReadbackSummary = require("../../src/helpers/helperReadbackSummary");
+const { CodexActivity } = require("../../src/helpers/codexActivity");
 
 const complete = (text) =>
   JSON.stringify({
@@ -49,6 +50,7 @@ function helperComplete(text = "The check passed. No files were changed.", paylo
 function harness({ helpersEnabled = false } = {}) {
   const files = new Map();
   const events = [];
+  const activity = new CodexActivity();
   const memoryFs = {
     openSync: (file) => file,
     closeSync() {},
@@ -74,6 +76,7 @@ function harness({ helpersEnabled = false } = {}) {
     "./codexReadbackFilter": { shouldSpeakCodexMessage },
     "./helperReadbackSettings": { isHelperReadbackEnabled: () => helpersEnabled },
     "./helperReadbackSummary": helperReadbackSummary,
+    "./codexActivity": { codexActivity: activity },
     "./incrementalJsonlReader": {
       IncrementalJsonlReader: class extends IncrementalJsonlReader {
         constructor(options) {
@@ -111,7 +114,7 @@ function harness({ helpersEnabled = false } = {}) {
     write((files.get(file) ?? "") + text, file);
   }
   write("");
-  return { watcher, events, write, append, setHelpersEnabled: (enabled) => { helpersEnabled = enabled; } };
+  return { watcher, activity, events, write, append, setHelpersEnabled: (enabled) => { helpersEnabled = enabled; } };
 }
 
 test("Codex completion split across writes is read exactly once", () => {
@@ -470,4 +473,39 @@ test("explicit user questions are offered only to remote notifications and never
   h.write(sessionMeta(helperMeta()), "helper.jsonl");
   h.append(question, "helper.jsonl");
   assert.equal(h.events.length, 1);
+});
+
+test("silent public activity preserves the exact final-only speech gate and first-header ownership", () => {
+  const h = harness();
+  const owner = { id: "root", source: "vscode", thread_source: "user" };
+  const progress = (text, phase = "commentary") => JSON.stringify({
+    type: "response_item", payload: {
+      type: "message", role: "assistant", phase, content: [{ type: "output_text", text }],
+    },
+  }) + "\n";
+  h.write(sessionMeta(owner) + progress("Old progress"), "root.jsonl");
+  h.append(progress("New progress") + progress("Private reasoning", "analysis"), "root.jsonl");
+  assert.equal(h.events.length, 0);
+  assert.deepEqual(h.activity.snapshot().entries.map((entry) => entry.text), ["New progress"]);
+  h.append(progress("Final reply", "final_answer"), "root.jsonl");
+  assert.equal(h.events.length, 0);
+  h.append(complete("Final reply"), "root.jsonl");
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].text, "Final reply");
+  h.write(sessionMeta(helperMeta()), "helper.jsonl");
+  h.append(sessionMeta(owner) + progress("Copied parent text"), "helper.jsonl");
+  assert.deepEqual(h.activity.snapshot().entries.map((entry) => entry.text), ["New progress", "Final reply"]);
+  h.watcher.stop();
+  assert.equal(h.activity.snapshot().entries.length, 0);
+});
+
+test("a failed display subscriber cannot prevent final completed-answer readback", () => {
+  const h = harness();
+  h.write(sessionMeta({ id: "root", source: "vscode" }), "root.jsonl");
+  h.activity.on("changed", () => { throw new Error("Display unavailable"); });
+  h.append(JSON.stringify({ type: "response_item", payload: {
+    type: "message", role: "assistant", phase: "commentary", content: [{ type: "output_text", text: "Working" }],
+  } }) + "\n" + complete("Complete"), "root.jsonl");
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].text, "Complete");
 });

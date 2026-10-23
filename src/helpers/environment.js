@@ -66,6 +66,7 @@ const PERSISTED_KEYS = [
   // Rewriting the user .env must not disable helpers or replace the main voice.
   "OPENWHISPR_HELPER_READBACK_ENABLED",
   "OPENWHISPR_HELPER_PIPER_VOICE",
+  "OPENWHISPR_CLAUDE_PIPER_VOICE",
   "OPENWHISPR_TTS_BACKEND",
   "OPENWHISPR_PIPER_PATH",
   "OPENWHISPR_PIPER_VOICE",
@@ -82,6 +83,12 @@ const PERSISTED_KEYS = [
 // Module-level so writes are serialized across all instances — hotkeyManager
 // creates its own EnvironmentManager alongside the main.js singleton.
 let envWriteQueue = Promise.resolve();
+let secretWriteQueue = Promise.resolve();
+
+function queueSecretWrite(operation) {
+  secretWriteQueue = secretWriteQueue.catch(() => {}).then(operation);
+  return secretWriteQueue;
+}
 
 class EnvironmentManager {
   constructor() {
@@ -166,32 +173,33 @@ class EnvironmentManager {
     }
   }
 
-  async _saveSecretKey(envVarName, value) {
-    if (!value) {
-      await this._deleteSecretKey(envVarName);
-      return;
-    }
-
-    process.env[envVarName] = value;
-
-    const dir = this._getSecureKeysDir();
-    await fsPromises.mkdir(dir, { recursive: true });
-
-    const filePath = this._getSecretFilePath(envVarName);
-    const tmpPath = `${filePath}.tmp`;
-    const encrypted = secretCrypto.encrypt(value);
-
-    await fsPromises.writeFile(tmpPath, encrypted);
-    await fsPromises.rename(tmpPath, filePath);
+  _saveSecretKey(envVarName, value) {
+    if (!value) return this._deleteSecretKey(envVarName);
+    return queueSecretWrite(async () => {
+      const dir = this._getSecureKeysDir();
+      await fsPromises.mkdir(dir, { recursive: true });
+      const filePath = this._getSecretFilePath(envVarName);
+      const tmpPath = `${filePath}.tmp`;
+      const encrypted = secretCrypto.encrypt(value);
+      try {
+        await fsPromises.writeFile(tmpPath, encrypted);
+        await fsPromises.rename(tmpPath, filePath);
+      } finally {
+        await fsPromises.rm(tmpPath, { force: true }).catch(() => {});
+      }
+      process.env[envVarName] = value;
+    });
   }
 
-  async _deleteSecretKey(envVarName) {
-    delete process.env[envVarName];
-    try {
-      await fsPromises.unlink(this._getSecretFilePath(envVarName));
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
+  _deleteSecretKey(envVarName) {
+    return queueSecretWrite(async () => {
+      try {
+        await fsPromises.unlink(this._getSecretFilePath(envVarName));
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      delete process.env[envVarName];
+    });
   }
 
   async _migrateToSecureStorage() {
@@ -312,13 +320,7 @@ class EnvironmentManager {
 
   _saveKey(envVarName, key) {
     if (SECRET_KEY_SET.has(envVarName) && this._encryptionAvailable()) {
-      this._saveSecretKey(envVarName, key).catch((error) => {
-        debugLogger.error(
-          "Failed to persist encrypted secret",
-          { key: envVarName, error: error.message },
-          "environment"
-        );
-      });
+      return this._saveSecretKey(envVarName, key).then(() => ({ success: true }));
     } else if (key) {
       process.env[envVarName] = key;
     } else {
@@ -551,15 +553,19 @@ class EnvironmentManager {
   }
 
   async clearAllPersistedData() {
-    for (const envVarName of PERSISTED_KEYS) {
-      delete process.env[envVarName];
-    }
-    delete process.env.CUSTOM_REASONING_API_KEY;
-
-    await Promise.all([
-      fsPromises.rm(path.join(app.getPath("userData"), ".env"), { force: true }),
-      fsPromises.rm(this._getSecureKeysDir(), { recursive: true, force: true }),
-    ]);
+    await queueSecretWrite(() => {
+      envWriteQueue = envWriteQueue
+        .catch(() => {})
+        .then(async () => {
+          await Promise.all([
+            fsPromises.rm(path.join(app.getPath("userData"), ".env"), { force: true }),
+            fsPromises.rm(this._getSecureKeysDir(), { recursive: true, force: true }),
+          ]);
+          for (const envVarName of PERSISTED_KEYS) delete process.env[envVarName];
+          delete process.env.CUSTOM_REASONING_API_KEY;
+        });
+      return envWriteQueue;
+    });
     return { success: true };
   }
 

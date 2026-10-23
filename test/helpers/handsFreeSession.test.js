@@ -67,7 +67,8 @@ test("invalid helper metadata cannot enter the inbox as a lead reply", () => {
     { helperSessionId: "parent" }, { sessionId: undefined }, { sessionId: "x".repeat(513) },
   ])
     assert.equal(session.receive("codex", { ...valid, ...patch }), null);
-  assert.equal(session.receive("claude-code", valid), null);
+  // Only targets with a verified helper source may carry helper identity.
+  assert.equal(session.receive("cursor", valid), null);
   assert.equal(session.snapshot().items.length, 0);
   assert.equal(session.snapshot().conversations.length, 0);
   const root = session.receive("codex", { text: "Ordinary answer", sessionId: "parent" });
@@ -239,6 +240,69 @@ test("Relay question and final are archived before readback and enter the inbox 
   assert.equal(final.responseType, "final");
   assert.equal(final.conversationId, question.conversationId);
   assert.deepEqual(saved, ["relay:abc123def456", "relay:fed654cba321"]);
+});
+
+test("Claude Code helpers join the lead conversation and simultaneous finishes both wait their turn", () => {
+  const session = new HandsFreeSession();
+  const lead = session.receive("claude-code", { text: "Lead answer", sessionId: "lead-session" });
+  session.selectConversation(lead.conversationId);
+  const helper = (agentId, speakerName, text) =>
+    session.receive("claude-code", {
+      text,
+      sessionId: "lead-session",
+      helperSessionId: agentId,
+      speakerRole: "helper",
+      speakerName,
+      sourceEventId: `claude-code-helper:lead-session:${agentId}:digest`,
+    });
+  // Two subagents finishing in the same instant must not collapse into one.
+  const first = helper("a16c43ea762a4df34", "Brain subsystem code audit", "Helper Brain. Done.");
+  const second = helper("a24c01f78d8df0956", "Gemini worker", "Helper Gemini worker. Done.");
+  for (const item of [first, second]) {
+    assert.equal(item.status, "pending");
+    assert.equal(item.speakerRole, "helper");
+    assert.equal(item.conversationId, lead.conversationId);
+  }
+  assert.deepEqual(
+    session.items.filter((item) => item.speakerRole === "helper").map((item) => item.id),
+    [first.id, second.id]
+  );
+  // A repeated delivery of the same report is ignored rather than spoken twice.
+  assert.equal(helper("a16c43ea762a4df34", "Brain subsystem code audit", "Helper Brain. Done."), null);
+});
+
+test("the reply being read identifies its speaker only by its exact text", () => {
+  const session = new HandsFreeSession();
+  const lead = session.receive("claude-code", { text: "Claude's answer.", sessionId: "lead" });
+  const codex = session.receive("codex", { text: "Codex's answer.", sessionId: "other" });
+  assert.equal(session.readingSpeaker("Claude's answer."), null, "pending is not reading");
+  session.ack(lead, "reading");
+  assert.deepEqual(session.readingSpeaker("Claude's answer."), {
+    kind: "claude-code",
+    speakerRole: "main",
+  });
+  assert.equal(session.readingSpeaker("Paused."), null, "prompts keep the main voice");
+  assert.equal(session.readingSpeaker("Codex's answer."), null);
+  session.ack(lead, "read");
+  session.ack(codex, "reading");
+  assert.deepEqual(session.readingSpeaker("Codex's answer."), { kind: "codex", speakerRole: "main" });
+});
+
+test("identical texts resolve to the reply most recently marked reading", () => {
+  const session = new HandsFreeSession();
+  const helper = session.receive("claude-code", {
+    text: "Done.",
+    sessionId: "lead",
+    helperSessionId: "agent-1",
+    speakerRole: "helper",
+    speakerName: "Audit",
+  });
+  const lead = session.receive("claude-code", { text: "Done.", sessionId: "lead" });
+  session.ack(helper, "reading");
+  session.ack(lead, "reading");
+  assert.deepEqual(session.readingSpeaker("Done."), { kind: "claude-code", speakerRole: "main" });
+  session.ack(lead, "read");
+  assert.equal(session.readingSpeaker("Done."), null, "a finished reply no longer names the speaker");
 });
 
 test("a Relay reply that cannot be saved is refused so the mailbox poll retries it", () => {

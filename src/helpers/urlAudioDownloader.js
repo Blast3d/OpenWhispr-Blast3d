@@ -740,7 +740,8 @@ function sweepStaleTempArtifacts(maxAgeMs = 24 * 60 * 60 * 1000) {
     const tempDir = getSafeTempDir();
     const cutoff = Date.now() - maxAgeMs;
     for (const f of fs.readdirSync(tempDir)) {
-      if (!f.startsWith("ow-url-") && !f.startsWith("ow-diarize-")) continue;
+      if (!f.startsWith("ow-url-") && !f.startsWith("ow-diarize-") && !f.startsWith("ow-upload-"))
+        continue;
       const p = path.join(tempDir, f);
       try {
         if (fs.statSync(p).mtimeMs < cutoff) fs.unlinkSync(p);

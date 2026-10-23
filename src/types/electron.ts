@@ -1129,6 +1129,7 @@ declare global {
         }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
+      openReadbackVisualizer?: () => Promise<{ success: boolean }>;
       updateCompletionContext?: (value: {
         away: boolean;
         canSpeak: boolean;
@@ -2049,6 +2050,7 @@ declare global {
       llamaCppUninstall: () => Promise<{ success: boolean; error?: string }>;
 
       // llama-server
+      prewarmLocalCleanup?: (modelId: string) => Promise<{ success: boolean }>;
       llamaServerStart: (
         modelId: string
       ) => Promise<{ success: boolean; port?: number; error?: string }>;

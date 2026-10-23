@@ -5,7 +5,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default [
-  { ignores: ["dist", "helpers/**", "utils/**"] },
+  { ignores: ["dist", "helpers/**", "utils/**", "public/readback-visualizer/three.min.js"] },
   // JS and JSX files (renderer - ES modules)
   {
     files: ["**/*.{js,jsx}"],
@@ -38,7 +38,10 @@ export default [
       "no-control-regex": "off",
       "no-useless-catch": "off",
       "no-async-promise-executor": "off",
-      "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
+      "react-refresh/only-export-components": [
+        "warn",
+        { allowConstantExport: true, extraHOCs: ["createIcon"] },
+      ],
     },
   },
   // TypeScript files
@@ -69,7 +72,10 @@ export default [
       "no-unused-vars": "off",
       "no-console": "off",
       "no-empty": ["error", { allowEmptyCatch: true }],
-      "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
+      "react-refresh/only-export-components": [
+        "warn",
+        { allowConstantExport: true, extraHOCs: ["createIcon"] },
+      ],
     },
   },
 ];

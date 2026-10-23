@@ -1,6 +1,6 @@
 const { EventEmitter } = require("node:events");
 const { randomUUID } = require("node:crypto");
-const { boundReadbackText } = require("./readbackText");
+const { HELPER_READBACK_KINDS, boundReadbackText } = require("./readbackText");
 
 const RESPONSE_CHANNELS = {
   "codex-response-ready": "codex",
@@ -22,7 +22,7 @@ function helperMetadata(kind, payload) {
   const boundedIdentity = (value, max) =>
     typeof value === "string" && value.length <= max && value.trim();
   if (
-    kind !== "codex" ||
+    !HELPER_READBACK_KINDS.has(kind) ||
     payload.speakerRole !== "helper" ||
     !boundedIdentity(payload.speakerName, 80) ||
     !boundedIdentity(payload.helperSessionId, 512) ||
@@ -43,6 +43,7 @@ class HandsFreeSession extends EventEmitter {
     this.items = [];
     this.conversations = new Map();
     this.selectedConversation = "all";
+    this.readingRef = null;
     this.processing = { stage: "idle", timings: {}, lastTimings: {} };
     this.version = 0;
     this.maxActive = maxActive;
@@ -170,6 +171,15 @@ class HandsFreeSession extends EventEmitter {
     return this.items.find((item) => item.id === ref?.id && item.attempt === ref?.attempt);
   }
 
+  // The dictation window marks a reply "reading" just before asking for its
+  // speech, so the latest such reply, if its text matches, is the one playing.
+  readingSpeaker(text) {
+    const item = this.readingRef && this.find(this.readingRef);
+    return item?.status === "reading" && item.text === text
+      ? { kind: item.kind, speakerRole: item.speakerRole || "main" }
+      : null;
+  }
+
   canRead(ref) {
     const item = this.find(ref);
     return (
@@ -190,6 +200,7 @@ class HandsFreeSession extends EventEmitter {
     )
       return;
     item.status = status;
+    if (status === "reading") this.readingRef = { id: item.id, attempt: item.attempt };
     if (["read", "skipped"].includes(status)) this.releaseSaved(item);
     this.changed();
   }

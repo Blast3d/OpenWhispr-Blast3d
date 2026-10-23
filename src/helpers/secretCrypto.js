@@ -58,15 +58,21 @@ function _initKeychain() {
 
   try {
     const entry = new Entry(SERVICE, ACCOUNT);
-    let stored = null;
-    try {
-      stored = entry.getPassword();
-    } catch {}
+    const stored = entry.getPassword();
     if (stored) {
       const key = Buffer.from(stored, "base64");
       if (key.length !== KEY_LEN) throw new Error("stored key length invalid");
       masterKey = key;
     } else {
+      // A missing keyring entry can be a reset or temporary backend mismatch.
+      // Recover the existing key before generating anything that could replace it.
+      if (_loadMasterKeyBackup()) return true;
+      try {
+        fs.statSync(_backupPath());
+        throw new Error("existing master key backup could not be recovered");
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
       masterKey = crypto.randomBytes(KEY_LEN);
       entry.setPassword(masterKey.toString("base64"));
       // Write the safeStorage backup only when the key is first generated.

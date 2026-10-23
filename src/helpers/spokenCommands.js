@@ -22,7 +22,7 @@ const SPOKEN_CLAUDE_CODE_PATTERN =
 // single-word alias "visual". The trailing alias is how `command switch to
 // Manny` reaches the approved-contacts handler.
 const SPOKEN_CONTACT_ALIAS_PATTERN = "[a-z][a-z0-9'-]{0,31}";
-const SPOKEN_TARGET_PATTERN =
+const SPOKEN_APP_TARGET_PATTERN =
   "(?:" +
   SPOKEN_CLAUDE_CODE_PATTERN +
   // "dex" is how the recognizer rendered "Codex" when the first syllable dropped.
@@ -33,18 +33,30 @@ const SPOKEN_TARGET_PATTERN =
   // lets "switch to cursor agent/chat/composer" land on the same target.
   "(?:cursors?|curser)(?:\\s+(?:agent|chat|composer|ai))?" +
   // "nopad", "note pad" and "totepad" are real renderings of Notepad.
-  "|orchestrator|relay|hermes|windsurf|discord|teams|(?:notepad|nopad|note\\s+pad|totepad)|chrome|edge|browser|" +
-  SPOKEN_CONTACT_ALIAS_PATTERN +
-  ")";
+  "|orchestrator|relay|hermes|windsurf|discord|teams|(?:notepad|nopad|note\\s+pad|totepad)|chrome|edge|browser)";
+const SPOKEN_TARGET_PATTERN =
+  "(?:" + SPOKEN_APP_TARGET_PATTERN + "|" + SPOKEN_CONTACT_ALIAS_PATTERN + ")";
 // "switch totepad" is the recognizer running "switch to" and "Notepad" together;
 // the lookahead keeps this from turning "switch" plus any word into a command.
+const SPOKEN_ROUTING_VERB_PATTERN =
+  "(?:switch(?:\\s+target)?\\s+to|switch(?=\\s+totepad\\b)|set(?:\\s+auto\\s*send|\\s+autosend)?(?:\\s+target)?\\s+to|auto\\s*send\\s+to|autosend\\s+to|send\\s+to|sent\\s+to)";
 const SPOKEN_TARGET_VERB_PATTERN =
-  "(?:switch(?:\\s+target)?\\s+to|switch(?=\\s+totepad\\b)|set(?:\\s+auto\\s*send|\\s+autosend)?(?:\\s+target)?\\s+to|auto\\s*send\\s+to|autosend\\s+to|send\\s+to|sent\\s+to|send|sent)\\s+(?:the\\s+)?";
+  "(?:" + SPOKEN_ROUTING_VERB_PATTERN + "|send|sent)\\s+(?:the\\s+)?";
 const SPOKEN_TARGET_COMMAND_PATTERN = SPOKEN_TARGET_VERB_PATTERN + SPOKEN_TARGET_PATTERN;
 // "relay" is an ordinary English verb ("send relay ..."), so the Relay dot is
 // only ever selected with the deliberate `command` prefix.
 const SPOKEN_BARE_TARGET_COMMAND_PATTERN =
-  SPOKEN_TARGET_VERB_PATTERN + "(?!relay\\b)" + SPOKEN_TARGET_PATTERN;
+  "(?:" +
+  SPOKEN_TARGET_VERB_PATTERN +
+  "(?!relay\\b)" +
+  SPOKEN_APP_TARGET_PATTERN +
+  "|" +
+  // A bare "send it" / "send the email" is dictation, not a contact or finish.
+  // Generic contact aliases still work after an explicit routing verb.
+  SPOKEN_ROUTING_VERB_PATTERN +
+  "\\s+(?:the\\s+)?(?!relay\\b)" +
+  SPOKEN_CONTACT_ALIAS_PATTERN +
+  ")";
 // `command Relay` alone selects the Relay dot; the next utterance is the message.
 const SPOKEN_RELAY_SHORT_COMMAND_PATTERN = "relay";
 const SPOKEN_OFF_COMMAND_PATTERN =
@@ -194,6 +206,17 @@ const SPOKEN_RESERVED_CONTROL_WORDS = new Set([
   "open",
   "auto",
   "autosend",
+  "autosubmit",
+  "clear",
+  "home",
+  "away",
+  "busy",
+  "call",
+  "notification",
+  "notifications",
+  "commands",
+  "i'm",
+  "im",
   "stop",
   "start",
   "turn",
@@ -223,7 +246,14 @@ const SPOKEN_RESERVED_CONTROL_WORDS = new Set([
 // "that last command, Claude?" uses the word as a noun inside a sentence. A word
 // that introduces a noun right before `command` means it is not a spoken command.
 const SPOKEN_NOUN_BEFORE_COMMAND =
-  /(?:^|\s)(?:the|that|this|those|these|a|an|my|your|our|his|her|their|its|last|next|previous|first|second|another|each|every|which|what|same|voice|spoken)$/i;
+  /(?:^|\s)(?:the|that|this|those|these|a|an|my|your|our|his|her|their|its|last|next|previous|first|second|another|each|every|which|what|same|voice|spoken|npm|git|build|shell|terminal|cli|sql|bash|powershell)$/i;
+const SPOKEN_NOUN_AFTER_COMMAND = /^(?:palette|line|prompt)\b/i;
+// In the supported trailing-command form, "check this" / "please note this"
+// are the dictated body. Do not mistake their object pronoun for a determiner.
+const SPOKEN_BODY_BEFORE_COMMAND =
+  /(?:^|\s)(?:check|review|note|summarize|explain|fix)\s+(?:this|that|these|those)$/i;
+const SPOKEN_CONTROL_VERB_AFTER_COMMAND =
+  /^(?:switch|set|send|sent|start|stop|turn|answer|answered|pause|unpause|resume|continue|disable|enable)\b/i;
 const SPOKEN_COMMAND_FRAGMENT_AT_END =
   /(?:^|[\s,.;:!?])command(?:\s*[:;,.-]\s*|\s+)((?:(?!\bcommand\b)[\s\S])+)$/i;
 // These are unfinished forms of supported controls, not fuzzy aliases. Without
@@ -278,14 +308,26 @@ function trimSpokenCommandBody(text) {
     .trim();
 }
 
-function findSpokenCommandAtEnd(source, settings) {
+function isSpokenCommandNoun(before, after = "") {
+  if (
+    SPOKEN_BODY_BEFORE_COMMAND.test(before.trimEnd()) &&
+    SPOKEN_CONTROL_VERB_AFTER_COMMAND.test(after)
+  ) {
+    return false;
+  }
+  return SPOKEN_NOUN_BEFORE_COMMAND.test(before.trimEnd()) || SPOKEN_NOUN_AFTER_COMMAND.test(after);
+}
+
+function findSpokenCommandAtEnd(source, settings, hasLeadingRecipient) {
   let match = source.match(SPOKEN_PREFIXED_COMMAND_AT_END);
-  if (match) return { match, prefixed: true };
+  if (match) {
+    return isSpokenCommandNoun(match[1], match[2]) ? null : { match, prefixed: true };
+  }
 
   match = source.match(SPOKEN_CUE_READBACK_COMMAND_AT_END);
   if (match) return { match, prefixed: "cue" };
 
-  if (settings.spokenCommandPrefixRequired !== true) {
+  if (settings.spokenCommandPrefixRequired !== true && !hasLeadingRecipient) {
     match = source.match(SPOKEN_BARE_TARGET_COMMAND_AT_END);
     if (match) return { match, prefixed: false };
   }
@@ -362,9 +404,19 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
     };
   }
 
+  const relayMatch = source.match(SPOKEN_RELAY_AT_START);
+  const directContactMatch = source.match(SPOKEN_DIRECT_CONTACT_AT_START);
+  const directContactIsNoun = directContactMatch && isSpokenCommandNoun("", directContactMatch[1]);
+  const hasLeadingRecipient =
+    !!relayMatch ||
+    (directContactMatch &&
+      !directContactIsNoun &&
+      !SPOKEN_RESERVED_CONTROL_WORDS.has(directContactMatch[1].trim().toLowerCase()));
+
   const fragment = source.match(SPOKEN_COMMAND_FRAGMENT_AT_END);
   if (
     fragment &&
+    !isSpokenCommandNoun(source.slice(0, fragment.index), fragment[1]) &&
     SPOKEN_INCOMPLETE_CONTROL_PATTERNS.some((pattern) =>
       pattern.test(normalizeSpokenCommandText(fragment[1]))
     )
@@ -372,17 +424,18 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
     return { type: "incompleteCommand", commandText: fragment[1].trim(), body: "", prefixed: true };
   }
 
-  let resolved = findSpokenCommandAtEnd(source, settings);
+  let resolved = findSpokenCommandAtEnd(source, settings, hasLeadingRecipient);
   if (!resolved) {
     const withoutTrailingCourtesy = source.replace(SPOKEN_TRAILING_COURTESY_PATTERN, "").trim();
     if (withoutTrailingCourtesy && withoutTrailingCourtesy !== source) {
-      resolved = findSpokenCommandAtEnd(withoutTrailingCourtesy, settings);
+      resolved = findSpokenCommandAtEnd(withoutTrailingCourtesy, settings, hasLeadingRecipient);
     }
   }
   if (!resolved) {
     const selectionMatch = source.match(SPOKEN_CONTACT_SELECTION_AT_END);
     const usedAsNoun =
-      selectionMatch && SPOKEN_NOUN_BEFORE_COMMAND.test(source.slice(0, selectionMatch.index));
+      selectionMatch &&
+      isSpokenCommandNoun(source.slice(0, selectionMatch.index), selectionMatch[1]);
     if (selectionMatch && !usedAsNoun) {
       if (SPOKEN_RESERVED_CONTROL_WORDS.has(selectionMatch[1].trim().toLowerCase())) {
         return unrecognizedSpokenCommand(selectionMatch[1]);
@@ -395,7 +448,6 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
         contactMessage: true,
       };
     }
-    const relayMatch = source.match(SPOKEN_RELAY_AT_START);
     if (relayMatch) {
       return {
         type: "autoSubmit",
@@ -404,8 +456,7 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
         prefixed: true,
       };
     }
-    const directContactMatch = source.match(SPOKEN_DIRECT_CONTACT_AT_START);
-    if (!directContactMatch) return null;
+    if (!directContactMatch || directContactIsNoun) return null;
     if (SPOKEN_RESERVED_CONTROL_WORDS.has(directContactMatch[1].trim().toLowerCase())) {
       return unrecognizedSpokenCommand(
         `${directContactMatch[1]} ${trimSpokenCommandBody(directContactMatch[2])}`

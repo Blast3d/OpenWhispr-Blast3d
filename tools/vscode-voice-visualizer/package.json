@@ -1,0 +1,120 @@
+{
+  "name": "openwhispr-voice-visualizer",
+  "displayName": "OpenWhispr Voice Visualizer",
+  "description": "Dock the OpenWhispr liquid-code voice visualizer in VS Code as an editor tab or side-bar view.",
+  "version": "0.1.1",
+  "publisher": "local-openwhispr",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:openwhispr.voiceVisualizer"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "openwhispr.voiceVisualizer.open",
+        "title": "Open Voice Visualizer",
+        "category": "OpenWhispr"
+      },
+      {
+        "command": "openwhispr.voiceVisualizer.openToSide",
+        "title": "Open Voice Visualizer to the Side",
+        "category": "OpenWhispr"
+      },
+      {
+        "command": "openwhispr.voiceVisualizer.showSideBarView",
+        "title": "Show Voice Visualizer in the Side Bar",
+        "category": "OpenWhispr"
+      },
+      {
+        "command": "openwhispr.voiceVisualizer.reconnect",
+        "title": "Reconnect Voice Visualizer",
+        "category": "OpenWhispr"
+      },
+      {
+        "command": "openwhispr.voiceVisualizer.diagnostics",
+        "title": "Voice Visualizer Diagnostics",
+        "category": "OpenWhispr"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "openwhisprVisualizer",
+          "title": "OpenWhispr",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "openwhisprVisualizer": [
+        {
+          "type": "webview",
+          "id": "openwhispr.voiceVisualizer.view",
+          "name": "Voice Visualizer",
+          "when": "config.openwhisprVisualizer.sideBarView"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "OpenWhispr Voice Visualizer",
+      "properties": {
+        "openwhisprVisualizer.openOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open the voice visualizer tab when VS Code starts (without taking focus)."
+        },
+        "openwhisprVisualizer.viewColumn": {
+          "type": "string",
+          "enum": [
+            "active",
+            "beside",
+            "one",
+            "two",
+            "three"
+          ],
+          "default": "active",
+          "description": "Editor group the visualizer tab opens in. 'active' puts it next to whatever tab you are in, for example your Claude Code or Codex chat. VS Code remembers where you drag it afterwards."
+        },
+        "openwhisprVisualizer.sideBarView": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the visualizer as a side-bar view as well. Drag its icon into the Secondary Side Bar to sit next to chat panels that live there."
+        },
+        "openwhisprVisualizer.linkFile": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Path of OpenWhispr's visualizer link file. Empty means ~/.openwhispr/visualizer-link.json. User settings only: a workspace cannot redirect it."
+        },
+        "openwhisprVisualizer.pagePath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Folder holding the built visualizer page (index.html, three.min.js, JetBrainsMono.woff2). Empty means the copy bundled with this extension. Useful while developing the visualizer: point it at src/public/readback-visualizer in the OpenWhispr repository. User settings only: a workspace cannot supply the page that gets the bridge."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "sync-page": "node scripts/sync-page.js",
+    "package": "node scripts/package.js"
+  }
+}

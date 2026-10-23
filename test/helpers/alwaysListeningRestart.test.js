@@ -12,6 +12,7 @@ function harness(start = async () => false) {
   const timers = new Map();
   const settings = { alwaysListeningDictation: true, handsFreeSpokenCommands: true };
   let attempts = 0;
+  const startOptions = [];
   let nextId = 0;
   const ref = () => ({ current: false });
   const context = {
@@ -39,8 +40,9 @@ function harness(start = async () => false) {
     clearTimeout(id) {
       timers.delete(id);
     },
-    performStartRecording() {
+    performStartRecording(options) {
       attempts++;
+      startOptions.push(options);
       context.cancel(); // The real start callback clears the pending re-arm.
       return start();
     },
@@ -60,6 +62,7 @@ function harness(start = async () => false) {
     settings,
     timers,
     attempts: () => attempts,
+    startOptions,
     async tick() {
       const [id, fn] = timers.entries().next().value;
       timers.delete(id);
@@ -153,6 +156,16 @@ test("disabling always-listening or shutting down cancels retries", async () => 
     assert.equal(h.attempts(), 0);
     assert.equal(h.timers.size, 0);
   }
+});
+
+test("a re-arm marks its start automatic so it leaves media playing", async () => {
+  const h = harness(async () => true);
+  h.context.schedule("idle");
+  await h.tick();
+  assert.deepEqual(
+    h.startOptions.map((options) => options?.automatic),
+    [true]
+  );
 });
 
 test("a safety-paused capture cannot automatically rearm", async () => {

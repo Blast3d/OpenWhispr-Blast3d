@@ -568,12 +568,19 @@ export const useAudioRecording = (toast, options = {}) => {
   }, []);
 
   const performStartRecording = useCallback(
-    async ({ voiceAgentRequested = false, translationRequested = false } = {}) => {
+    async ({ voiceAgentRequested = false, translationRequested = false, automatic = false } = {}) => {
       if (appServicesShuttingDownRef.current || startLockRef.current) {
         return false;
       }
       lastStartOptionsRef.current = { voiceAgentRequested, translationRequested };
-      startLockRef.current = true;
+      const startAttempt = {};
+      startLockRef.current = startAttempt;
+      const manager = audioManagerRef.current;
+      const preparationGeneration = ++preparationGenerationRef.current;
+      const ownsStart = () =>
+        preparationGeneration === preparationGenerationRef.current &&
+        audioManagerRef.current === manager &&
+        !appServicesShuttingDownRef.current;
       stopRequestedDuringStartRef.current = false;
       previewCommandTextRef.current = "";
       pendingSpokenCommandRef.current = null;
@@ -589,8 +596,9 @@ export const useAudioRecording = (toast, options = {}) => {
 
       let recordingStarted = false;
       try {
-        if (!audioManagerRef.current) return false;
-        if (!(await (audioManagerRef.current.resumeAfterCaptureSafety?.() ?? true))) return false;
+        if (!manager) return false;
+        const canResume = await (manager.resumeAfterCaptureSafety?.() ?? true);
+        if (!ownsStart() || !canResume) return false;
         const policyState = usePolicyStore.getState();
         if (
           (!isManagedTranscriptionActive() &&
@@ -609,16 +617,13 @@ export const useAudioRecording = (toast, options = {}) => {
           ? (getAssistantSelectionContextRef.current?.() ?? null)
           : null;
 
-        const preparationGeneration = ++preparationGenerationRef.current;
         setIsStopping(false);
         setIsPreparing(true);
         // Preserve the requested identity while Windows is still opening the
         // microphone; AudioManager confirms the same value once recording.
         setIsAssistantVoice(voiceAgentRequested);
         await waitForVisualFrames();
-        if (preparationGeneration !== preparationGenerationRef.current) {
-          return false;
-        }
+        if (!ownsStart()) return false;
 
         // Start acquisition only after the compact thinking frame has reached
         // the compositor. startRecording() joins this prepared capture, so the
@@ -634,6 +639,7 @@ export const useAudioRecording = (toast, options = {}) => {
         } catch (error) {
           logger.warn("Failed to refresh dictation target", { error: error?.message });
         }
+        if (!ownsStart()) return false;
 
         demoKindRef.current = getOnboardingDemoKind(voiceAgentRequested);
         audioManagerRef.current.setVoiceAgentRequested(voiceAgentRequested);
@@ -686,10 +692,12 @@ export const useAudioRecording = (toast, options = {}) => {
             await configFetch;
           }
         }
+        if (!ownsStart()) return false;
 
-        const didStart = audioManagerRef.current.shouldUseStreaming()
-          ? await audioManagerRef.current.startStreamingRecording()
-          : await audioManagerRef.current.startRecording();
+        const didStart = manager.shouldUseStreaming()
+          ? await manager.startStreamingRecording()
+          : await manager.startRecording();
+        if (!ownsStart()) return false;
         recordingStarted = didStart;
         if (didStart) dismissDictationError?.();
 
@@ -712,7 +720,10 @@ export const useAudioRecording = (toast, options = {}) => {
         // A quick tap can end the recording inside the start call itself (deferred
         // streaming stop) - don't pause media for a recording that already ended. See #1060.
         if (didStart && audioManagerRef.current.getState().isRecording) {
-          if (getSettings().pauseMediaOnDictation) {
+          // Always-listening re-arms the mic on its own every few seconds to
+          // minutes; pausing media there kept stopping playback the user never
+          // dictated over. Only a start the user asked for pauses media.
+          if (!automatic && getSettings().pauseMediaOnDictation) {
             window.electronAPI?.pauseMediaPlayback?.();
           }
           window.electronAPI?.registerCancelHotkey?.("Escape");
@@ -721,24 +732,28 @@ export const useAudioRecording = (toast, options = {}) => {
 
         return didStart;
       } finally {
-        startLockRef.current = false;
-        // A stop that landed mid-start set isStopping expecting the started
-        // recording's state change to clear it; if the recording never began,
-        // no state change will ever arrive.
-        if (stopRequestedDuringStartRef.current && !recordingStarted) setIsStopping(false);
-        stopRequestedDuringStartRef.current = false;
-        if (!recordingStarted) {
-          setIsPreparing(false);
-          setIsAssistantVoice(false);
-          // Covers every exit above that never started a recording — the
-          // policy-block early return, the mic-open failure, a stale
-          // preparation generation, etc. Without this, a failed start leaves
-          // the main process (and the companion pill) stuck reporting
-          // "preparing" forever, since startRecording's failure path only
-          // fires onError, never the onStateChange that normally reports
-          // "idle". The signature dedup makes this a no-op when
-          // onStateChange already reported it first.
-          if (reportedLifecycleRef.current?.startsWith("preparing:")) reportLifecycle("idle");
+        // An old effect/start may settle after a replacement manager has begun
+        // preparing. Only the attempt that owns this lock may reset its UI.
+        if (startLockRef.current === startAttempt) {
+          startLockRef.current = false;
+          // A stop that landed mid-start set isStopping expecting the started
+          // recording's state change to clear it; if the recording never began,
+          // no state change will ever arrive.
+          if (stopRequestedDuringStartRef.current && !recordingStarted) setIsStopping(false);
+          stopRequestedDuringStartRef.current = false;
+          if (!recordingStarted) {
+            setIsPreparing(false);
+            setIsAssistantVoice(false);
+            // Covers every exit above that never started a recording — the
+            // policy-block early return, the mic-open failure, a stale
+            // preparation generation, etc. Without this, a failed start leaves
+            // the main process (and the companion pill) stuck reporting
+            // "preparing" forever, since startRecording's failure path only
+            // fires onError, never the onStateChange that normally reports
+            // "idle". The signature dedup makes this a no-op when
+            // onStateChange already reported it first.
+            if (reportedLifecycleRef.current?.startsWith("preparing:")) reportLifecycle("idle");
+          }
         }
       }
     },
@@ -851,7 +866,7 @@ export const useAudioRecording = (toast, options = {}) => {
         let generation;
         let started = false;
         try {
-          const starting = performStartRecording();
+          const starting = performStartRecording({ automatic: true });
           generation = alwaysListeningRestartGenerationRef.current;
           started = await starting;
         } catch (error) {
@@ -1082,6 +1097,7 @@ export const useAudioRecording = (toast, options = {}) => {
     autoStopLastVoiceAtRef.current = 0;
 
     let reportedBudgetSecond = -1;
+    let idleRecyclePending = false;
 
     autoStopIntervalRef.current = setInterval(() => {
       if (autoStopRequestedRef.current) return;
@@ -1123,6 +1139,8 @@ export const useAudioRecording = (toast, options = {}) => {
         });
         return;
       }
+      // Keep the original safety deadline while cancellation is settling.
+      if (idleRecyclePending) return;
       const level = audioManagerRef.current?.getRecordingAudioLevel?.();
       if (typeof level !== "number" || Number.isNaN(level)) return;
 
@@ -1150,15 +1168,27 @@ export const useAudioRecording = (toast, options = {}) => {
             speechDetected: false,
           })
         ) {
-          clearHandsFreeAutoStop();
+          idleRecyclePending = true;
           logger.info(
             "Recycling idle always-listening capture",
             { idleMs: Math.round(ageMs) },
             "clipboard"
           );
-          // cancelRecording drops the audio without transcribing; the resulting
-          // state change re-arms via scheduleAlwaysListeningRestart("idle").
-          audioManagerRef.current?.cancelRecording?.();
+          // The recording state change clears this poll and re-arms listening.
+          // A failed or unsettled cancellation must leave the safety poll alive.
+          const manager = audioManagerRef.current;
+          void Promise.resolve()
+            .then(() =>
+              state.isStreaming
+                ? manager?.cancelStreamingRecording?.()
+                : manager?.cancelRecording?.()
+            )
+            .catch((error) => {
+              logger.warn("Idle capture cancellation failed", { error: error?.message }, "audio");
+            })
+            .finally(() => {
+              idleRecyclePending = false;
+            });
         }
         return;
       }
@@ -1892,9 +1922,23 @@ export const useAudioRecording = (toast, options = {}) => {
     });
 
     const disposeCancelPreparation = window.electronAPI.onCancelDictationPreparation?.(() => {
+      const manager = audioManagerRef.current;
+      const state = manager?.getState?.();
+      manager?.cancelPreparedMicCapture?.();
+      // A short push release may overlap another input's capture. Preparation
+      // cancellation must not discard a session that already began recording.
+      if (state?.isRecording) return;
       preparationGenerationRef.current += 1;
       setIsPreparing(false);
-      audioManagerRef.current?.cancelPreparedMicCapture?.();
+      if (startLockRef.current) {
+        void Promise.resolve(
+          state?.isStreaming || state?.isStreamingStartInProgress
+            ? manager?.cancelStreamingRecording?.()
+            : manager?.cancelRecording?.()
+        ).catch((error) => {
+          logger.warn("Preparation cancellation failed", { error: error?.message }, "audio");
+        });
+      }
       if (reportedLifecycleRef.current?.startsWith("preparing:")) reportLifecycle("idle");
     });
 
@@ -2091,15 +2135,24 @@ export const useAudioRecording = (toast, options = {}) => {
 
     const disposeAppServicesShutdown = window.electronAPI.onAppServicesShutdown?.(() => {
       appServicesShuttingDownRef.current = true;
+      preparationGenerationRef.current += 1;
       invalidateResponseReadback();
       void window.electronAPI?.stopDiscordContactReadback?.();
       clearAlwaysListeningRestart();
       clearHandsFreeAutoStop();
-      audioManagerRef.current?.cancelRecording?.();
+      audioManagerRef.current?.cancelPreparedMicCapture?.();
+      const state = audioManagerRef.current?.getState?.();
+      if (state?.isStreaming || state?.isStreamingStartInProgress) {
+        void audioManagerRef.current?.cancelStreamingRecording?.();
+      } else {
+        audioManagerRef.current?.cancelRecording?.();
+      }
     });
 
     // Cleanup
     return () => {
+      preparationGenerationRef.current += 1;
+      startLockRef.current = false;
       clearInterval(completionContextTimer);
       unsubscribeCompletionSettings();
       disposeCompletionSpeech?.();

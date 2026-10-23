@@ -1,5 +1,145 @@
 # OpenWhispr fork handoff
 
+## Visualizer: in-place reconnect, whole replies, faster reveal, October 22, 2026
+
+Uncommitted on `fix/spoken-command-misheard-targets`, on top of the existing dirty tree. Run evidence:
+`.orchestration/visualizer-feed-fixes-20261022T224059Z-4aeedba8` (lead Claude; Codex and Grok
+reviewed, Gemini wrote the activity-console tests).
+
+- **VS Code tab keeps its audio unlock.** `bridgeHost.js` no longer asks `runtime.js` to reload a
+  page whose calls failed; it posts `reconnected` when the link connects, or right after the error
+  when the link already came back during the failing call. `webview/shim.js` raises
+  `openwhispr-visualizer-reconnected`; `live-audio.js` then refetches playback, calls
+  `visualizerControls.reconnect()` (loads saved controls if the boot load failed, resends the newest
+  value of each failed save, after in-flight work settles) and `refresh()` on both activity panels.
+- **Whole replies.** `codexActivity.js` caps replies at 12,000 characters (tool output stays at
+  2,000); a snapshot keeps the newest long replies whole until 120,000 characters, then older ones
+  fall back to 2,000. Text-based dedupe identities are hashed. The page cap matches.
+- **Faster reveal.** Only the first 24 letters of a new entry fly in (0.3 s each, 6 ms apart, done by
+  about 0.44 s); the rest shows at once instead of after about 1.4 s.
+- Page rebuilt with `node examples/readback-avatar/build.cjs`; extension bumped to 0.1.1.
+
+Live state: the new page and extension need a normal OpenWhispr restart (feed change) and
+**Developer: Restart Extension Host** in VS Code after the 0.1.1 vsix is installed. Claude Code
+still writes a text block only once it is complete, so long replies appear when they finish.
+
+## Claude helpers voiced, Claude lead voice, October 21, 2026
+
+Uncommitted on `fix/spoken-command-misheard-targets`, on top of the existing dirty tree. Run
+evidence lives in Agent-Orchestrator `.orchestration/bot-voice-and-team-balance-20261022T020611Z-abf8443e`
+(lead Claude; Codex, Grok and Gemini each wrote or reviewed part of it).
+
+Cause: `~/.claude/settings.json` registered only a `Stop` hook, which never fires for subagents, and
+the inbox and archive accepted helper speakers only for `kind: "codex"`. Orchestrator-dispatched
+workers were silent by construction (`run claude` uses `--safe-mode`, `run codex` uses `--ephemeral`).
+
+- `scripts/claude-code-stop-hook.js` now handles `Stop` (preferring the documented
+  `last_assistant_message`, transcript only as fallback) and `SubagentStop` (report from a
+  `SubagentHandback` call, else `last_assistant_message`; Claude Code's internal agents with an empty
+  `agent_type` stay silent). Transcript reads are bounded to the last 4 MiB and settle only on an
+  existing, unchanged file. `~/.claude/settings.json` gained a `SubagentStop` entry with `"async": true`.
+- `cliBridge.js` adds `POST /v1/readback/claude-code-helper`: validates session and agent ids, honours
+  the helper-summary setting, names the helper from the task description (never a path, link,
+  address or file) and broadcasts a short helper summary on `claude-code-response-ready`. The
+  Agent Orchestrator dispatcher posts finished workers to the same route when a Claude Code lead runs it.
+- `handsFreeSession.js` and `readbackArchive.js` accept helper identity for `claude-code` too
+  (`HELPER_READBACK_KINDS` in `readbackText.js`). Simultaneous finishes queue FIFO in the existing
+  renderer queue and the `speakText` FIFO; nothing new was needed there.
+- Claude Code's own replies use `en_US-ryan-high` when installed (`OPENWHISPR_CLAUDE_PIPER_VOICE`
+  overrides; preserved by `environment.js`). The voice is chosen in the main process from the inbox
+  reply most recently marked "reading" (`readingSpeaker`), because editing `useAudioRecording.js`
+  would hot-reload the live dictation window. The helper voice must differ from every lead voice.
+- The Ryan model was downloaded from `rhasspy/piper-voices` into the git-ignored
+  `resources/tts/piper/voices/`, size and MD5 verified against `voices.json`. CC BY-NC-SA 4.0: never
+  bundle or redistribute it. A synthesis-only check produced 2.76 s of 22,050 Hz audio in 0.7 s.
+
+Validation: focused readback, hook, bridge, session, archive and speech suites pass. The full suite,
+run from `C:\Users\jacob\openwhispr`, passed 5,824 tests with 0 failures and 265 skipped; from a
+lowercase `c:\users\...` working directory it loads React twice, and 36 files fail or hang (see
+`docs/agent-lessons.md`). Cross-family reviews found and
+fixed a spoken-path privacy leak, a lost-handback race, empty-transcript false stability and helper/lead
+voice overlap. The running app returns 404 for the new route until restart, so subagent finishes stay
+silent (not read in full) meanwhile.
+
+Not yet live: OpenWhispr has not been restarted. Next safe check after a normal restart: confirm
+`Helper ...` summaries for a Claude subagent and for a dispatched worker, two finishing together
+playing one after the other, Claude's reply in the Ryan voice and Codex's still in Cori, and the
+voice visualizer showing each clip.
+
+## VS Code docked voice visualizer, October 21, 2026
+
+Uncommitted on `fix/spoken-command-misheard-targets`, on top of the existing dirty tree. Run
+evidence: `.orchestration/vscode-visualizer-dock-20261022T002254Z-ee38d4ff` (lead Claude; Codex and
+Grok wrote the test suites and independently reviewed both halves).
+
+The voice visualizer can be docked as a VS Code or Cursor editor tab (or side-bar view):
+
+- `src/helpers/visualizerLink.js` (new, additive): loopback link on `127.0.0.1`, ports 8220-8239,
+  discovery file `~/.openwhispr/visualizer-link.json` (port, bearer token, instance). It refuses
+  missing or wrong tokens, any `Origin` header, foreign `Host` headers and non-loopback peers, and
+  closes rejected connections. Long poll `/v1/changes` (playback from
+  `ReadbackVisualizer.snapshot().sequence`, activity from the feeds' `changed` events),
+  `/v1/audio` for the current clip only, and `/v1/call` for the ten methods the preload exposes.
+  15 s request timeout. `main.js` starts it next to the CLI bridge and stops it in teardown;
+  `readbackVisualizer.js`, the preload and `cliBridge.js` are untouched.
+- `tools/vscode-voice-visualizer/` (new): plain-JS extension, installed into VS Code as
+  `local-openwhispr.openwhispr-voice-visualizer@0.1.0` from `dist/*.vsix` (not into Cursor). The
+  unchanged built page is inlined into the webview with its own CSP (no network);
+  `webview/shim.js` supplies `window.openWhisprVisualizer` from `api-manifest.json`. `FeedState`
+  remaps sequences so an open tab survives app restarts and ignores stale replies. A page opened
+  before the app was running reloads itself once the link connects. VS Code starts webview audio
+  suspended, so the tab shows a one-click hint; one click unlocks it until the tab closes or VS Code
+  reloads. `pagePath` and `linkFile` are user-level settings only.
+- `eslint.config.js` ignores the extension's generated `media/page/` and `dist/`.
+- Drift guard: `test/helpers/visualizerLinkDrift.test.js` fails when the preload bridge changes
+  without the link and the extension manifest. Update both when adding a visualizer bridge member.
+
+Validation: 107 feature tests pass (`test/helpers/visualizerLink*.test.js`,
+`test/vscode-visualizer/*.test.js`); 40 deliberate code mutations were each caught; ESLint clean
+for the new files. The unchanged page ran end to end in hidden Electron with the real link, client,
+bridge and shim, once with fakes and once with the real `ReadbackVisualizer` class and
+`codexActivity` singleton (readback, captions, activity, settings save to disk, dashboard,
+simulated app restart). The installed `.vsix` ran inside VS Code 1.143 with an isolated profile:
+17 of 17 checks, including a DevTools user-gesture click unlocking audio, the speaking state,
+later clips without another click, an app restart, and a hidden-then-revealed tab. The full
+`npm test`, typecheck and renderer build were not run: no renderer or TypeScript file changed.
+
+Not yet verified live: OpenWhispr has not been restarted, so the link is not running. Next safe
+check after a normal restart: `~/.openwhispr/visualizer-link.json` exists; in VS Code run
+**OpenWhispr: Open Voice Visualizer**, click once in the tab, trigger a Piper readback, and confirm
+the globule, subtitles and both activity panels move. **OpenWhispr: Voice Visualizer Diagnostics**
+should show `link.state: connected` and `audioContexts: ["running"]`. The standalone window still
+opens at startup, and both render on the GPU; a "docked only" option is a possible follow-up. No
+commit, push or app restart was performed.
+
+## Audit repairs, October 14, 2026
+
+The current working tree repairs all ten retained findings from the application
+audit. Ordinary `paste-text` requests no longer interpret target commands; the
+renderer must explicitly mark a command request. Shared noun guards preserve
+sentences such as "Rerun the npm command again" and "Is that command done?".
+An explicit leading recipient takes precedence over a bare suffix, and malformed
+control words cannot become contact aliases. With the prefix requirement off,
+arbitrary contacts still require `send to <name>` or an explicit `command`
+form; bare "send it" and "sent it" remain text.
+
+Recording starts now check cancellation ownership across asynchronous preparation,
+configuration and microphone acquisition. Late streams are released; silent
+streaming sessions use streaming cancellation while retaining the safety poll.
+Encrypted key saves and clears are serialized across managers and acknowledge disk
+persistence. Keyring recovery tries the existing backup before generating a key.
+Failed upload conversions remove partial MP3s after child-process close, and a
+failed CLI bridge startup releases its resources before allowing a retry.
+
+The repair also pins the two audited development dependencies to patched versions,
+normalizes source formatting, and resolves the audited lint/configuration warnings.
+Maintained regressions and run evidence are under
+`.orchestration/audit-repairs-20261015T013034Z-685e5d65`. The Agent-Orchestrator
+checkout contains the companion capture prevalidation and narrowly scoped failed
+capture retirement API. No commit, push or app restart was performed. Live spoken
+commands, headset feedback and real credential/provider flows need separate
+acceptance after application activation.
+
 ## Misheard spoken commands, October 11, 2026
 
 On branch `fix/spoken-command-misheard-targets`, stacked on

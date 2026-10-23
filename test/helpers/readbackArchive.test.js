@@ -177,15 +177,16 @@ test("archive retains overflow across restart and loads bounded oldest-first pag
   assert.throws(() => restarted.remove("../private.json"));
 });
 
-test("a saved helper keeps its parent and alternate-speaker identity after restart and replay", (t) => {
+for (const kind of ["codex", "claude-code"])
+test(`a saved ${kind} helper keeps its parent and alternate-speaker identity after restart and replay`, (t) => {
   const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
   const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-helper-archive-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const session = new HandsFreeSession({ maxActive: 1, archive: new ReadbackArchive(dir) });
-  const parent = session.receive("codex", { text: "Lead answer", sessionId: "parent" });
+  const parent = session.receive(kind, { text: "Lead answer", sessionId: "parent" });
   session.selectConversation(parent.conversationId);
-  const saved = session.receive("codex", {
+  const saved = session.receive(kind, {
     text: "Echo: I verified the final paragraph.",
     sessionId: "parent",
     helperSessionId: "worker",
