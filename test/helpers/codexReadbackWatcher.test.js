@@ -7,6 +7,7 @@ const { shouldSpeakCodexMessage } = require("../../src/helpers/codexReadbackFilt
 const { IncrementalJsonlReader } = require("../../src/helpers/incrementalJsonlReader");
 const helperReadbackSummary = require("../../src/helpers/helperReadbackSummary");
 const { CodexActivity } = require("../../src/helpers/codexActivity");
+const { buildReadbackRequest } = require("../../scripts/claude-code-stop-hook");
 
 const complete = (text) =>
   JSON.stringify({
@@ -77,6 +78,7 @@ function harness({ helpersEnabled = false } = {}) {
     "./helperReadbackSettings": { isHelperReadbackEnabled: () => helpersEnabled },
     "./helperReadbackSummary": helperReadbackSummary,
     "./codexActivity": { codexActivity: activity },
+    "./acknowledgmentReadback": require("../../src/helpers/acknowledgmentReadback"),
     "./incrementalJsonlReader": {
       IncrementalJsonlReader: class extends IncrementalJsonlReader {
         constructor(options) {
@@ -508,4 +510,150 @@ test("a failed display subscriber cannot prevent final completed-answer readback
   } }) + "\n" + complete("Complete"), "root.jsonl");
   assert.equal(h.events.length, 1);
   assert.equal(h.events[0].text, "Complete");
+});
+
+test("a bot heartbeat completion has only the Codex readback route", async () => {
+  const text = "Heartbeat / the bot finished its check.";
+  const hookRequest = await buildReadbackRequest({
+    hook_event_name: "Stop",
+    session_id: "bot-session",
+    turn_id: "heartbeat-turn",
+    transcript_path: null,
+    last_assistant_message: text,
+  });
+  const h = harness();
+  h.append(sessionMeta({ id: "bot-session", source: "cli" }));
+  h.append(complete(text));
+  assert.equal(hookRequest, null);
+  assert.deepEqual(
+    h.events.map(({ channel, text }) => ({ channel, text })),
+    [{ channel: "codex-response-ready", text }]
+  );
+});
+
+test("the first Codex acknowledgment speaks once while subsequent work stays in activity", () => {
+  const h = harness();
+  h.append(sessionMeta({ id: "lead", source: "vscode" }));
+  h.append(
+    JSON.stringify({
+      type: "event_msg",
+      timestamp: "2026-09-11T00:59:00Z",
+      payload: { type: "user_message", message: "Check my cleanup model." },
+    }) + "\n"
+  );
+  const acknowledgment = {
+    type: "response_item",
+    payload: {
+      type: "message",
+      role: "assistant",
+      phase: "commentary",
+      content: [
+        {
+          type: "output_text",
+          text: "I'll compare the cleanup models. Then inspect the settings.",
+        },
+      ],
+    },
+  };
+  h.append(JSON.stringify(acknowledgment) + "\n");
+  h.append(JSON.stringify(acknowledgment) + "\n");
+  h.append(
+    JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec" } }) +
+      "\n"
+  );
+  h.append(
+    JSON.stringify({
+      ...acknowledgment,
+      payload: {
+        ...acknowledgment.payload,
+        content: [{ type: "output_text", text: "Now reading more files." }],
+      },
+    }) + "\n"
+  );
+  h.append(complete("Keep your current model."));
+  assert.deepEqual(
+    h.events.map(({ text }) => text),
+    ["I'll compare the cleanup models.", "Keep your current model."]
+  );
+  assert.equal(h.events[0].responseType, "acknowledgment");
+  assert.match(h.events[0].sourceEventId, /^ack:codex:/);
+  assert.ok(h.activity.snapshot().entries.some(({ text }) => text === "Now reading more files."));
+});
+
+test("Codex progress after a tool and final-only answers do not become acknowledgments", () => {
+  const h = harness();
+  h.append(sessionMeta({ id: "lead", source: "vscode" }));
+  const user = (timestamp) =>
+    JSON.stringify({
+      type: "event_msg",
+      timestamp,
+      payload: { type: "user_message", message: "Check it." },
+    }) + "\n";
+  h.append(user("2026-09-11T00:59:00Z"));
+  h.append(
+    JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "exec" } }) +
+      "\n"
+  );
+  h.append(
+    JSON.stringify({
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "assistant",
+        channel: "commentary",
+        content: [{ type: "output_text", text: "Reading the files." }],
+      },
+    }) + "\n"
+  );
+  h.append(user("2026-09-11T00:59:30Z"));
+  h.append(
+    JSON.stringify({
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "assistant",
+        phase: "final_answer",
+        content: [{ type: "output_text", text: "Done." }],
+      },
+    }) + "\n"
+  );
+  h.append(complete("Done."));
+  assert.deepEqual(
+    h.events.map(({ text }) => text),
+    ["Done."]
+  );
+});
+
+test("starting the watcher during existing work never replays an old acknowledgment", () => {
+  const h = harness();
+  const file = "existing-session.jsonl";
+  const request = (timestamp) =>
+    JSON.stringify({
+      type: "event_msg",
+      timestamp,
+      payload: { type: "user_message", message: "Check it." },
+    }) + "\n";
+  const reply = (text) =>
+    JSON.stringify({
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "assistant",
+        phase: "commentary",
+        content: [{ type: "output_text", text }],
+      },
+    }) + "\n";
+  h.write(
+    sessionMeta({ id: "existing", source: "vscode" }) +
+      request("2026-09-11T00:58:00Z") +
+      reply("Old acknowledgment."),
+    file
+  );
+  h.append(reply("Already working on files."), file);
+  assert.equal(h.events.length, 0);
+  h.append(request("2026-09-11T00:59:00Z") + reply("I'll check the new request."), file);
+  assert.deepEqual(
+    h.events.map(({ text }) => text),
+    ["I'll check the new request."]
+  );
 });

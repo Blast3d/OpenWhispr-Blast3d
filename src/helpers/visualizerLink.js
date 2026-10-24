@@ -42,6 +42,7 @@ const METHODS = [
   "selectClaudeActivitySession",
   "clearClaudeActivity",
   "openDashboard",
+  "openWorkspaceDashboard",
 ];
 const SAVE_FAILED = "Could not save visualizer controls.";
 
@@ -560,6 +561,10 @@ class VisualizerLink {
           });
           return { success: false };
         }
+      },
+      openWorkspaceDashboard: (args) => {
+        if (args.length !== 1) throw validation("Choose one named dashboard.");
+        return this.source.openWorkspaceDashboard(args[0]);
       },
     };
     const feedMethods = {

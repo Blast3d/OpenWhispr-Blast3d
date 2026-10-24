@@ -190,7 +190,7 @@ class FeedClient extends EventEmitter {
     }
     const response = await this.request(this.link, "POST", "/v1/call", {
       body: { method, args },
-      timeoutMs: this.requestTimeoutMs,
+      timeoutMs: method === "openWorkspaceDashboard" ? 60000 : this.requestTimeoutMs,
     });
     return response?.result;
   }

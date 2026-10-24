@@ -14,6 +14,7 @@ function harness() {
   let listener,
     unsubscribed = false,
     dashboardOpens = 0;
+  const workspaceOpens = [];
   class Window extends EventEmitter {
     constructor(options) {
       super();
@@ -108,6 +109,12 @@ function harness() {
     },
     "./codexActivity": { codexActivity: activity },
     "./claudeActivity": { claudeActivity },
+    "./workspaceDashboards": class {
+      open(...args) {
+        workspaceOpens.push(args);
+        return Promise.resolve({ success: true });
+      }
+    },
   };
   const module = { exports: {} };
   vm.runInNewContext(
@@ -138,6 +145,7 @@ function harness() {
     activity,
     claudeActivity,
     settings,
+    workspaceOpens,
     event: (event) => listener(event),
     get unsubscribed() {
       return unsubscribed;
@@ -175,6 +183,28 @@ test("the visualizer opens one local sandboxed window and rejects foreign IPC an
   h.app.emit("before-quit");
   assert.equal(h.unsubscribed, true);
   assert.equal(h.handlers.size, 0);
+});
+
+test("workspace dashboard shortcuts accept only the visualizer main frame and exactly one named selector", async () => {
+  const h = harness();
+  await h.visualizer.open();
+  const win = h.visualizer.window;
+  const own = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  const handler = h.handlers.get("readback-visualizer-workspace-dashboard");
+  assert.equal(typeof handler, "function");
+  for (const event of [{ sender: h.dashboard.webContents }, { ...own, senderFrame: {} }]) {
+    assert.equal((await handler(event, "brain")).success, false);
+  }
+  assert.equal((await handler(own)).success, false);
+  assert.equal((await handler(own, "brain", "https://example.com")).success, false);
+  assert.deepEqual(h.workspaceOpens, []);
+  assert.equal((await handler(own, "brain")).success, true);
+  assert.deepEqual(
+    h.workspaceOpens.map((args) => Array.from(args)),
+    [["brain"]]
+  );
+  h.app.emit("before-quit");
+  assert.equal(h.handlers.has("readback-visualizer-workspace-dashboard"), false);
 });
 
 test("Claude activity has its own guarded IPC, sequence and lifetime without touching Codex or playback", async () => {

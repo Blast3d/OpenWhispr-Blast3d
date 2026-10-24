@@ -45,6 +45,7 @@ function fixture(t, options = {}) {
     return watcher;
   };
   const errors = [];
+  const acknowledgments = [];
   const reader = new IncrementalJsonlReader({ fs: io, ...options.readerOptions });
   const watcher = new ClaudeActivityWatcher({
     activity,
@@ -54,6 +55,7 @@ function fixture(t, options = {}) {
     platform: "win32",
     delayMs: 1,
     onError: (error) => errors.push(error),
+    onAcknowledgment: (payload) => acknowledgments.push(payload),
   });
   watcher.start();
   const resolved = { file, sessionId };
@@ -74,6 +76,7 @@ function fixture(t, options = {}) {
     reader,
     resolved,
     errors,
+    acknowledgments,
     notify: (...args) => notify(...args),
   };
 }
@@ -97,6 +100,105 @@ test("watcher opens sources read-only, skips history and follows complete append
   f.watcher.readFile(f.resolved);
   assert.equal(f.activity.snapshot().entries[0].text, "Live 🎧 café");
   assert.ok(modes.every((mode) => mode === "r"));
+});
+
+test("Claude speaks its first acknowledgment before tools while progress remains in activity", (t) => {
+  const f = fixture(t);
+  f.watcher.readFile(f.resolved);
+  const request = record([], {
+    type: "user",
+    message: { role: "user", content: "Check my settings." },
+  });
+  const ack = record([{ type: "text", text: "I'll check your settings. Then read the files." }], {
+    message: {
+      id: "message-1",
+      role: "assistant",
+      stop_reason: null,
+      content: [{ type: "text", text: "I'll check your settings. Then read the files." }],
+    },
+  });
+  const tool = record([], {
+    message: {
+      id: "message-1",
+      role: "assistant",
+      stop_reason: "tool_use",
+      content: [{ type: "tool_use", id: "call-1", name: "Read" }],
+    },
+  });
+  fs.appendFileSync(f.file, line(request) + line(ack));
+  f.watcher.readFile(f.resolved);
+  assert.equal(f.acknowledgments.length, 0, "text alone might be a final answer");
+  fs.appendFileSync(f.file, line(tool) + line(tool) + line(text("Reading more files.")));
+  f.watcher.readFile(f.resolved);
+  assert.equal(f.acknowledgments.length, 1);
+  assert.equal(f.acknowledgments[0].text, "I'll check your settings.");
+  assert.equal(f.acknowledgments[0].responseType, "acknowledgment");
+  assert.ok(f.activity.snapshot().entries.some(({ text }) => text === "Reading more files."));
+});
+
+test("Claude final-only replies and internal sessions have no separate acknowledgment", (t) => {
+  const f = fixture(t);
+  f.watcher.readFile(f.resolved);
+  const user = record([], { type: "user", message: { role: "user", content: "Hello." } });
+  const final = record([], {
+    message: {
+      id: "final-1",
+      role: "assistant",
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "Hello." }],
+    },
+  });
+  fs.appendFileSync(f.file, line(user) + line(final));
+  f.watcher.readFile(f.resolved);
+  assert.equal(f.acknowledgments.length, 0);
+  const internal = { ...user, uuid: "22222222-2222-2222-2222-222222222222", entrypoint: "sdk-cli" };
+  fs.appendFileSync(
+    f.file,
+    line(internal) +
+      line(
+        record([
+          { type: "text", text: "I'll work." },
+          { type: "tool_use", id: "internal", name: "Read" },
+        ])
+      )
+  );
+  f.watcher.readFile(f.resolved);
+  assert.equal(f.acknowledgments.length, 0);
+});
+
+test("Claude cannot revive an acknowledgment after its transcript is truncated", (t) => {
+  const f = fixture(t);
+  f.watcher.readFile(f.resolved);
+  fs.appendFileSync(
+    f.file,
+    line(record([], { type: "user", message: { role: "user", content: "Check it." } })) +
+      line(
+        record([], {
+          message: {
+            id: "old",
+            role: "assistant",
+            content: [{ type: "text", text: "I'll check it." }],
+          },
+        })
+      )
+  );
+  f.watcher.readFile(f.resolved);
+  fs.writeFileSync(f.file, "\n");
+  f.watcher.readFile(f.resolved);
+  fs.appendFileSync(
+    f.file,
+    line(
+      record([], {
+        message: {
+          id: "old",
+          role: "assistant",
+          content: [{ type: "tool_use", name: "Read", id: "old-tool" }],
+        },
+      })
+    )
+  );
+  f.watcher.readFile(f.resolved);
+  assert.equal(f.acknowledgments.length, 0);
 });
 
 test("only direct project/UUID session paths are eligible; subagents and traversal are ignored", (t) => {

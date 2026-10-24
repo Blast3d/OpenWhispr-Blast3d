@@ -1,5 +1,74 @@
 # OpenWhispr fork handoff
 
+## Spoken opening acknowledgments, October 23, 2026
+
+Local source change; no commit or push. The user wants the short initial
+acknowledgment spoken promptly, while file/tool/progress detail stays in the
+Codex or Claude Code activity panel. Final-answer readback remains enabled.
+
+`acknowledgmentReadback.js` selects the first short sentence after a fresh user
+request. Codex accepts the native `phase: commentary` record as well as the
+older channel form. VS Code Claude Code waits for the first response's tool call
+before announcing its opening text, keeping a final-only answer from playing
+twice. The existing watchers, inbox/provider voices and FIFO queue deliver the
+acknowledgment. It does not trigger completion notifications or remote calls.
+Later progress, helpers, machine output, copied history and startup history do
+not become acknowledgments.
+
+Focused checks: 193 tests pass and typecheck passes. These main-process changes
+need the usual OpenWhispr restart before a new spoken request can verify live
+acknowledgment and silence during later progress. Activation is pending; the
+user has been offered their usual manual dev restart. Test output is under
+`output/spoken-acknowledgment/`.
+
+## Duplicate Claude/Codex speech and heartbeat routing, October 23, 2026
+
+Local fix, no commit or push. The live log showed one 46-character Codex reply
+pushed as both `claude-code` and `codex`: the global Codex Stop hook was calling
+`scripts/claude-code-stop-hook.js` alongside the existing Codex watcher. Removed
+that registration and the project's misplaced Cursor hook from their respective
+`.codex/hooks.json` files; timestamped backups remain beside each local file.
+Claude's own `Stop` and `SubagentStop` hooks remain registered in its settings.
+
+The Claude script now ignores Codex turn IDs and transcript identities, covering
+an old hook definition still loaded in an active session. Regressions preserve
+Claude lead/helper output and show one Codex route for a synthetic bot heartbeat.
+The app was not restarted for this fix; the script changes apply when invoked.
+The user subsequently reported no heartbeat readback from Cogo's live test.
+The temporary recorder likewise observed no separate bot playback; the exact
+bot ingress was not independently identified. This records the user's listening
+result without claiming verified bot delivery. The temporary recorder is stopped.
+Focused checks and live observation records are saved locally in
+`output/readback-duplicate-heartbeat/`.
+
+## Codex composer focus and Visualizer dashboard shortcuts, October 23, 2026
+
+Local changes; no commit or push. Evidence is in
+`.orchestration/codex-composer-focus-20261023T233549Z-ee9e20d6`.
+
+- Codex target switches now restore/focus the configured editor and its composer
+  immediately. Ordinary dictation also recovers a hidden Codex sidebar through
+  the installed extension's existing-sidebar command, then revalidates the exact
+  composer before paste. The recovery writes only to a verified command-palette
+  input and invokes its exact command row; it never creates a chat or uses a
+  global Enter to select a command. Existing paste/submit/question guards remain.
+- Voice Visualizer now has Visualizer and Dashboards tabs. Dashboard shortcuts
+  cover Brain, Orchestrator, Usage, Tasks, Contributions, Experiments, System map
+  and the OpenWhispr control panel. Browser dashboards start/reuse their maintained
+  services automatically; report dashboards generate their current snapshot first.
+  Fixed IDs, guarded IPC/authenticated bridge and bounded hidden process calls
+  keep arbitrary URLs, paths and executable arguments out of the renderer API.
+- Both desktop and VS Code use the shared generated page. Scene, playback,
+  subtitle and provider-feed behavior is preserved when switching tabs. The
+  extension is version 0.1.2; only dashboard-launch RPC gets a longer timeout.
+
+Verified so far: focused clipboard/routing checks pass; the native production
+focus helper recovered the existing Codex composer from a hidden sidebar and
+minimized VS Code window. All seven real dashboard browser routes returned
+HTTP 200 through the new launcher with browser opening replaced by local HTTP
+checks. Full live dictation, audible playback and activation are separate from
+those checks; consult the run's final verification note for their current status.
+
 ## Visualizer: in-place reconnect, whole replies, faster reveal, October 22, 2026
 
 Uncommitted on `fix/spoken-command-misheard-targets`, on top of the existing dirty tree. Run evidence:

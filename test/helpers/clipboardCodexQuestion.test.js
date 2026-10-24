@@ -708,6 +708,7 @@ test("target switches disarm historical Relay questions without routing desktop 
     },
     clipboardManager: {
       clearWindowsCodexQuestionRoute() {},
+      focusWindowsConfiguredCodexComposer: async () => {},
       hasWindowsCodexQuestionRoute: () => false,
       pasteText: () => assert.fail("must not paste a Relay request"),
     },

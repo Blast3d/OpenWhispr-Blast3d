@@ -22,10 +22,12 @@ const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.j
   .replace('__ACTIVITY__',()=>read('activity-console.js'))
   .replace('__CONTROLS__',()=>read('control-state.js'));
 new Function(liquid);
+const dashboards=read('dashboard-tabs.js');
+new Function(dashboards);
 const content=read('liquid-template.html')
   .replace('__STUDIO_CSS__',()=>original.match(/<style>([\s\S]*?)<\/style>/)[1])
   .replace('__CLAWD__',()=>read('clawd.svg').replace('<svg ','<svg class="claude-mascot" aria-hidden="true" '))
-  .replace('__CLIPS__',()=>clips).replace('__SPIKE_CELLS__',()=>read('spike-cells.json')).replace('__LIQUID__',()=>liquid);
+  .replace('__CLIPS__',()=>clips).replace('__SPIKE_CELLS__',()=>read('spike-cells.json')).replace('__DASHBOARDS__',()=>dashboards).replace('__LIQUID__',()=>liquid);
 const page='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"></head><body>'+content+'</body></html>';
 const analyser=s=>s.slice(s.indexOf('  function analyse()'),s.indexOf('  const METERS ='));
 if(analyser(liquid)!==analyser(originalScript))throw Error('Original audio analyser changed');

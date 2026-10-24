@@ -13,10 +13,10 @@ const helpers = source.slice(
 );
 const { parseDiscordMessageCommand } = require("../../src/helpers/approvedContacts");
 
-function harness({ hermes = false } = {}) {
+function harness({ hermes = false, platform = "linux", focusError = false } = {}) {
   const calls = [];
   const handler = vm.runInNewContext(`${helpers}\n(${callback})`, {
-    process: { platform: "linux", env: {} },
+    process: { platform, env: {} },
     parseDiscordMessageCommand,
     isHermesCliTarget: () => hermes,
     isOrchestratorTarget: () => false,
@@ -44,11 +44,16 @@ function harness({ hermes = false } = {}) {
     clipboardManager: {
       hasWindowsCodexQuestionRoute: () => false,
       clearWindowsCodexQuestionRoute: () => calls.push(["clearQuestion"]),
+      focusWindowsConfiguredCodexComposer: async (captured) => {
+        calls.push(["focusCodex", captured]);
+        if (focusError) throw new Error("Synthetic composer unavailable");
+      },
       pasteText: async (text, options) => {
         calls.push(["paste", text, options.pressEnterAfterTargetPaste]);
         return { pasted: true };
       },
     },
+    selectionManager: { getWinTarget: async () => ({ kind: "win-hwnd", id: "A001" }) },
   };
   return { calls, invoke: (text, options) => handler.call(context, { sender: {} }, text, options) };
 }
@@ -68,6 +73,25 @@ test("ordinary paste never interprets routing words, even an explicit-looking pr
       assert.deepEqual(h.calls, [["paste", text, false]], text);
     }
   }
+});
+
+test("switching to Codex on Windows focuses the composer without pasting", async () => {
+  const h = harness({ platform: "win32" });
+  const result = await h.invoke("command switch to Codex", { spokenCommandOnly: true });
+  assert.equal(result.success, true);
+  assert.equal(result.composerFocused, true);
+  assert.ok(h.calls.some(([action, captured]) => action === "focusCodex" && captured === "A001"));
+  assert.ok(!h.calls.some(([action]) => action === "paste"));
+});
+
+test("a Codex switch reports focus failure while preserving the selected target", async () => {
+  const h = harness({ platform: "win32", focusError: true });
+  const result = await h.invoke("command switch to Codex", { spokenCommandOnly: true });
+  assert.equal(result.success, false);
+  assert.equal(result.targetSelected, true);
+  assert.match(result.message, /Codex selected.*composer/i);
+  assert.ok(h.calls.some(([action]) => action === "apply"));
+  assert.ok(!h.calls.some(([action]) => action === "paste"));
 });
 
 test("explicit command-only requests retain off, app and approved-contact routing", async () => {

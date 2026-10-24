@@ -62,8 +62,34 @@
   #claudeToggleActivity{left:110px;right:auto;color:#e7a68b;border-color:#d9775766;}
   #settingsStatus{font-size:11px;color:#f3c887;margin:0;}
   @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;}.activity-panel{min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
+  .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;max-width:calc(100vw - 32px);border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
+  .workspace-tabs button{border:0;border-radius:999px;padding:9px 18px;background:transparent;color:#9bb6c9;font:500 12px 'JetBrains Mono',Consolas,monospace;cursor:pointer;}
+  .workspace-tabs button[aria-selected="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
+  .workspace-tabs button:hover{color:#e7f5ff;}
+  .workspace-tabs button:focus-visible,.dashboard-card:focus-visible{outline:2px solid #87cefa;outline-offset:3px;}
+  .workspace-inactive,.workspace-inactive *{visibility:hidden!important;pointer-events:none;}
+  .dashboards-workspace{position:fixed;z-index:6;top:82px;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(940px,calc(100vw - 36px));overflow-y:auto;padding:28px;border:1px solid #62b8f244;border-radius:20px;background:linear-gradient(145deg,#0a1b2cf5,#050d16f8);box-shadow:0 20px 70px #0007;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
+  .dashboards-workspace[hidden]{display:none;}
+  .dashboard-heading h1{font:500 24px 'JetBrains Mono',Consolas,monospace;color:#d9efff;margin:0 0 10px;}
+  .dashboard-heading p{color:#91afc3;font:14px/1.6 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 24px;}
+  .dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+  .dashboard-card{display:flex;flex-direction:column;align-items:flex-start;gap:9px;text-align:left;min-width:0;padding:20px;border:1px solid #62b8f22e;border-radius:14px;background:#0b1e30;color:#c4d8e5;cursor:pointer;transition:border-color .15s,background .15s;}
+  .dashboard-card:hover{border-color:#7ac9ff88;background:#10283e;}
+  .dashboard-card:disabled{opacity:.6;cursor:default;}
+  .dashboard-name{color:#d8edfb;font:500 15px 'JetBrains Mono',Consolas,monospace;}
+  .dashboard-description{font:13px/1.5 'IBM Plex Sans',system-ui,sans-serif;color:#91afc3;}
+  .dashboard-action{margin-top:auto;padding-top:4px;color:#87cefa;font:500 11px 'JetBrains Mono',Consolas,monospace;}
+  #dashboardStatus{position:sticky;top:0;z-index:1;color:#b7cfe0;background:#10283e;border:1px solid #62b8f244;border-radius:10px;padding:10px 12px;font:13px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 16px;}
+  #dashboardStatus:empty{display:none;}
+  .activity-panels{top:max(8vh,78px);}
+  @media(max-width:979px){.activity-panels{top:82px;}}
+  @media(max-width:600px){.dashboards-workspace{padding:20px 16px;top:76px;bottom:12px;width:calc(100vw - 24px);border-radius:16px;}.dashboard-heading h1{font-size:20px;}.dashboard-grid{grid-template-columns:1fr;gap:10px;}.dashboard-card{padding:17px;}.workspace-tabs button{padding:8px 15px;}}
 </style>
-<div class="wrap">
+<div class="workspace-tabs" id="workspaceTabs" role="tablist" aria-label="Workspace">
+  <button type="button" id="visualizerTab" role="tab" aria-selected="true" aria-controls="visualizerWorkspace" tabindex="0">Visualizer</button>
+  <button type="button" id="dashboardsTab" role="tab" aria-selected="false" aria-controls="dashboardsWorkspace" tabindex="-1">Dashboards</button>
+</div>
+<div class="wrap" id="visualizerWorkspace" role="tabpanel" aria-labelledby="visualizerTab">
   <header><span class="eyebrow">OpenWhispr · Voice in motion</span><h1>Liquid code</h1><p class="lede">Swirling characters. A shifting form. Every word sets it in motion.</p></header>
   <div class="studio">
     <div class="stage" id="stage">
@@ -110,7 +136,22 @@
   <button class="btn controls-toggle" id="claudeToggleActivity" type="button" aria-controls="claudeActivityPanel" aria-expanded="true">Claude</button>
   <footer class="notes"><p>Standalone preview · Play a sample or load your own audio. <a href="original/preview.html" target="_blank" rel="noopener">Original Vesper faces</a></p></footer>
 </div>
+<section class="dashboards-workspace" id="dashboardsWorkspace" role="tabpanel" aria-labelledby="dashboardsTab" tabindex="0" hidden>
+  <div class="dashboard-heading"><h1>Your workspace</h1><p>Open your dashboards here. Brain and Orchestrator start automatically when needed.</p></div>
+  <p id="dashboardStatus" role="status" aria-live="polite"></p>
+  <div class="dashboard-grid">
+    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in your browser"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in your browser"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in your browser"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in your browser"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in your browser"><span class="dashboard-name">Contributions</span><span class="dashboard-description">Who helped and the work kept in each project.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in your browser"><span class="dashboard-name">Experiments</span><span class="dashboard-description">Saved experiment results and comparisons.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in your browser"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description">Voice controls, readback, and app settings.</span><span class="dashboard-action">Open dashboard ↗</span></button>
+  </div>
+</section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script type="application/json" id="clip-data">__CLIPS__</script>
 <script type="application/json" id="spike-cell-data">__SPIKE_CELLS__</script>
+<script id="dashboard-tabs-src">__DASHBOARDS__</script>
 <script id="liquid-src">__LIQUID__</script>

@@ -18,6 +18,7 @@ const METHODS = [
   "selectClaudeActivitySession",
   "clearClaudeActivity",
   "openDashboard",
+  "openWorkspaceDashboard",
 ];
 const SUBSCRIPTIONS = {
   onPlayback: "playback",
@@ -76,6 +77,11 @@ function makeSource() {
     text: "Test clip",
     speakerRole: "main",
     snapshotObservers: [],
+    workspaceOpens: [],
+    openWorkspaceDashboard(id) {
+      this.workspaceOpens.push(id);
+      return { success: true };
+    },
     snapshot() {
       const result =
         this.state === "playing"
@@ -228,6 +234,30 @@ function assertError(response, status, code) {
   assert.equal(response.json.error.code, code);
   assert.equal(typeof response.json.error.message, "string");
 }
+
+test("authenticated workspace dashboard calls forward one selector and reject extra launch input", async (t) => {
+  const { link, source } = await fixture(t);
+  const call = (args, token) =>
+    request(link, {
+      method: "POST",
+      path: "/v1/call",
+      body: JSON.stringify({ method: "openWorkspaceDashboard", args }),
+      token,
+    });
+  assertError(await call(["brain"], null), 401, "unauthorized");
+  for (const args of [
+    [],
+    ["brain", "file:///C:/arbitrary.html"],
+    ["brain", { executable: "calc.exe" }],
+  ]) {
+    assertError(await call(args), 400, "validation_error");
+  }
+  assert.deepEqual(source.workspaceOpens, []);
+  const response = await call(["brain"]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.json.result, { success: true });
+  assert.deepEqual(source.workspaceOpens, ["brain"]);
+});
 
 function wirePlayback(source) {
   const { audio, ...snapshot } = source.snapshot();

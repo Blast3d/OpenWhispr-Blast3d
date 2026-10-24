@@ -124,6 +124,7 @@ the camera retreat during speech so the code remains readable.
 - `speaker-state.js` and `speaker-visuals.js`: helper palette, split/merge lifecycle,
   and a shared-effect visual with independent uniforms and subtitle glyph gaps.
 - `control-state.js`: loads and saves visualizer controls through the isolated bridge.
+- `dashboard-tabs.js`: workspace tabs and one-click dashboard shortcuts, independent of animation and playback.
 - `activity-console.js`: bounded silent scrollback, conversation selection, and glyph flights.
 - `clawd.svg`: Anthropic's Clawd graphic identifying the Claude Code activity panel.
 
@@ -140,6 +141,19 @@ visualizer** opens or focuses the same window. **Controls → Open dashboard**
 returns to the app. Closing the visualizer does not stop speech; reopening it
 during a Piper clip resumes visualization at the current playback position.
 
+The **Dashboards** tab opens Brain, Orchestrator, Usage, Tasks, Contributions,
+Experiments, and System map in your browser. It starts or reuses the maintained
+Agent Orchestrator services automatically, so no launcher files need to be found.
+**OpenWhispr** opens the app's control panel. The **Visualizer** tab returns to
+the same running animation and readback; switching tabs does not reload it.
+Use the arrow keys to move between tabs and Escape to return from Dashboards.
+
+The launcher uses the saved `Documents/Agent-Orchestrator` installation. Its
+hidden Python commands have output and time limits, accept only named dashboards,
+and validate the local service response before opening a browser. Report pages
+refresh through their maintained generators. Browser embedding protections on
+the dashboards remain in place.
+
 Native Piper playback remains the audible source and retains its device routing.
 The visualizer receives a muted copy of each generated WAV, its actual playback
 start timestamp, and caption text. Stop, cancellation, and completion clear the
@@ -155,6 +169,7 @@ Run the maintained regressions from the project root:
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/readbackVisualizer.test.js test/helpers/readbackSubtitleTiming.test.js test/helpers/readbackSpeakerState.test.js test/helpers/speechFeedbackPlayback.test.js
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/visualizerSettings.test.js test/helpers/visualizerControls.test.js test/helpers/codexActivity.test.js test/helpers/codexReadbackWatcher.test.js test/helpers/incrementalJsonlReader.test.js
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/claudeActivity.test.js test/helpers/claudeActivityWatcher.test.js
+node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/workspaceDashboards.test.js test/helpers/visualizerDashboards.test.js test/helpers/visualizerLink.test.js test/helpers/visualizerLinkDrift.test.js "test/vscode-visualizer/*.test.js"
 ```
 
 These cover window/IPC boundaries, cancellation, playback recovery, subtitle

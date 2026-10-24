@@ -23,6 +23,7 @@ For the original-versus-fork comparison, see [Collaborator features](../COLLABOR
 - [Home and Away audio](#home-and-away-audio)
 - [Set up Discord contacts and messaging](#set-up-discord-contacts-and-messaging)
 - [Read agent replies and Discord messages](#read-agent-replies-and-discord-messages)
+- [Open dashboards from the Voice Visualizer](#open-dashboards-from-the-voice-visualizer)
 - [Record meetings and save a text document](#record-meetings-and-save-a-text-document)
 - [Stop the app completely](#stop-the-app-completely)
 - [Recovery and troubleshooting](#recovery-and-troubleshooting)
@@ -531,8 +532,9 @@ In **Settings > General > Hands free and Read back**:
 
 - **Spoken feedback** controls short confirmations and is also needed for this
   hands-free readback workflow.
-- **Read agent responses** enables supported agents' final replies, not their
-  thinking, progress, or tool narration.
+- **Read agent responses** enables supported agents' final replies and a short
+  opening acknowledgment for new Codex and VS Code Claude Code requests. Later
+  progress and tool details stay silent in their visualizer activity panels.
 - **Read Discord messages** is independent and off by default. Enable it only
   when wanted, and allow readback for the selected contact in the editor.
 
@@ -551,7 +553,16 @@ has a local transcript watcher and an optional
 agent installed and any required hook registered in that agent's configuration;
 copying this repo alone does not install global hooks. Preserve existing hooks
 when configuring them, and check for duplicate event sources if replies repeat.
+Keep the Claude and Cursor hooks out of both `~/.codex/hooks.json` and this
+project's `.codex/hooks.json`: Codex already has its completion watcher. Registering
+Claude's hook under Codex makes one Codex reply play again in Claude's voice.
 Hermes is optional, not a prerequisite for Codex or Claude readback.
+
+The opening acknowledgment reads one short sentence, once per new request. It
+uses that agent's normal voice and the existing speech queue. A short answer
+without an opening acknowledgment is still read once as the final reply. Existing
+work is not replayed on startup; this behavior begins with your next new request
+after restarting OpenWhispr.
 
 Existing transcript contents are baselined on startup, not read aloud as new
 replies. New final replies may include typed/manual agent turns, not just those
@@ -619,6 +630,23 @@ The microphone is gated during playback to prevent self-transcription. A spoken
 pause command cannot be relied on while that gate is closed. Physical interruption
 opens the way for your next command. Use **Replay** if you want the entry read
 again; do not assume it resumes at the exact interrupted word.
+
+## Open dashboards from the Voice Visualizer
+
+Open **Hands Free > Voice visualizer**, then choose its **Dashboards** tab.
+The same tab is available in the Visualizer docked inside VS Code.
+
+Choose **Brain**, **Orchestrator**, **Usage**, **Tasks**, **Contributions**,
+**Experiments**, or **System map** to open that dashboard in your browser.
+Brain and Orchestrator start when needed, and existing services are reused.
+**OpenWhispr** brings the app's control panel to the front.
+
+Choose **Visualizer** to return to the running animation and readback. The arrow
+keys switch tabs; Escape returns from Dashboards. If a dashboard cannot open,
+check the Agent Orchestrator installation and choose it again.
+
+The October 23, 2026 source update requires an OpenWhispr restart and the updated
+VS Code Visualizer extension to activate these shortcuts.
 
 ## Record meetings and save a text document
 

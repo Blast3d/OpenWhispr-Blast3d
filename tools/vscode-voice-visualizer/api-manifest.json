@@ -10,7 +10,8 @@
     "getClaudeActivity",
     "selectClaudeActivitySession",
     "clearClaudeActivity",
-    "openDashboard"
+    "openDashboard",
+    "openWorkspaceDashboard"
   ],
   "subscriptions": {
     "onPlayback": "playback",

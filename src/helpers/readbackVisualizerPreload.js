@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("openWhisprVisualizer", {
     return () => ipcRenderer.removeListener("readback-visualizer-claude-activity", listener);
   },
   openDashboard: () => ipcRenderer.invoke("readback-visualizer-dashboard"),
+  openWorkspaceDashboard: (...args) =>
+    ipcRenderer.invoke("readback-visualizer-workspace-dashboard", ...args),
   onPlayback: (callback) => {
     const listener = (_event, packet) => callback(packet);
     ipcRenderer.on("readback-visualizer-playback", listener);

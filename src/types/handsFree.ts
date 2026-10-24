@@ -4,7 +4,7 @@ export interface ReadbackItem {
   kind: string;
   text: string;
   sourceEventId?: string;
-  responseType?: "question" | "final" | "failure";
+  responseType?: "question" | "final" | "failure" | "acknowledgment";
   recovered?: boolean;
   remoteDelivery?: boolean;
   sessionId: string;

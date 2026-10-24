@@ -55,6 +55,55 @@ test("Stop falls back to the transcript's last text for versions without the fie
   assert.equal(request.body.sessionId, "lead-session");
 });
 
+test("Codex completions stay silent in Claude's hook even when final text is supplied", async (t) => {
+  const transcript = path.join(tempDir(t), "rollout.jsonl");
+  writeTranscript(transcript, [
+    { type: "session_meta", payload: { id: "codex-session", source: "vscode" } },
+    {
+      type: "event_msg",
+      payload: { type: "task_complete", last_agent_message: "Read this once in Codex's voice." },
+    },
+  ]);
+  assert.equal(
+    await buildReadbackRequest({
+      hook_event_name: "Stop",
+      session_id: "codex-session",
+      transcript_path: transcript,
+      last_assistant_message: "Read this once in Codex's voice.",
+    }),
+    null
+  );
+});
+
+test("a Codex session path is rejected before its transcript is available", async () => {
+  for (const transcript of [
+    "C:\\Users\\Example\\.codex\\sessions\\2026\\10\\23\\rollout.jsonl",
+    "/home/example/.codex/sessions/2026/10/23/rollout.jsonl",
+  ]) {
+    assert.equal(
+      await buildReadbackRequest({
+        hook_event_name: "Stop",
+        transcript_path: transcript,
+        last_assistant_message: "Heartbeat / test completed.",
+      }),
+      null
+    );
+  }
+});
+
+test("Codex turn events stay silent when the optional transcript path is absent", async () => {
+  assert.equal(
+    await buildReadbackRequest({
+      hook_event_name: "Stop",
+      session_id: "codex-session",
+      turn_id: "codex-turn",
+      transcript_path: null,
+      last_assistant_message: "Heartbeat / test completed.",
+    }),
+    null
+  );
+});
+
 test("SubagentStop reports a spawned helper with its task description", async (t) => {
   const dir = tempDir(t);
   const agentTranscript = path.join(dir, "agent-a16c43ea762a4df34.jsonl");
@@ -152,7 +201,11 @@ test("a handback still being written when the hook starts is not lost", async (t
     fs.appendFileSync(
       agentTranscript,
       JSON.stringify(
-        assistant({ type: "tool_use", name: "SubagentHandback", input: { message: "Late report." } })
+        assistant({
+          type: "tool_use",
+          name: "SubagentHandback",
+          input: { message: "Late report." },
+        })
       ) + "\n"
     );
   }, 100);
@@ -170,9 +223,15 @@ test("a handback still being written when the hook starts is not lost", async (t
 
 test("a transcript that appears after the hook starts is still read", async (t) => {
   const transcript = path.join(tempDir(t), "lead-late.jsonl");
-  const late = setTimeout(() => writeTranscript(transcript, [assistant({ type: "text", text: "Final." })]), 100);
+  const late = setTimeout(
+    () => writeTranscript(transcript, [assistant({ type: "text", text: "Final." })]),
+    100
+  );
   t.after(() => clearTimeout(late));
-  const request = await buildReadbackRequest({ hook_event_name: "Stop", transcript_path: transcript });
+  const request = await buildReadbackRequest({
+    hook_event_name: "Stop",
+    transcript_path: transcript,
+  });
   assert.equal(request.body.text, "Final.");
 });
 
@@ -189,5 +248,8 @@ test("a subagent without a handback answers promptly from its closing text", asy
     last_assistant_message: "Report body.",
   });
   assert.equal(request.body.text, "Report body.");
-  assert.ok(Date.now() - started < 1000, "a settled transcript needs one poll, not the full budget");
+  assert.ok(
+    Date.now() - started < 1000,
+    "a settled transcript needs one poll, not the full budget"
+  );
 });

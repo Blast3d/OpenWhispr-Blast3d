@@ -9,6 +9,7 @@
 //
 // Setup: add to ~/.claude/settings.json (global, so it applies in every
 // project) or a project's .claude/settings.json:
+// Codex uses its session watcher; do not register this in .codex/hooks.json.
 //
 //   {
 //     "hooks": {
@@ -56,6 +57,28 @@ function readStdin() {
 
 function trimmedString(value) {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function isCodexTranscript(transcriptPath) {
+  if (!transcriptPath) return false;
+  if (/(?:^|[/\\])\.codex[/\\]sessions[/\\]/i.test(transcriptPath)) return true;
+  // CODEX_HOME can put rollouts elsewhere. Read only the session header,
+  // which identifies Codex even when the hook also supplies final text.
+  let fd;
+  try {
+    fd = fs.openSync(transcriptPath, "r");
+    const buffer = Buffer.alloc(64 * 1024);
+    const length = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const firstLine = buffer
+      .toString("utf8", 0, length)
+      .split("\n")
+      .find((line) => line.trim());
+    return JSON.parse(firstLine || "{}").type === "session_meta";
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
 }
 
 // Newest-first parsed JSONL entries from the transcript's tail. A partial
@@ -148,7 +171,8 @@ function extractHandbackReport(agentTranscriptPath) {
     if (entry?.type !== "assistant" || !Array.isArray(entry?.message?.content)) continue;
     for (const block of [...entry.message.content].reverse()) {
       const message = trimmedString(block?.input?.message);
-      if (block?.type === "tool_use" && block.name === "SubagentHandback" && message) return message;
+      if (block?.type === "tool_use" && block.name === "SubagentHandback" && message)
+        return message;
     }
   }
   return "";
@@ -217,6 +241,10 @@ async function buildStopRequest(payload) {
 
 function buildReadbackRequest(payload) {
   if (!payload || typeof payload !== "object") return Promise.resolve(null);
+  // Codex already has a completion watcher. Its turn_id extension also
+  // identifies events whose optional transcript path is absent.
+  if (trimmedString(payload.turn_id) || isCodexTranscript(trimmedString(payload.transcript_path)))
+    return Promise.resolve(null);
   return payload.hook_event_name === "SubagentStop"
     ? buildSubagentRequest(payload)
     : buildStopRequest(payload);

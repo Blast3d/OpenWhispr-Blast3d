@@ -315,6 +315,23 @@ function assertTokenNeverLogged(logger, token) {
   }
 }
 
+test("dashboard startup has a bounded longer call timeout without slowing state or audio requests", async () => {
+  const client = new FeedClient({ linkFile: "unused-test-link" });
+  client.state = "connected";
+  client.link = {};
+  const calls = [];
+  client.request = async (_link, _method, route, options) => {
+    calls.push({ route, options });
+    return { result: { success: true } };
+  };
+  await client.call("openWorkspaceDashboard", ["brain"]);
+  await client.call("getSettings");
+  await client.fetchAudio("clip");
+  assert.equal(calls[0].options.timeoutMs, 60000);
+  assert.equal(calls[1].options.timeoutMs, 10000);
+  assert.equal(calls[2].options.timeoutMs, 10000);
+});
+
 test("initial state is disconnected; start resolves without waiting", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "feed-client-"));
   const linkFile = path.join(dir, "visualizer-link.json");

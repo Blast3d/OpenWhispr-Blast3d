@@ -118,10 +118,12 @@ class HandsFreeSession extends EventEmitter {
       // this through normalization; explicit replay uses its own dispatch path.
       ...(DURABLE_KINDS.has(kind) ? { recovered: payload.recovered === true } : {}),
       responseType:
-        ["orchestrator", "codex", "relay"].includes(kind) &&
-        ["question", "failure"].includes(payload.responseType)
-          ? payload.responseType
-          : "final",
+        ["codex", "claude-code"].includes(kind) && payload.responseType === "acknowledgment"
+          ? "acknowledgment"
+          : ["orchestrator", "codex", "relay"].includes(kind) &&
+              ["question", "failure"].includes(payload.responseType)
+            ? payload.responseType
+            : "final",
       sessionId,
       conversationId,
       ...speaker,

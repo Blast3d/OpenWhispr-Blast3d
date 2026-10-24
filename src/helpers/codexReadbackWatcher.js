@@ -10,6 +10,7 @@ const { IncrementalJsonlReader } = require("./incrementalJsonlReader");
 const { isHelperReadbackEnabled } = require("./helperReadbackSettings");
 const { sanitizeHelperName, summarizeHelperReply } = require("./helperReadbackSummary");
 const { codexActivity } = require("./codexActivity");
+const { codexAcknowledgment } = require("./acknowledgmentReadback");
 
 const MAX_HELPER_READBACK_TURNS = 512;
 
@@ -178,9 +179,15 @@ class CodexReadbackWatcher {
           codexActivity.observe(entry, state.metadata);
         } catch (error) {
           // A display subscriber must never interrupt completed-answer readback.
-          debugLogger.warn("Codex activity display unavailable", { error: error.message }, "clipboard");
+          debugLogger.warn(
+            "Codex activity display unavailable",
+            { error: error.message },
+            "clipboard"
+          );
         }
       }
+      const acknowledgment = codexAcknowledgment(entry, state);
+      if (acknowledgment) broadcastToWindows("codex-response-ready", acknowledgment);
       const question = completionQuestion(entry);
       if (
         question &&

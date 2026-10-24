@@ -1286,6 +1286,19 @@ class ClipboardManager {
       let focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
       if (
         !focus.success &&
+        normalizeVsCodeAutoSubmitMode(targetMode) === "vscode-codex-chat" &&
+        /^ERROR (composer_not_found|composer_focus_not_confirmed)\b/.test(focus.error || "") &&
+        (await this._openWindowsCodexChatPane(hwnd))
+      ) {
+        // A newly revealed webview may mount after the palette closes.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
+          if (focus.success || !/^ERROR composer_not_found\b/.test(focus.error || "")) break;
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
+      if (
+        !focus.success &&
         isCursorAgentAutoSubmitMode(targetMode) &&
         (await this._openWindowsCursorAgentPane(hwnd))
       ) {
@@ -1336,6 +1349,131 @@ class ClipboardManager {
     throw new Error(
       `${getVsCodeChatModeLabel(targetMode)} composer could not be focused in an open editor window. Open its chat pane and try again. Your text is on the clipboard.`
     );
+  }
+
+  focusWindowsConfiguredCodexComposer(capturedWindow) {
+    return this.runClipboardOperation(async () => {
+      const targetWindow =
+        await this.resolveWindowsConfiguredAutoSubmitTargetWindow(capturedWindow);
+      const target = await this._shouldAutoSubmitWindowsTarget(targetWindow, {
+        pressEnterAfterTargetPaste: false,
+      });
+      if (
+        !target.enabled ||
+        normalizeVsCodeAutoSubmitMode(target.targetMode) !== "vscode-codex-chat"
+      ) {
+        throw new Error("The selected Codex editor is unavailable.");
+      }
+      return this._focusWindowsChatTarget(target);
+    });
+  }
+
+  async _openWindowsCodexChatPane(targetWindow) {
+    const hwndHex = normalizeWindowsWindowHandle(targetWindow);
+    if (!hwndHex) return false;
+    const script = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class CodexPaneFocus {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+}
+"@
+$hwnd = [IntPtr]([Convert]::ToInt64('${hwndHex}', 16))
+function Assert-TargetInput {
+  if ([CodexPaneFocus]::GetForegroundWindow() -ne $hwnd) { throw 'target_not_foreground' }
+  foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
+    if (([CodexPaneFocus]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { throw 'modifier_key_down' }
+  }
+}
+function Get-FocusedPalette {
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+  $element = [System.Windows.Automation.AutomationElement]::FocusedElement
+  $palette = $null
+  for ($depth = 0; $depth -lt 20 -and $null -ne $element; $depth++) {
+    if ($element.Equals($root)) { return $palette }
+    if ($element.Current.ClassName -match '\\bquick-input-widget\\b' -and -not $element.Current.IsOffscreen) { $palette = $element }
+    $element = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($element)
+  }
+  return $null
+}
+$ownedPalette = $null
+try {
+  Assert-TargetInput
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+  $processName = (Get-Process -Id $root.Current.ProcessId).ProcessName
+  if ($processName -notin @('Code', 'Code - Insiders', 'VSCodium')) { exit 0 }
+  # Do not overwrite a command/search palette the user already has open.
+  if ($null -ne (Get-FocusedPalette)) { exit 0 }
+  [System.Windows.Forms.SendKeys]::SendWait('{F1}')
+  $deadline = [DateTime]::UtcNow.AddMilliseconds(1000)
+  do {
+    Start-Sleep -Milliseconds 50
+    Assert-TargetInput
+    $palette = Get-FocusedPalette
+  } while ($null -eq $palette -and [DateTime]::UtcNow -lt $deadline)
+  if ($null -eq $palette) { exit 0 }
+  $ownedPalette = $palette.GetRuntimeId() -join ','
+  $editCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+  $inputs = @($palette.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCondition) | Where-Object { $_.Current.IsEnabled -and $_.Current.IsKeyboardFocusable -and -not $_.Current.IsOffscreen })
+  if ($inputs.Count -ne 1) { exit 0 }
+  $value = $inputs[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+  if ($value -ne '>') { exit 0 }
+  Assert-TargetInput
+  $palette = Get-FocusedPalette
+  if ($null -eq $palette -or ($palette.GetRuntimeId() -join ',') -ne $ownedPalette) { exit 0 }
+  # Set only this verified palette input, so focus drift cannot scatter text
+  # into another field. Chromium dispatches filtering for ValuePattern.SetValue.
+  $inputValue = $inputs[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+  $inputValue.SetValue('>Codex: Open Codex Sidebar')
+  $listCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+  $deadline = [DateTime]::UtcNow.AddMilliseconds(1000)
+  do {
+    Start-Sleep -Milliseconds 50
+    Assert-TargetInput
+    $palette = Get-FocusedPalette
+    if ($null -eq $palette -or ($palette.GetRuntimeId() -join ',') -ne $ownedPalette) { exit 0 }
+    $commands = @($palette.FindAll([System.Windows.Automation.TreeScope]::Descendants, $listCondition) | Where-Object { $_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and $_.Current.Name -match '^Codex: Open Codex Sidebar(?:, recently used)?$' })
+  } while ($commands.Count -eq 0 -and [DateTime]::UtcNow -lt $deadline)
+  if ($commands.Count -ne 1) { exit 0 }
+  Assert-TargetInput
+  if ($inputValue.Current.Value -ne '>Codex: Open Codex Sidebar') { exit 0 }
+  # Invoke the exact command row. UIA exposes an active descendant instead of
+  # the input as focused; moving focus to a row can strand the palette there.
+  $commands[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $deadline = [DateTime]::UtcNow.AddMilliseconds(1000)
+  do {
+    Start-Sleep -Milliseconds 50
+    Assert-TargetInput
+    $palette = Get-FocusedPalette
+  } while ($null -ne $palette -and [DateTime]::UtcNow -lt $deadline)
+  if ($null -eq $palette) { Write-Output 'OPENED' }
+} catch {
+  # Failure is bounded and leaves paste blocked; no UI content goes to logs.
+} finally {
+  if ($null -ne $ownedPalette) {
+    try {
+      Assert-TargetInput
+      $palette = Get-FocusedPalette
+      if ($null -ne $palette -and ($palette.GetRuntimeId() -join ',') -eq $ownedPalette) {
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+      }
+    } catch {}
+  }
+}
+`;
+    const output = await this._runWindowsLookup(
+      "powershell.exe",
+      [...WINDOWS_POWERSHELL_ARGS, script],
+      5000,
+      "codex-pane"
+    );
+    return output?.trim() === "OPENED";
   }
 
   _launchWindowsCursorEditor() {

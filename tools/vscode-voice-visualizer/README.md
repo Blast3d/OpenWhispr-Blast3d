@@ -5,6 +5,12 @@ can sit in the same tab group as your Claude Code or Codex chat. It follows the 
 Piper readback (spikes, nucleus and flying subtitles), Codex and Claude Code activity, and your saved
 controls. **Controls → Open dashboard** brings the OpenWhispr control panel to the front.
 
+The **Dashboards** tab has shortcuts for Brain, Orchestrator, Usage, Tasks,
+Contributions, Experiments, System map, and OpenWhispr. Workspace dashboards open
+in your browser and start their local service when needed; OpenWhispr opens its
+control panel. Return to **Visualizer** without restarting its animation or
+readback. Arrow keys switch tabs; Escape returns from Dashboards.
+
 The page is the same bundled visualizer the app opens in its own window
 (`src/public/readback-visualizer/`), unchanged. The extension only replaces the Electron preload
 bridge with a `postMessage` bridge.
@@ -21,7 +27,7 @@ bridge with a `postMessage` bridge.
 ```powershell
 cd tools\vscode-voice-visualizer
 npm run package                     # copies the built page into media/page and builds dist\*.vsix
-code --install-extension dist\openwhispr-voice-visualizer-0.1.1.vsix
+code --install-extension dist\openwhispr-voice-visualizer-0.1.2.vsix
 ```
 
 Use `cursor --install-extension` for Cursor. Reload the window afterwards. To uninstall:
@@ -69,7 +75,9 @@ VisualizerLink (127.0.0.1) --HTTP--> FeedClient -> FeedState -> BridgeHost --pos
   token, any request carrying an `Origin` header (browsers always send one), and any `Host` other than
   `127.0.0.1:<port>`, so web pages cannot reach it. It only reads the visualizer's state; the
   writable parts are the same as in the visualizer window (save controls, pick or clear an activity
-  conversation, open the dashboard).
+  conversation, open the dashboard or a named workspace dashboard). Workspace
+  launch commands run in the app and accept fixed selectors, with no arbitrary
+  executable, path, or URL supplied by the webview.
 - **Feed.** The extension long-polls `/v1/changes` and fetches each clip's WAV once. The app restarts
   its sequence numbers on every launch and the page ignores packets that are not newer, so
   `FeedState` gives the page its own ever-increasing numbers. The tab keeps working across app

@@ -6,6 +6,7 @@ const debugLogger = require("./debugLogger");
 const VisualizerSettings = require("./visualizerSettings");
 const { codexActivity } = require("./codexActivity");
 const { claudeActivity } = require("./claudeActivity");
+const WorkspaceDashboards = require("./workspaceDashboards");
 
 const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
 
@@ -15,6 +16,7 @@ class ReadbackVisualizer {
     this.window = null;
     this.playback = null;
     this.sequence = 0;
+    this.dashboards = new WorkspaceDashboards({ logger: debugLogger });
     this.settings = new VisualizerSettings(
       path.join(app.getPath("userData"), "visualizer-controls.json")
     );
@@ -48,6 +50,10 @@ class ReadbackVisualizer {
       if (!this.isSender(event, this.window)) return { success: false };
       await this.windowManager.createControlPanelWindow();
       return { success: true };
+    });
+    ipcMain.handle("readback-visualizer-workspace-dashboard", (event, ...args) => {
+      if (!this.isSender(event, this.window) || args.length !== 1) return { success: false };
+      return this.openWorkspaceDashboard(args[0]);
     });
     app.once("before-quit", () => this.dispose());
   }
@@ -84,6 +90,10 @@ class ReadbackVisualizer {
         return handler(value);
       });
     }
+  }
+
+  openWorkspaceDashboard(id) {
+    return this.dashboards.open(id);
   }
 
   isSender(event, window) {
@@ -222,6 +232,7 @@ class ReadbackVisualizer {
       "readback-visualizer-open",
       "readback-visualizer-state",
       "readback-visualizer-dashboard",
+      "readback-visualizer-workspace-dashboard",
       "readback-visualizer-settings",
       "readback-visualizer-save-settings",
       ...this.activityChannels,

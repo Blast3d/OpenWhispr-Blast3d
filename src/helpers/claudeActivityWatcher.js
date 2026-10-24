@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { IncrementalJsonlReader } = require("./incrementalJsonlReader");
 const { claudeActivity } = require("./claudeActivity");
+const { claudeAcknowledgment } = require("./acknowledgmentReadback");
 
 const SESSION_FILE = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}\.jsonl$/i;
 
@@ -17,6 +18,10 @@ class ClaudeActivityWatcher {
     this.reader = options.reader || new IncrementalJsonlReader({ fs: this.fs });
     this.delayMs = options.delayMs ?? 150;
     this.onError = options.onError || (() => {});
+    this.onAcknowledgment =
+      options.onAcknowledgment ||
+      ((payload) =>
+        require("./windowBroadcast").broadcastToWindows("claude-code-response-ready", payload));
     this.watcher = null;
     this.pendingTimers = new Map();
     this.running = false;
@@ -134,6 +139,12 @@ class ClaudeActivityWatcher {
         }
         try {
           this.activity.observe(entry, resolved.sessionId);
+        } catch (error) {
+          this.report(error);
+        }
+        try {
+          const acknowledgment = claudeAcknowledgment(entry, state, resolved.sessionId);
+          if (acknowledgment) this.onAcknowledgment(acknowledgment);
         } catch (error) {
           this.report(error);
         }

@@ -1,0 +1,88 @@
+(() => {
+  "use strict";
+  const element = (id) => document.getElementById(id);
+  const tabs = [element("visualizerTab"), element("dashboardsTab")];
+  const visualizer = element("visualizerWorkspace");
+  const dashboards = element("dashboardsWorkspace");
+  const status = element("dashboardStatus");
+  const bridge = window.openWhisprVisualizer;
+  const opening = new Set();
+  let latestRequest = 0;
+
+  function select(index, focus = false) {
+    tabs.forEach((tab, current) => {
+      tab.setAttribute("aria-selected", String(current === index));
+      tab.tabIndex = current === index ? 0 : -1;
+    });
+    visualizer.classList.toggle("workspace-inactive", index !== 0);
+    visualizer.setAttribute("aria-hidden", String(index !== 0));
+    visualizer.inert = index !== 0;
+    dashboards.hidden = index !== 1;
+    if (focus) tabs[index].focus();
+  }
+
+  tabs.forEach((tab, index) => tab.addEventListener("click", () => select(index)));
+  element("workspaceTabs").addEventListener("keydown", (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0) return;
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? tabs.length - 1
+          : event.key === "ArrowRight"
+            ? (index + 1) % tabs.length
+            : event.key === "ArrowLeft"
+              ? (index + tabs.length - 1) % tabs.length
+              : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    select(next, true);
+  });
+  dashboards.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    select(0, true);
+  });
+  select(0);
+
+  if (!bridge) status.textContent = "Open this Visualizer from OpenWhispr to use these shortcuts.";
+  else if (typeof bridge.openWorkspaceDashboard !== "function")
+    status.textContent = "Restart OpenWhispr to open these dashboards.";
+
+  for (const button of document.querySelectorAll("[data-workspace-dashboard]")) {
+    const id = button.dataset.workspaceDashboard;
+    const title = button.dataset.dashboardTitle;
+    const method = id === "openwhispr" ? "openDashboard" : "openWorkspaceDashboard";
+    const action = button.querySelector(".dashboard-action");
+    const label = action.textContent;
+    button.disabled = typeof bridge?.[method] !== "function";
+    button.addEventListener("click", async () => {
+      if (button.disabled || opening.has(id)) return;
+      opening.add(id);
+      const ticket = ++latestRequest;
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      action.textContent = "Opening…";
+      status.textContent = `Opening ${title}…`;
+      try {
+        const result = await (id === "openwhispr"
+          ? bridge.openDashboard()
+          : bridge.openWorkspaceDashboard(id));
+        if (ticket === latestRequest)
+          status.textContent = result?.success
+            ? `Opened ${title}${id === "openwhispr" ? "." : " in your browser."}`
+            : result?.error || `Could not open ${title}. Please try again.`;
+      } catch {
+        if (ticket === latestRequest) {
+          status.textContent = `Could not open ${title}. Please try again.`;
+        }
+      } finally {
+        opening.delete(id);
+        button.disabled = false;
+        button.setAttribute("aria-busy", "false");
+        action.textContent = label;
+      }
+    });
+  }
+})();

@@ -4,6 +4,68 @@ Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.
 
+## Speak the initial acknowledgment without speaking progress, October 23, 2026
+
+- **Cue:** the user hears the final answer but misses the short acknowledgment
+  that work has started; technical progress belongs in the visualizer.
+- **Cause and fix:** final-only completion events cannot supply that opening.
+  Gate one short sentence on a fresh human request in the existing transcript
+  watchers. Native Codex messages may use `payload.phase: commentary` with no
+  channel. Claude text needs a tool call from the same first assistant response
+  before it qualifies, so a final-only reply is not spoken twice.
+- **Evidence:** `acknowledgmentReadback.test.js`, Codex watcher tests and Claude
+  watcher tests cover duplicates, later progress, machine output, helpers,
+  history, truncation, provider voice identity and local-only delivery. Focused
+  checks pass; live activation still requires an app restart and new request.
+- **Next time:** reuse the speech queue and provider identity. Keep opening
+  acknowledgments out of remote completion notifications, and preserve the
+  silent activity feed as a separate path.
+
+## Keep each provider's speech hook in its own configuration, October 23, 2026
+
+- **Cue:** one Codex reply plays first in Claude's male voice, then in Sol's voice,
+  or a completed bot caption disappears and returns with repeated speech.
+- **Cause and fix:** the global `.codex/hooks.json` called the Claude Stop hook
+  while OpenWhispr's Codex watcher read the same completion. The project also had
+  a Cursor hook under `.codex`. Removed those two registrations with local
+  backups. The Claude hook now rejects Codex turn IDs and transcript identities,
+  including a custom transcript location and a missing transcript path. Claude's
+  actual `Stop` and `SubagentStop` registrations stay in its own settings.
+- **Evidence:** the live log for the short test reply recorded `claude-code` and
+  `codex` pushes of the same 46-character reply. Hook and watcher regressions
+  reproduce the duplicate route and retain exactly one Codex route for a synthetic
+  heartbeat. The user subsequently reported no heartbeat readback during Cogo's
+  live test. The recorder observed no separate bot playback, but the exact bot
+  ingress was not independently identified; this is a user-reported listening
+  result rather than proof of bot delivery.
+- **Next time:** inspect both global and project hook definitions and compare
+  provider/event identity before adding text-based suppression or changing voices.
+  [Codex hook fields](https://learn.chatgpt.com/docs/hooks#common-input-fields)
+  distinguish its turn events even when no transcript path is supplied.
+
+## Reveal hidden Codex panes before composer discovery, October 23, 2026
+
+- **Cue:** Codex dictation fails only when its sidebar is hidden, including after
+  minimizing VS Code. Window activation can succeed while the UIA tree has no
+  Codex tab or composer.
+- **Cause and fix:** tab discovery cannot reveal a missing activity container.
+  Recover only after a missing/unfocusable Codex composer: verify the exact
+  foreground editor and physical modifiers, open its command palette, set only
+  the verified palette input through `ValuePattern`, verify the exact query and
+  unique `Codex: Open Codex Sidebar` command, and invoke that row. UIA exposes
+  the input's active list item as focused; calling `SetFocus` on that row can
+  strand the palette so Enter is ignored. Use `InvokePattern` and then obtain a
+  fresh composer identity. Never make pane opening a paste receipt.
+- **Evidence:** `clipboardCodexPane.test.js` executes the production PowerShell
+  decisions against 23 synthetic native-boundary states. Live focus-only checks
+  reproduced the hidden-pane failure and verified recovery from a hidden pane
+  with VS Code minimized. Real spoken paste/send remains a separate acceptance
+  check. Minimized-only restoration, exact composer/foreground/modifier guards,
+  uncertain-paste no-retry and Question no-Enter behavior remain required.
+- **Next time:** inspect the actual visible UIA tree and command manifest before
+  relaxing composer matching. Verify accessibility writes trigger the real
+  palette filter; do not infer this from an input value alone.
+
 ## Never reload a VS Code webview that needs audio, October 22, 2026
 
 - **Cause:** the docked visualizer tab opened while OpenWhispr was down, so its calls failed and the

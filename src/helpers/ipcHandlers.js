@@ -3638,6 +3638,31 @@ class IPCHandlers {
         }
         const result = applyAutoSubmitCommand(autoSubmitCommand);
         debugLogger.info("Auto-submit voice command handled", result, "clipboard");
+        if (
+          process.platform === "win32" &&
+          autoSubmitCommand.target?.mode === "vscode-codex-chat"
+        ) {
+          try {
+            const captured = await this.selectionManager?.getWinTarget?.();
+            await this.clipboardManager.focusWindowsConfiguredCodexComposer(
+              captured?.kind === "win-hwnd" ? captured.id : null
+            );
+            return {
+              success: true,
+              autoSubmitCommand: true,
+              composerFocused: true,
+              message: "Codex selected and its composer focused.",
+            };
+          } catch {
+            return {
+              success: false,
+              autoSubmitCommand: true,
+              targetSelected: true,
+              message:
+                "Codex selected, but its composer could not be focused. Open the Codex sidebar and try again.",
+            };
+          }
+        }
         return { success: true, autoSubmitCommand: true, message: result.message };
       }
       if (spokenCommandOnly) {

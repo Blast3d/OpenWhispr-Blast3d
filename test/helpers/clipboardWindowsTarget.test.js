@@ -411,6 +411,70 @@ test("a valid captured composer avoids focusing any other window", async () => {
   ]);
 });
 
+test("a hidden Codex pane opens in the captured window before paste and Enter", async () => {
+  const { manager, calls } = chatHarness();
+  let opened = false;
+  manager._focusWindowsVsCodeChatComposer = async (hwnd) => {
+    calls.push(["focus", hwnd]);
+    return opened
+      ? { success: true, runtimeId: "42,17,6" }
+      : { success: false, error: "ERROR composer_not_found" };
+  };
+  manager._openWindowsCodexChatPane = async (hwnd) => {
+    calls.push(["open", hwnd]);
+    opened = true;
+    return true;
+  };
+  await manager.pasteWindows(null, { targetWindow: "A001" });
+  assert.deepEqual(calls, [
+    ["focus", "A001"],
+    ["open", "A001"],
+    ["focus", "A001"],
+    ["paste", "A001"],
+    ["enter", "A001"],
+  ]);
+});
+
+test("opening Codex alone never authorizes paste without a newly verified composer", async () => {
+  const { manager, calls } = chatHarness();
+  manager._focusWindowsVsCodeChatComposer = async () => ({
+    success: false,
+    error: "ERROR composer_not_found",
+  });
+  manager._openWindowsCodexChatPane = async () => true;
+  await assert.rejects(manager.pasteWindows(null), /composer could not be focused/);
+  assert.ok(!calls.some(([action]) => action === "paste" || action === "enter"));
+});
+
+test("foreground and modifier failures never invoke the Codex pane command", async () => {
+  for (const reason of ["target_not_foreground", "modifier_key_down", "root_not_found"]) {
+    const { manager } = chatHarness();
+    manager._focusWindowsVsCodeChatComposer = async () => ({
+      success: false,
+      error: `ERROR ${reason}`,
+    });
+    manager._openWindowsCodexChatPane = () => assert.fail("unsafe recovery must not run");
+    await assert.rejects(manager.pasteWindows(null), /composer could not be focused/);
+  }
+});
+
+test("switch focus resolves the configured Codex window and never pastes or sends", async () => {
+  const { manager, calls } = chatHarness();
+  manager.runClipboardOperation = (operation) => operation();
+  manager.resolveWindowsConfiguredAutoSubmitTargetWindow = async (captured) => {
+    assert.equal(captured, "000000A001");
+    return "A001";
+  };
+  manager._focusWindowsVsCodeChatComposer = async (hwnd) => ({
+    success: true,
+    runtimeId: `42,${hwnd === "A001" ? 17 : 0},6`,
+  });
+  const focused = await manager.focusWindowsConfiguredCodexComposer("000000A001");
+  assert.equal(focused.targetWindow, "A001");
+  assert.equal(focused.composerRuntimeId, "42,17,6");
+  assert.deepEqual(calls, []);
+});
+
 test("fallback preserves the user's Enter-off setting", async () => {
   const { manager, calls } = chatHarness({ enter: false });
   await manager.pasteWindows(null, { targetWindow: "A001" });

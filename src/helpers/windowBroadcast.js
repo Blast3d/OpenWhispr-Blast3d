@@ -11,7 +11,10 @@ function broadcastToWindows(channel, data) {
     const original = data;
     data = handsFreeSession.receive(RESPONSE_CHANNELS[channel], data);
     if (!data || ["filtered", "saved"].includes(data.status)) return;
-    if (completionObserver?.(RESPONSE_CHANNELS[channel], original, data))
+    if (
+      original.responseType !== "acknowledgment" &&
+      completionObserver?.(RESPONSE_CHANNELS[channel], original, data)
+    )
       data.remoteDelivery = true;
     if (original.notificationOnly && !data.remoteDelivery) return;
   }
