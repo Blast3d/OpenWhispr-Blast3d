@@ -2,7 +2,7 @@
   "name": "openwhispr-voice-visualizer",
   "displayName": "OpenWhispr Voice Visualizer",
   "description": "Dock the OpenWhispr liquid-code voice visualizer in VS Code as an editor tab or side-bar view.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "local-openwhispr",
   "license": "MIT",
   "private": true,

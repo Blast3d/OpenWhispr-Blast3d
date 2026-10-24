@@ -8,6 +8,7 @@ class FeedState {
     this.counters = new Map();
     this.last = new Map();
     this.audio = null;
+    this.audioGeneration = 0;
   }
 
   // Within one app run (instance) a snapshot that is not newer than the last one seen is not news:
@@ -22,6 +23,10 @@ class FeedState {
     ) {
       return { packet: previous.packet, isNew: false };
     }
+    if (channel === "playback" && (!previous || previous.instance !== instance)) {
+      this.clearAudio();
+      this.audioGeneration++;
+    }
     const sequence = (this.counters.get(channel) || 0) + 1;
     this.counters.set(channel, sequence);
     const packet = { ...snapshot, sequence };
@@ -33,9 +38,14 @@ class FeedState {
     return this.last.get(channel)?.packet ?? null;
   }
 
-  setAudio(playbackId, bytes) {
+  setAudio(playbackId, bytes, generation = this.audioGeneration) {
     const packet = this.latest("playback");
-    if (!packet || packet.state !== "playing" || String(packet.id) !== String(playbackId)) {
+    if (
+      generation !== this.audioGeneration ||
+      !packet ||
+      packet.state !== "playing" ||
+      String(packet.id) !== String(playbackId)
+    ) {
       return false;
     }
     this.audio = { id: String(playbackId), bytes };
@@ -46,12 +56,13 @@ class FeedState {
     return this.audio && this.audio.id === String(playbackId) ? this.audio.bytes : null;
   }
 
-  // Observing packets never drops audio; the bridge calls this once a clip is over.
+  // The bridge clears completed clips; a new app instance also clears its old audio.
   clearAudio() {
     this.audio = null;
   }
 
   reset() {
+    this.audioGeneration++;
     this.last.clear();
     this.audio = null;
   }

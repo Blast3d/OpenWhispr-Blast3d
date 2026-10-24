@@ -9,12 +9,12 @@ The audit gate required Electron 42.11.16, Vite 8.1.6, Zod 4.6.6, markdown-it
 Electron 42 on Windows. All dependency installation and native rebuild checks
 used an isolated checkout; the active app's dependencies were preserved.
 
-The new-runtime suite passed 5,843 tests with zero failures, 37 skips and one
-TODO. Two skips required a locally compiled Windows paste helper; after building
-it, all 12 window-lookup tests passed without skips. Quality/typecheck, renderer
+The final new-runtime suite passed 5,850 tests with zero failures, 35 skips and
+one TODO. The Windows paste helper was compiled locally; all 12 window-lookup
+tests also passed separately without skips. Quality/typecheck, renderer
 build, translations and the dependency audit passed; the audit reports zero
 advisories. The visualizer generator preserved the approved audio analyser and
-resting effect checks, and extension 0.1.2 packaged successfully. These are
+resting effect checks, and extension 0.1.3 packaged successfully. These are
 automated and isolated checks, not a new live dictation, headset or packaged
 installer acceptance test.
 
@@ -29,6 +29,16 @@ hook and both clients' scoped Brain MCP registrations are installed locally;
 start new native client sessions to load them. Rubric ranking remains selected
 after the bounded compact comparison. Private case files, local settings and
 pending session candidates remain outside Git.
+
+Final PR review also reproduced a visualizer opening during minimized/login
+startup and old WAV reuse after an app restart repeated a playback ID. The
+startup visualizer now follows the same visibility gate as the control panel.
+The extension clears audio on instance changes and refuses an old generation's
+pending fetch. All 118 focused visualizer/startup regressions passed.
+
+The first GitHub CodeQL run completed analysis but failed reading workflow-run
+metadata with `Resource not accessible by integration`. Its job now explicitly
+requests `actions: read`; fresh hosted checks must confirm the workflow repair.
 
 ## Spoken opening acknowledgments, October 23, 2026
 

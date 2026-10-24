@@ -27,7 +27,7 @@ bridge with a `postMessage` bridge.
 ```powershell
 cd tools\vscode-voice-visualizer
 npm run package                     # copies the built page into media/page and builds dist\*.vsix
-code --install-extension dist\openwhispr-voice-visualizer-0.1.2.vsix
+code --install-extension dist\openwhispr-voice-visualizer-0.1.3.vsix
 ```
 
 Use `cursor --install-extension` for Cursor. Reload the window afterwards. To uninstall:

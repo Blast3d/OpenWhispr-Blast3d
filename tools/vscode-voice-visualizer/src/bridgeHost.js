@@ -142,12 +142,15 @@ class BridgeHost {
   // decodeAudioData detaches the buffer it is given, so every delivery needs its own.
   async withAudio(packet) {
     if (packet.state !== "playing") return packet;
+    const generation = this.state.audioGeneration;
     let bytes = this.state.audioFor(packet.id);
     if (!bytes) {
       bytes = await this.client.fetchAudio(packet.id);
       // The clip ended before we could fetch it: report idle rather than a clip we cannot play.
       if (!bytes) return { sequence: packet.sequence, state: "idle" };
-      this.state.setAudio(packet.id, bytes);
+      if (!this.state.setAudio(packet.id, bytes, generation)) {
+        return { sequence: packet.sequence, state: "idle" };
+      }
     }
     return { ...packet, audio: bytes.slice(0) };
   }

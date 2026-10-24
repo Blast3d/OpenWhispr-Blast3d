@@ -1117,8 +1117,8 @@ async function startApp() {
   }
   if (!startMinimized) {
     await windowManager.createControlPanelWindow();
+    await readbackVisualizer.open({ focus: false });
   }
-  await readbackVisualizer.open({ focus: false });
 
   // Windows/Linux cold start delivers protocol URLs via argv (macOS uses
   // open-url); without this scan a deep link that launches the app is lost.

@@ -153,6 +153,42 @@ test("a playing clip is fetched once and every delivery gets its own audio copy"
   host.dispose();
 });
 
+test("a reused playback id after app restart fetches the new instance's audio", async () => {
+  const { client, state, host } = setup();
+  const snapshot = { sequence: 1, state: "playing", id: "1" };
+  client.audio.set("1", bytes(1, 2));
+  const old = state.observe("playback", snapshot, "old-app").packet;
+  await host.withAudio(old);
+  client.audio.set("1", bytes(8, 9));
+  const current = state.observe("playback", snapshot, "new-app").packet;
+  const delivered = await host.withAudio(current);
+  assert.deepEqual([...new Uint8Array(delivered.audio)], [8, 9]);
+  assert.equal(client.audioFetches.length, 2);
+  host.dispose();
+});
+
+test("an old instance's pending fetch cannot overwrite or deliver the new clip", async () => {
+  const { client, state, host } = setup();
+  let finishOld;
+  let fetches = 0;
+  client.fetchAudio = () =>
+    ++fetches === 1
+      ? new Promise((resolve) => {
+          finishOld = resolve;
+        })
+      : Promise.resolve(bytes(8, 9));
+  const snapshot = { sequence: 1, state: "playing", id: "1" };
+  const old = state.observe("playback", snapshot, "old-app").packet;
+  const pending = host.withAudio(old);
+  const current = state.observe("playback", snapshot, "new-app").packet;
+  await host.withAudio(current);
+  finishOld(bytes(1, 2));
+  const stale = await pending;
+  assert.equal(stale.state, "idle");
+  assert.deepEqual([...new Uint8Array(state.audioFor("1"))], [8, 9]);
+  host.dispose();
+});
+
 test("a clip that ended before its audio could be fetched is reported as idle", async () => {
   const { client, webview, host } = setup();
   client.snapshot("playback", { sequence: 2, state: "playing", id: "gone" });
