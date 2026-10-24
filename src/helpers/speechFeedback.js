@@ -246,7 +246,8 @@ function resolvePiperConfig(options = {}) {
   if (options[SPEECH_PIPER_CONFIG]) return options[SPEECH_PIPER_CONFIG];
   const exePath = options.piperPath || process.env.OPENWHISPR_PIPER_PATH || DEFAULT_PIPER_EXE;
   const mainVoicePath = process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE;
-  const leadVoicePath = (options.speakerKind === "claude-code" && claudePiperVoice()) || mainVoicePath;
+  const leadVoicePath =
+    (options.speakerKind === "claude-code" && claudePiperVoice()) || mainVoicePath;
   const voicePath =
     options.speakerRole === "helper"
       ? String(process.env.OPENWHISPR_HELPER_PIPER_VOICE || "").trim()
@@ -657,7 +658,9 @@ function speakText(text, options = {}) {
   // Request-local snapshots keep helper/main voices and output endpoints stable
   // without ever swapping the process-wide environment to select a speaker.
   const speakerRole = options.speakerRole === "helper" ? "helper" : "main";
-  const speakerKind = SPEAKER_KIND.test(options.speakerKind || "") ? options.speakerKind : undefined;
+  const speakerKind = SPEAKER_KIND.test(options.speakerKind || "")
+    ? options.speakerKind
+    : undefined;
   const speechOptions = {
     ...options,
     speakerRole,

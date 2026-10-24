@@ -568,7 +568,11 @@ export const useAudioRecording = (toast, options = {}) => {
   }, []);
 
   const performStartRecording = useCallback(
-    async ({ voiceAgentRequested = false, translationRequested = false, automatic = false } = {}) => {
+    async ({
+      voiceAgentRequested = false,
+      translationRequested = false,
+      automatic = false,
+    } = {}) => {
       if (appServicesShuttingDownRef.current || startLockRef.current) {
         return false;
       }

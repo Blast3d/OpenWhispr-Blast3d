@@ -1,2 +1,4 @@
 dist/
 data/emoji/
+# Vendored minified assets retain their upstream bytes.
+public/readback-visualizer/three.min.js
