@@ -1,5 +1,14 @@
 # OpenWhispr Agent Lessons
 
+## Electron 42 and the Windows SQLite binding, October 24, 2026 UTC
+
+The dependency audit required a patched Electron 42 runtime. Rebuilding the old
+better-sqlite3 12.9.0 against it failed on V8's changed `External` API. Use the
+tested 12.11.1 pin, whose [release fixes Windows Electron 42 builds](https://github.com/WiseLibs/better-sqlite3/releases/tag/v12.11.1).
+The isolated native rebuild and required-database full suite passed. Keep
+dependency trials in a separate checkout while dictation is running; rebuilding
+the canonical binding for another runtime can break the active app. Validate the
+new runtime and binding together before changing the maintained lockfile.
 Use this as a small index of reusable project knowledge. Search the relevant
 topic before repeating an investigation; check the linked code when behavior
 may have changed.

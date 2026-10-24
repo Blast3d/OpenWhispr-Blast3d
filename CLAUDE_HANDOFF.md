@@ -1,8 +1,38 @@
 # OpenWhispr fork handoff
 
+## Merge preparation, October 24, 2026 UTC
+
+The October 23 voice, composer and dashboard work below is committed. The branch
+also includes current main, with both sides of the `.gitignore` conflict kept.
+The audit gate required Electron 42.11.16, Vite 8.1.6, Zod 4.6.6, markdown-it
+14.3.3 and patched transitive packages. better-sqlite3 is pinned to 12.11.1 for
+Electron 42 on Windows. All dependency installation and native rebuild checks
+used an isolated checkout; the active app's dependencies were preserved.
+
+The new-runtime suite passed 5,843 tests with zero failures, 37 skips and one
+TODO. Two skips required a locally compiled Windows paste helper; after building
+it, all 12 window-lookup tests passed without skips. Quality/typecheck, renderer
+build, translations and the dependency audit passed; the audit reports zero
+advisories. The visualizer generator preserved the approved audio analyser and
+resting effect checks, and extension 0.1.2 packaged successfully. These are
+automated and isolated checks, not a new live dictation, headset or packaged
+installer acceptance test.
+
+When ready to activate, quit OpenWhispr, run `npm ci` in the canonical checkout,
+then use the usual `npm run dev`. Verify one spoken request: its short opening
+acknowledgment should speak once, later technical activity should stay silent,
+and the final answer should use the usual voice. The running app was not stopped
+as part of merge preparation.
+
+Companion Brain changes are in Agent-Orchestrator PR #1. Claude's SessionEnd
+hook and both clients' scoped Brain MCP registrations are installed locally;
+start new native client sessions to load them. Rubric ranking remains selected
+after the bounded compact comparison. Private case files, local settings and
+pending session candidates remain outside Git.
+
 ## Spoken opening acknowledgments, October 23, 2026
 
-Local source change; no commit or push. The user wants the short initial
+The user wants the short initial
 acknowledgment spoken promptly, while file/tool/progress detail stays in the
 Codex or Claude Code activity panel. Final-answer readback remains enabled.
 
@@ -23,7 +53,7 @@ user has been offered their usual manual dev restart. Test output is under
 
 ## Duplicate Claude/Codex speech and heartbeat routing, October 23, 2026
 
-Local fix, no commit or push. The live log showed one 46-character Codex reply
+The live log showed one 46-character Codex reply
 pushed as both `claude-code` and `codex`: the global Codex Stop hook was calling
 `scripts/claude-code-stop-hook.js` alongside the existing Codex watcher. Removed
 that registration and the project's misplaced Cursor hook from their respective
@@ -43,7 +73,7 @@ Focused checks and live observation records are saved locally in
 
 ## Codex composer focus and Visualizer dashboard shortcuts, October 23, 2026
 
-Local changes; no commit or push. Evidence is in
+Evidence is in
 `.orchestration/codex-composer-focus-20261023T233549Z-ee9e20d6`.
 
 - Codex target switches now restore/focus the configured editor and its composer
