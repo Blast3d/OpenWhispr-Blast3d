@@ -363,3 +363,5 @@ src/public/*
 # Local Playwright CLI snapshots and scratch output.
 /.playwright-cli/
 /output/
+# MSVC intermediate objects (e.g. windows-key-listener.obj)
+*.obj
