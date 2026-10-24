@@ -11,6 +11,8 @@ on:
 jobs:
   analyze:
     name: Analyze
+    # This private fork has no Code Security entitlement; retain scanning for public repositories.
+    if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-latest
     permissions:
       actions: read

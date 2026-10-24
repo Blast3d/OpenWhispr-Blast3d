@@ -37,8 +37,12 @@ The extension clears audio on instance changes and refuses an old generation's
 pending fetch. All 118 focused visualizer/startup regressions passed.
 
 The first GitHub CodeQL run completed analysis but failed reading workflow-run
-metadata with `Resource not accessible by integration`. Its job now explicitly
-requests `actions: read`; fresh hosted checks must confirm the workflow repair.
+metadata; adding `actions: read` repaired that permission. The next run reached
+upload, which GitHub refused because code scanning is disabled for this private
+repository. Jacob explicitly chose to keep it private and skip unavailable
+CodeQL. The job now runs for public repositories only. Other tests, quality,
+dependency auditing and build checks continue to run. Re-enable private CodeQL
+only after an eligible Code Security setup is available.
 
 ## Spoken opening acknowledgments, October 23, 2026
 
