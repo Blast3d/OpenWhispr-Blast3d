@@ -87,3 +87,99 @@ test("the real final handler discards incomplete controls and opens repeated con
     "are you free tonight"
   );
 });
+
+test("the raw tod code preview and final handlers dispatch the canonical Claude Code switch", async () => {
+  const parser = await import("../../src/helpers/spokenCommands.js");
+  const settings = { handsFreeSpokenCommands: true, spokenCommandPrefixRequired: true };
+  const stops = [];
+  const commands = [];
+  const feedback = [];
+  const context = {
+    ...parser,
+    autoStopRequestedRef: { current: false },
+    audioManagerRef: { current: { getState: () => ({ isRecording: true }) } },
+    appServicesShuttingDownRef: { current: false },
+    getSettings: () => settings,
+    previewCommandTextRef: { current: "" },
+    handsFreePausedRef: { current: false },
+    pendingSpokenCommandRef: { current: null },
+    logger: { info() {} },
+    performStopRecording: () => stops.push("stop"),
+    speakFeedback: async (text) => feedback.push(text),
+    syncDiscordContactReadback: async () => assert.fail("Claude is not a contact"),
+    window: {
+      electronAPI: {
+        pasteText: async (text, options) => {
+          commands.push([text, options]);
+          return { autoSubmitCommand: true, message: "Now sending to Claude Code." };
+        },
+      },
+    },
+  };
+  const preview = vm.runInNewContext(
+    `(${extractFunctionSource(source, "handleDictationCommandPreview")})`,
+    context
+  );
+  const handle = vm.runInNewContext(
+    `(${extractFunctionSource(source, "handleSpokenTranscriptCommand")})`,
+    context
+  );
+  preview({ text: "Command switch" });
+  preview({ text: "tod", append: true });
+  assert.equal(stops.length, 0);
+  preview({ text: "code", append: true });
+  assert.equal(stops.length, 1);
+  assert.equal(context.pendingSpokenCommandRef.current.commandText, "switch to claude code");
+  assert.equal(
+    (await handle("Command switch to code", settings, "Command switch tod code")).discard,
+    true
+  );
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0][0], "command switch to claude code");
+  assert.equal(commands[0][1].spokenCommandOnly, true);
+  assert.equal(context.pendingSpokenCommandRef.current, null);
+  assert.deepEqual(feedback, ["Now sending to Claude Code."]);
+});
+
+test("raw final commands keep their target without a preview and preserve matching cleaned bodies", async () => {
+  const parser = await import("../../src/helpers/spokenCommands.js");
+  const commands = [];
+  const context = {
+    ...parser,
+    pendingSpokenCommandRef: { current: null },
+    handsFreePausedRef: { current: false },
+    speakFeedback: async () => {},
+    logger: { info() {} },
+    window: {
+      electronAPI: {
+        pasteText: async (text) => {
+          commands.push(text);
+          return { autoSubmitCommand: true };
+        },
+      },
+    },
+  };
+  const handle = vm.runInNewContext(
+    `(${extractFunctionSource(source, "handleSpokenTranscriptCommand")})`,
+    context
+  );
+  const settings = { handsFreeSpokenCommands: true, spokenCommandPrefixRequired: true };
+  assert.equal(
+    (await handle("Command switch to code", settings, "Command switch tod code")).discard,
+    true
+  );
+  assert.deepEqual(commands, ["command switch to claude code"]);
+  const body = await handle(
+    "Inspect the renderer. Command switch to claude code",
+    settings,
+    "inspect uh the renderer command switch to claude code"
+  );
+  assert.equal(body.text, "Inspect the renderer");
+  const ordinary = await handle(
+    "Command switch to code",
+    settings,
+    "We should discuss the command syntax"
+  );
+  assert.equal(ordinary.text, "Command switch to code");
+  assert.equal(commands.length, 2, "cleanup cannot create a control command");
+});

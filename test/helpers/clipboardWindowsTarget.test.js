@@ -482,6 +482,25 @@ test("fallback preserves the user's Enter-off setting", async () => {
   assert.ok(!calls.some(([action]) => action === "enter"));
 });
 
+test("Claude switch focus requires the Claude target and never focuses Codex or sends text", async () => {
+  const { manager, calls } = chatHarness({ mode: "vscode-claude-code" });
+  manager.runClipboardOperation = (operation) => operation();
+  manager.resolveWindowsConfiguredAutoSubmitTargetWindow = async () => "A001";
+  manager._focusWindowsVsCodeChatComposer = async (hwnd, mode) => {
+    assert.equal(hwnd, "A001");
+    assert.equal(mode, "vscode-claude-code");
+    return { success: true, runtimeId: "42,17,6" };
+  };
+  const focused = await manager.focusWindowsConfiguredChatComposer("A001", "vscode-claude-code");
+  assert.equal(focused.targetMode, "vscode-claude-code");
+  assert.equal(focused.composerRuntimeId, "42,17,6");
+  assert.deepEqual(calls, []);
+  await assert.rejects(
+    manager.focusWindowsConfiguredChatComposer("A001", "vscode-codex-chat"),
+    /selected Codex.*unavailable/
+  );
+});
+
 test("Cursor opens a verified editor pane after an Agents-window miss", async () => {
   const { manager, calls } = chatHarness({ mode: "cursor-agent-chat", enter: false });
   manager._shouldAutoSubmitWindowsTarget = async () => ({

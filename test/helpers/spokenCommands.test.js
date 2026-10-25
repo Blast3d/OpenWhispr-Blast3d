@@ -477,7 +477,7 @@ test("recognizes Hermes as a direct spoken target", async () => {
 test("a reserved control word is never a Discord contact name", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const text of [
-    "Command Switch tod code",
+    "Command Switch tod cod",
     "Command open claw code",
     "command open the file",
     "Command send them the file tonight",
@@ -560,6 +560,60 @@ test("misheard Notepad, Codex and Claude Code names reach their targets", async 
   }
 });
 
+test("the confirmed tod code mishearing selects Claude Code only with a command prefix", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const spokenCommandPrefixRequired of [false, true]) {
+    for (const [text, body] of [
+      ["Command switch tod code", ""],
+      ["Command: switch tod code.", ""],
+      ["command switch  tod   code", ""],
+      ["command switch tod code, thank you", ""],
+      ["Review the diff. Command switch tod code.", "Review the diff"],
+    ]) {
+      const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired });
+      assert.equal(command?.type, "autoSubmit", text);
+      assert.equal(command.commandText, "switch to claude code", text);
+      assert.equal(command.body, body, text);
+      assert.equal(command.prefixed, true, text);
+      assert.equal(command.contactMessage, undefined, text);
+      assert.equal(shouldStopForSpokenPreviewCommand(command), true, text);
+    }
+  }
+});
+
+test("the tod code correction preserves dictation, contacts and the plain Code target", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const spokenCommandPrefixRequired of [false, true]) {
+    for (const text of [
+      "switch tod code",
+      "We should switch tod code",
+      "Explain the command switch tod code",
+      "I said that command switch tod code",
+    ]) {
+      const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired });
+      assert.equal(command, null, text);
+      assert.equal(shouldStopForSpokenPreviewCommand(command), false, text);
+    }
+    for (const text of ["command switch tod cod", "command switch to tod code"]) {
+      const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired });
+      assert.equal(command?.type, "unrecognizedCommand", text);
+      assert.equal(command.contactMessage, undefined, text);
+      assert.equal(shouldStopForSpokenPreviewCommand(command), false, text);
+    }
+    const message = resolveSpokenTranscriptCommand("command message dax command switch tod code", {
+      spokenCommandPrefixRequired,
+    });
+    assert.equal(message.commandText, "message dax");
+    assert.equal(message.body, "command switch tod code");
+    assert.equal(message.contactMessage, true);
+    assert.equal(
+      resolveSpokenTranscriptCommand("command switch to code", { spokenCommandPrefixRequired })
+        .commandText,
+      "switch to code"
+    );
+  }
+});
+
 test("the new misheard names are targets only after a deliberate verb", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   for (const text of ["I went to the claw machine", "we need a clot of cheese", "totepad", "dex"]) {
@@ -578,7 +632,7 @@ test("the main process knows every misheard alias the parser accepts", () => {
     entries.match(new RegExp(`^\\s+"?${alias}"?:\\s*([A-Z_]+),?\\s*$`, "m"))?.[1];
   for (const alias of ["dex"])
     assert.equal(targetOf(alias), "VSCODE_CODEX_AUTO_SUBMIT_TARGET", alias);
-  for (const alias of ["clot", "clot code", "claw", "claw code", "cl code"]) {
+  for (const alias of ["claude code", "clot", "clot code", "claw", "claw code", "cl code"]) {
     assert.equal(targetOf(alias), "VSCODE_CLAUDE_CODE_AUTO_SUBMIT_TARGET", alias);
   }
   for (const alias of ["nopad", "totepad", "note pad"]) {

@@ -76,6 +76,7 @@ async function mountCompletionHarness(
   {
     settings,
     writeClipboard = async () => ({ success: true }),
+    pasteText = async () => ({ success: true }),
     replaceSelectedText = async () => ({ success: true }),
     saveTranscription = async () => true,
   }
@@ -126,6 +127,7 @@ async function mountCompletionHarness(
           return writeClipboard(text);
         },
         replaceSelectedText,
+        pasteText,
       },
     },
   });
@@ -182,6 +184,26 @@ async function mountCompletionHarness(
     saves,
   };
 }
+
+test("completion routes the raw Claude switch even when cleanup rewrites it as plain Code", async (t) => {
+  const pasted = [];
+  const harness = await mountCompletionHarness(t, {
+    settings: { handsFreeSpokenCommands: true, spokenCommandPrefixRequired: true },
+    pasteText: async (text, options) => {
+      pasted.push([text, options]);
+      return { success: true, autoSubmitCommand: true };
+    },
+  });
+  await harness.complete({
+    success: true,
+    text: "Command switch to code",
+    rawText: "Command switch tod code",
+    source: "local-parakeet",
+  });
+  assert.deepEqual(pasted, [["command switch to claude code", { spokenCommandOnly: true }]]);
+  assert.deepEqual(harness.bridgeWrites, []);
+  assert.deepEqual(harness.saves, []);
+});
 
 test("clipboard-only rejection cannot cancel non-preview transcription persistence", async (t) => {
   const harness = await mountCompletionHarness(t, {

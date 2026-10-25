@@ -283,12 +283,29 @@ may have changed.
   that `ipcHandlers.js` knows every alias. The full plain-Node suite, typecheck,
   lint and Prettier passed. Not a live voice test; the running app was not
   restarted.
-- **Next time:** the two alias tables must change together (`spokenCommands.js`
-  and `AUTO_SUBMIT_TARGETS` in `ipcHandlers.js`); the test fails if they drift.
+- **Next time:** keep parser output aligned with `AUTO_SUBMIT_TARGETS` in
+  `ipcHandlers.js`; a repair can emit an existing canonical target instead of
+  adding a garbled alias to both tables. Tests check that the destination exists.
   Read the debug log's `textPreview` before changing a pattern, because the
-  recognizer's actual words differ from what was said. Deliberately left open:
-  "tod code" (unclear which target was meant), a partial word such as "cla"
-  still stops the microphone, and fuzzy matching and recognizer word boosting.
+  recognizer's actual words differ from what was said. On October 24, Jacob
+  confirmed that `command switch tod code` means Claude Code. A parser-only
+  fix passed 54 tests, but the 01:10:47 UTC live log showed cleanup rewriting
+  it to `command switch to code`; the final handler preferred that over the
+  raw preview and selected Codex. Pass `result.rawText` into the final handler:
+  raw recognition selects the command, while cleanup can improve the body of
+  a matching command. Preserve this boundary with the full transcription
+  callback test, not just a parser test or a mocked successful IPC reply.
+  Claude selection also lacked Codex's immediate composer-focus step; both
+  now use the existing guarded provider-specific native focus routine. All
+  126 focused checks, typecheck and renderer build passed. A native probe
+  selected the real Claude Code tab and confirmed `Message input` keyboard
+  focus without sending. After the normal `npm.cmd run dev` restart, the real
+  01:20:48 UTC spoken test reproduced the same raw/cleanup disagreement but
+  selected Claude Code and confirmed composer focus. The following status
+  command reported `vscode-claude-code`; a second spoken switch also passed.
+  Playback preparation is not independent evidence of headset audibility.
+  Partial words such as "cla", broader fuzzy matching and recognizer word
+  boosting remain separate issues.
 
 ## Paste target lookups must not race a clock, October 11, 2026
 

@@ -405,10 +405,10 @@ export const useAudioRecording = (toast, options = {}) => {
   );
 
   const handleSpokenTranscriptCommand = useCallback(
-    async (text, settings) => {
+    async (text, settings, rawText = text) => {
       if (!settings.handsFreeSpokenCommands) return { text };
 
-      const notificationCommand = String(text || "")
+      const notificationCommand = String(rawText || "")
         .toLowerCase()
         .replace(/[.,:!?]/g, " ")
         .replace(/\s+/g, " ")
@@ -456,11 +456,21 @@ export const useAudioRecording = (toast, options = {}) => {
         return { discard: true };
       }
 
-      const detectedCommand = resolveSpokenTranscriptCommand(text, settings);
+      // Cleanup may rewrite a target ("tod code" -> "to code"). Only raw
+      // recognition may select a command; cleanup can improve its message body.
+      const detectedCommand = resolveSpokenTranscriptCommand(rawText, settings);
+      const cleanedCommand =
+        text === rawText ? detectedCommand : resolveSpokenTranscriptCommand(text, settings);
+      const sameCommand =
+        detectedCommand?.type === cleanedCommand?.type &&
+        detectedCommand?.commandText === cleanedCommand?.commandText;
       const pendingCommand = pendingSpokenCommandRef.current;
       pendingSpokenCommandRef.current = null;
       const command =
-        detectedCommand ||
+        (detectedCommand && {
+          ...detectedCommand,
+          body: sameCommand ? cleanedCommand.body : detectedCommand.body,
+        }) ||
         (pendingCommand
           ? {
               ...pendingCommand,
@@ -1714,7 +1724,8 @@ export const useAudioRecording = (toast, options = {}) => {
             if (!result.selectionEdit?.sessionId && !result.assistantConversation) {
               const spokenCommandResult = await handleSpokenTranscriptCommand(
                 result.text,
-                settingsAfterSnippets
+                settingsAfterSnippets,
+                result.rawText ?? result.text
               );
               if (spokenCommandResult?.discard) {
                 window.electronAPI?.hideDictationPreview?.();

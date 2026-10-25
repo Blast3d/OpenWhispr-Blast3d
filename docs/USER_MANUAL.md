@@ -228,6 +228,12 @@ some recognition aliases are accepted, but these are easier to troubleshoot.
 | `command start discord readback` / `command stop discord readback` | Enable or disable Discord readback, leaving agents unchanged. Approved-contact permission still applies.    |
 | `command start all readback` / `command stop all readback`         | Change both readback settings. Spoken feedback and hands-free controls must already be enabled.             |
 
+If speech recognition renders `command switch to claude code` as
+`command switch tod code`, the command parser selects Claude Code and focuses its
+VS Code composer. This exact correction requires the spoken `command` prefix.
+The raw command determines the target even if text cleanup changes its wording.
+`command switch to code` continues to select Codex chat in VS Code.
+
 The explicit readback commands also accept `enable`, `disable`, `turn on`, and
 `turn off`, and the existing `cue`/`queue` readback prefix. Generic `command stop
 readback` remains agent-only. If speech is playing, interrupt it with Page Down

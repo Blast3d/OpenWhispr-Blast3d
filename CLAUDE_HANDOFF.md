@@ -1,5 +1,31 @@
 # OpenWhispr fork handoff
 
+## Claude Code switch mishearing, October 24, 2026 Mountain
+
+Jacob confirmed that `command switch tod code` is the recognizer's rendering of
+`command switch to claude code`. The first parser-only fix was insufficient:
+the 01:10:47 UTC log shows cleanup rewriting the raw command to `command switch
+to code`, and the final callback then selected Codex. The callback now takes
+`result.rawText` as command authority and uses cleanup only for a matching
+command's message body. The exact prefixed mishearing maps to Claude Code;
+ordinary `code`, unprefixed dictation and contact message bodies retain their
+behavior. Claude switches now also focus the selected VS Code composer, report
+focus failures and keep the Claude target selected without falling back to Codex.
+
+All 126 focused parser, capture, IPC, window-target, question-routing and full
+transcription-callback tests passed, as did typecheck and the renderer build.
+The production native focus routine was exercised against the open VS Code
+window: it selected the Claude Code tab and confirmed keyboard focus on
+`Message input`, without pasting or sending. Changes are local; no commit or
+push. The verified development process tree was restarted with `npm.cmd run dev`
+from the canonical checkout. The fresh 01:19:58 UTC log shows microphone audio
+resuming. At 01:20:48 UTC, a real spoken test again produced raw `command switch
+tod code` and cleanup `command switch to code`, but selected Claude Code and
+confirmed composer focus. The following status command reported
+`vscode-claude-code`. A second Claude switch at 01:21:45 UTC also confirmed focus.
+These are live routing/focus and status evidence; headset audibility was not
+independently established.
+
 ## Publication checkpoint, October 24, 2026 Mountain
 
 This checkpoint includes the shared-scene PCVR world and launcher, spatial

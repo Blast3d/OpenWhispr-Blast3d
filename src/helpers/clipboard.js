@@ -1352,6 +1352,10 @@ class ClipboardManager {
   }
 
   focusWindowsConfiguredCodexComposer(capturedWindow) {
+    return this.focusWindowsConfiguredChatComposer(capturedWindow, "vscode-codex-chat");
+  }
+
+  focusWindowsConfiguredChatComposer(capturedWindow, expectedMode) {
     return this.runClipboardOperation(async () => {
       const targetWindow =
         await this.resolveWindowsConfiguredAutoSubmitTargetWindow(capturedWindow);
@@ -1360,9 +1364,12 @@ class ClipboardManager {
       });
       if (
         !target.enabled ||
-        normalizeVsCodeAutoSubmitMode(target.targetMode) !== "vscode-codex-chat"
+        !["vscode-codex-chat", "vscode-claude-code"].includes(expectedMode) ||
+        normalizeVsCodeAutoSubmitMode(target.targetMode) !== expectedMode
       ) {
-        throw new Error("The selected Codex editor is unavailable.");
+        throw new Error(
+          `The selected ${getVsCodeChatModeLabel(expectedMode)} editor is unavailable.`
+        );
       }
       return this._focusWindowsChatTarget(target);
     });

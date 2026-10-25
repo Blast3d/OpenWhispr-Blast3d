@@ -3819,26 +3819,33 @@ class IPCHandlers {
         debugLogger.info("Auto-submit voice command handled", result, "clipboard");
         if (
           process.platform === "win32" &&
-          autoSubmitCommand.target?.mode === "vscode-codex-chat"
+          ["vscode-codex-chat", "vscode-claude-code"].includes(autoSubmitCommand.target?.mode)
         ) {
+          const targetMode = autoSubmitCommand.target.mode;
+          const targetLabel = targetMode === "vscode-claude-code" ? "Claude Code" : "Codex";
           try {
             const captured = await this.selectionManager?.getWinTarget?.();
-            await this.clipboardManager.focusWindowsConfiguredCodexComposer(
-              captured?.kind === "win-hwnd" ? captured.id : null
-            );
+            const targetWindow = captured?.kind === "win-hwnd" ? captured.id : null;
+            if (targetMode === "vscode-codex-chat") {
+              await this.clipboardManager.focusWindowsConfiguredCodexComposer(targetWindow);
+            } else {
+              await this.clipboardManager.focusWindowsConfiguredChatComposer(
+                targetWindow,
+                targetMode
+              );
+            }
             return {
               success: true,
               autoSubmitCommand: true,
               composerFocused: true,
-              message: "Codex selected and its composer focused.",
+              message: `${targetLabel} selected and its composer focused.`,
             };
           } catch {
             return {
               success: false,
               autoSubmitCommand: true,
               targetSelected: true,
-              message:
-                "Codex selected, but its composer could not be focused. Open the Codex sidebar and try again.",
+              message: `${targetLabel} selected, but its composer could not be focused. Open the ${targetLabel} sidebar and try again.`,
             };
           }
         }

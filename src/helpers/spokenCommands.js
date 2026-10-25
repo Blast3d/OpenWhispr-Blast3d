@@ -141,9 +141,14 @@ const SPOKEN_ANY_COMMAND_PATTERN =
   "|" +
   SPOKEN_RELAY_SHORT_COMMAND_PATTERN +
   ")";
+// Confirmed by the user as "switch to Claude Code" (October 24, 2026).
+// Keep this phrase in the command-prefixed matcher so bare "code" routing stays unchanged.
+const SPOKEN_CLAUDE_SWITCH_ALIAS = "switch tod code";
 const SPOKEN_PREFIXED_COMMAND_AT_END = new RegExp(
   "^([\\s\\S]*?)(?:^|[\\s,.;:!?])command(?:\\s*[:;,.-]\\s*|\\s+)(" +
     SPOKEN_ANY_COMMAND_PATTERN +
+    "|" +
+    SPOKEN_CLAUDE_SWITCH_ALIAS.replace(/ /g, "\\s+") +
     ")\\s*[.!?]*$",
   "i"
 );
@@ -337,6 +342,9 @@ function findSpokenCommandAtEnd(source, settings, hasLeadingRecipient) {
 
 function classifySpokenCommand(commandText) {
   const normalized = normalizeSpokenCommandText(commandText);
+  if (normalized === SPOKEN_CLAUDE_SWITCH_ALIAS) {
+    return { type: "autoSubmit", commandText: "switch to claude code" };
+  }
   if (new RegExp("^" + SPOKEN_ANSWER_QUESTION_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "answerQuestion", commandText: "answer question" };
   }
