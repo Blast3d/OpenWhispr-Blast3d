@@ -13,7 +13,15 @@ The 480 varied spikes share one continuous surface with the resting globule.
 Each section morphs into a straight, pointed projection, with no second rounded
 blob drawn underneath. Extension and retraction follow a smoothed voice signal.
 The approved spike geometry is unchanged by the code and nucleus refinements.
-The view makes extra room during speech and returns to its resting framing.
+The view makes room for speech and any retained workers.
+
+Press **Dashboards** to lift dashboard shortcuts from the liquid surface into
+steady clickable positions around the blob. They stop following its deformation
+once open. Press **Dashboards** again, **Visualizer**, or Escape to fold them
+back. Tab makes the targets ready immediately for keyboard navigation. Narrow
+windows use two arcs; very short windows use a scrollable grid. Reduced motion
+skips the flying transition. In the app and VS Code, each shortcut keeps its
+existing browser or OpenWhispr control-panel action.
 
 A bright red nucleus and soft red halo glow inside the code during speech.
 Their size and brightness follow linear audio amplitude with a fast attack and
@@ -38,18 +46,25 @@ over the estimated speech positions. This follows the playback clock and pauses;
 it is not phoneme/word forced alignment, because this Piper path supplies no word
 timestamps. No extra model request or second audible playback is used.
 
-Helper readback divides a smaller speaker from the main globule over 1.1 seconds.
-A connected sleeve of code stretches and pinches before separation. It uses the
-same code rain, deformation, spikes, nucleus and orbits, with a color chosen
-from the other existing palettes for each clip. The main globule rests while
-the helper speaks; flying letters are plucked from the helper's own surface.
-The smaller form merges back after playback ends or is stopped. Narrow windows
-stack the two forms, and reduced motion switches their positions immediately.
-Subtitles are 32 px, with letters growing to that size during their original
-curved flight. The helper palette stays stable for the current clip and changes
-only if a selected main color would otherwise match it.
-Helper audio does not move the shared camera or pulse the main body, including
-the brief merge after completion. Main speech retains its original response.
+Helper readback divides a smaller worker from the main globule over 1.1 seconds.
+A connected sleeve stretches and pinches before separation. The worker stays
+visible afterward and follows its own gently varied orbit. After one idle minute
+it returns through the existing division animation. Active speech never expires;
+another invocation cancels recall and resets the idle minute after completion.
+Later clips from the same worker reuse
+its body and palette. Multiple workers remain out together, with separate
+orbital slots and clear emergence paths. Reduced motion skips emergence and
+orbital movement. New workers arriving together queue their division animations.
+
+The workers use the same code rain, deformation, spikes and inner effects.
+The main body rests while a helper speaks, and flying letters come from that
+helper's own surface. Mutable uniforms and glyph gaps belong to each worker;
+immutable geometry buffers and textures are shared. Quiet workers skip invisible
+inner-effect draws. Resources grow with distinct workers in the page, rather
+than speech clips; recalled bodies retain their resources for reuse. Closing/reloading the page, or
+the VR menu's **Reset workers**, clears them. Subtitles keep their existing
+32 px waveform-based timing and curved flights. Framing makes room for the
+workers and their deformation without following individual helper syllables.
 
 Vesper starts with green digital rain. Halcyon, Nyx, and Aurelia offer blue,
 violet, and amber. Flow speed, deformation, voice response, speech protrusions,
@@ -121,10 +136,13 @@ the camera retreat during speech so the code remains readable.
 - `subtitle-timing.js`: builds the pause-aware letter timeline from decoded PCM.
 - `subtitle-flight.js`: projects source glyphs, animates curved flights, and pages
   the progressively assembled caption.
-- `speaker-state.js` and `speaker-visuals.js`: helper palette, split/merge lifecycle,
-  and a shared-effect visual with independent uniforms and subtitle glyph gaps.
+- `speaker-state.js` and `speaker-visuals.js`: persistent worker identity, emergence,
+  and shared-effect bodies with independent uniforms and subtitle glyph gaps.
+- `worker-orbits.js`: bounded orbital spacing, emergence corridors and deformation bounds.
 - `control-state.js`: loads and saves visualizer controls through the isolated bridge.
-- `dashboard-tabs.js`: workspace tabs and one-click dashboard shortcuts, independent of animation and playback.
+- `dashboard-tabs.js`: menu controls and the existing dashboard launch actions.
+- `dashboard-orbit.js`: surface anchors, lift/fold transitions and stable clickable positions.
+- `surface-sampler.js`: shared CPU surface positions for dashboard anchors and flying subtitles.
 - `activity-console.js`: bounded silent scrollback, conversation selection, and glyph flights.
 - `clawd.svg`: Anthropic's Clawd graphic identifying the Claude Code activity panel.
 
@@ -134,6 +152,22 @@ Vesper uses the original falling-code brightness formula on the new geometry.
 The standalone preview loads Three.js r128 and fonts from CDNs, as the original
 did. The live app bundles both locally and makes no external requests.
 
+## Separate VR prototype
+
+Run `npm.cmd run vr` from the repository root after starting OpenWhispr. This
+builds a separate WebXR entry from the exact desktop Three.js r128 scene and
+shader sources, then prints a private launch link. Open it manually in Chrome
+or Edge within five minutes and choose **Enter VR** when supported by the active
+PC runtime. It places scene objects and a controller-operated menu inside a
+world; it does not display a video or desktop theater of the visualizer.
+
+The menu exposes existing visualizer controls, dashboard actions and worker
+reset. The scene follows native Piper through a muted audio copy, keeping the
+desktop app as the audible source. Hands, headset rendering, controller behavior
+and frame-time performance still need real Dream Air validation. Skill attachment
+and the remaining Electron Hands Free switches are not implemented in this menu.
+See [VR development](../../docs/VR_DEVELOPMENT.md) for startup, limits and tests.
+
 ## OpenWhispr integration
 
 The voice visualizer opens automatically on app startup. **Hands Free → Voice
@@ -141,12 +175,13 @@ visualizer** opens or focuses the same window. **Controls → Open dashboard**
 returns to the app. Closing the visualizer does not stop speech; reopening it
 during a Piper clip resumes visualization at the current playback position.
 
-The **Dashboards** tab opens Brain, Orchestrator, Usage, Tasks, Contributions,
+The floating **Dashboards** menu opens Brain, Orchestrator, Usage, Tasks, Contributions,
 Experiments, and System map in your browser. It starts or reuses the maintained
 Agent Orchestrator services automatically, so no launcher files need to be found.
-**OpenWhispr** opens the app's control panel. The **Visualizer** tab returns to
-the same running animation and readback; switching tabs does not reload it.
-Use the arrow keys to move between tabs and Escape to return from Dashboards.
+**OpenWhispr** opens the app's control panel. Readback and the blob continue
+while the shortcuts are open. Press **Visualizer**, **Dashboards** again, or
+Escape to fold them away. Arrow keys move between the view buttons; Tab enters
+the shortcuts.
 
 The launcher uses the saved `Documents/Agent-Orchestrator` installation. Its
 hidden Python commands have output and time limits, accept only named dashboards,
@@ -156,8 +191,9 @@ the dashboards remain in place.
 
 Native Piper playback remains the audible source and retains its device routing.
 The visualizer receives a muted copy of each generated WAV, its actual playback
-start timestamp, and caption text. Stop, cancellation, and completion clear the
-visualizer. SAPI fallback does not currently provide amplitude visualization.
+start timestamp, and caption text. Stop, cancellation and completion clear the
+active caption/speech animation; retained worker bodies remain. SAPI fallback
+does not currently provide amplitude visualization.
 Run `node examples/readback-avatar/build.cjs` from the project root after editing
 the visualizer, then build the renderer for packaged output.
 
@@ -167,6 +203,7 @@ Run the maintained regressions from the project root:
 
 ```powershell
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/readbackVisualizer.test.js test/helpers/readbackSubtitleTiming.test.js test/helpers/readbackSpeakerState.test.js test/helpers/speechFeedbackPlayback.test.js
+node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/persistentWorkerOrbits.test.js test/helpers/helperVisualizerIdentity.test.js test/helpers/vrVisualizerBuild.test.js test/helpers/webxrVisualizer.test.js test/helpers/vrVisualizerHost.test.js
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/visualizerSettings.test.js test/helpers/visualizerControls.test.js test/helpers/codexActivity.test.js test/helpers/codexReadbackWatcher.test.js test/helpers/incrementalJsonlReader.test.js
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/claudeActivity.test.js test/helpers/claudeActivityWatcher.test.js
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/workspaceDashboards.test.js test/helpers/visualizerDashboards.test.js test/helpers/visualizerLink.test.js test/helpers/visualizerLinkDrift.test.js "test/vscode-visualizer/*.test.js"

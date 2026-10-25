@@ -4,6 +4,8 @@ export interface ReadbackItem {
   kind: string;
   text: string;
   sourceEventId?: string;
+  questionPrompt?: string;
+  questionCount?: number;
   responseType?: "question" | "final" | "failure" | "acknowledgment";
   recovered?: boolean;
   remoteDelivery?: boolean;

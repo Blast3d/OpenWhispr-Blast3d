@@ -31,8 +31,13 @@ const {
 } = require("./policyResponseError");
 const { classifyAndLog } = require("./networkErrors");
 const { resolveSystemDefaultMicrophone } = require("./systemDefaultMicrophone");
-const { speakText, stopSpeech } = require("./speechFeedback");
+const { speakText, stopSpeech, normalizeSpeechSpeaker } = require("./speechFeedback");
 const { handsFreeSession } = require("./handsFreeSession");
+const {
+  QUESTION_ROUTE_TTL_MS,
+  isCodexQuestionTarget,
+  questionTargetSignature,
+} = require("./windowsCodexQuestion");
 const { getDiscordLaunchPath } = require("./discordDesktop");
 const { OutboundSubmissionGuard } = require("./outboundSubmissionGuard");
 const { OrchestratorTarget } = require("./orchestratorTarget");
@@ -1029,6 +1034,8 @@ class IPCHandlers {
     this.linuxKeyManager = managers.linuxKeyManager;
     this.textEditMonitor = managers.textEditMonitor;
     this.selectionManager = managers.selectionManager;
+    this.autoFocusQuestionsEnabled = process.env.OPENWHISPR_AUTO_FOCUS_QUESTIONS !== "false";
+    this._questionFocusGeneration = 0;
     this.getTrayManager = managers.getTrayManager;
     this.whisperCudaManager = managers.whisperCudaManager;
     this.whisperVulkanManager = managers.whisperVulkanManager;
@@ -3448,7 +3455,17 @@ class IPCHandlers {
       // Queued readbacks speak in the voice of the inbox reply being read;
       // prompts and other unqueued speech keep the main voice.
       const reading = options?.queue === true ? handsFreeSession.readingSpeaker(text) : null;
-      return speakText(text, reading ? { ...options, speakerKind: reading.kind } : options);
+      const item = reading && handsFreeSession.find(handsFreeSession.readingRef);
+      const selected = reading
+        ? {
+            ...options,
+            speakerKind: reading.kind,
+            speakerRole: reading.speakerRole,
+            helperSessionId: item?.helperSessionId,
+            speakerName: item?.speakerName,
+          }
+        : options;
+      return speakText(text, { ...selected, ...normalizeSpeechSpeaker(selected) });
     });
 
     ipcMain.handle("stop-speech", () => {
@@ -3472,6 +3489,168 @@ class IPCHandlers {
 
     ipcMain.handle("capture-response-readback-baseline", async () => {
       return captureResponseReadbackBaseline({ clipboardManager: this.clipboardManager });
+    });
+
+    ipcMain.handle("set-auto-focus-questions", (event, enabled) => {
+      const authorized = [
+        this.windowManager.mainWindow,
+        this.windowManager.controlPanelWindow,
+      ].some(
+        (win) =>
+          win &&
+          !win.isDestroyed() &&
+          event.sender === win.webContents &&
+          !!event.senderFrame &&
+          event.senderFrame === win.webContents.mainFrame
+      );
+      if (!authorized || typeof enabled !== "boolean") return { success: false };
+      if (this.autoFocusQuestionsEnabled !== enabled) this._questionFocusGeneration++;
+      this.autoFocusQuestionsEnabled = enabled;
+      if (!enabled) this._preparedReadbackQuestions?.clear();
+      if (!enabled && this.clipboardManager.codexQuestionRoute?.automatic)
+        this.clipboardManager.clearWindowsCodexQuestionRoute();
+      return { success: true, enabled };
+    });
+
+    ipcMain.handle("prepare-readback-question", async (event, replyId) => {
+      const blocked = (error = "question_not_current") => {
+        const reason =
+          typeof error === "string" && /^question_[a-z_]{1,64}$/.test(error)
+            ? error
+            : "question_probe_not_verified";
+        debugLogger.info("Automatic Codex question preparation held", { reason }, "clipboard");
+        return { success: false, blocked: true, error: reason };
+      };
+      const win = this.windowManager.mainWindow;
+      if (
+        !win ||
+        win.isDestroyed() ||
+        event.sender !== win.webContents ||
+        !event.senderFrame ||
+        event.senderFrame !== win.webContents.mainFrame ||
+        typeof replyId !== "string" ||
+        !replyId ||
+        replyId.length > 128
+      )
+        return blocked("question_request_not_authorized");
+      const item = handsFreeSession.items.find((entry) => entry.id === replyId);
+      const generation = this._questionFocusGeneration;
+      const targetSignature = questionTargetSignature();
+      const selectedConversation = handsFreeSession.selectedConversation;
+      const eligible = () => {
+        const index = handsFreeSession.items.indexOf(item);
+        const age = Date.now() - item?.receivedAt;
+        return (
+          this.autoFocusQuestionsEnabled === true &&
+          this._questionFocusGeneration === generation &&
+          handsFreeSession.selectedConversation === selectedConversation &&
+          isCodexQuestionTarget() &&
+          questionTargetSignature() === targetSignature &&
+          index >= 0 &&
+          item.kind === "codex" &&
+          item.responseType === "question" &&
+          item.questionCount === 1 &&
+          typeof item.questionPrompt === "string" &&
+          !!item.questionPrompt.trim() &&
+          item.questionPrompt.length <= 100000 &&
+          item.attempt === 1 &&
+          item.status === "reading" &&
+          !item.recovered &&
+          !item.remoteDelivery &&
+          typeof item.sessionId === "string" &&
+          item.sessionId !== "unidentified" &&
+          typeof item.sourceEventId === "string" &&
+          item.sourceEventId.startsWith(`codex-question:${item.sessionId}:`) &&
+          Number.isFinite(age) &&
+          age >= 0 &&
+          age <= QUESTION_ROUTE_TTL_MS &&
+          handsFreeSession.readingRef?.id === item.id &&
+          handsFreeSession.readingRef?.attempt === item.attempt &&
+          (handsFreeSession.selectedConversation === "all" ||
+            handsFreeSession.selectedConversation === item.conversationId) &&
+          !handsFreeSession.items
+            .slice(index + 1)
+            .some(
+              (entry) =>
+                entry.kind === "codex" &&
+                entry.sessionId === item.sessionId &&
+                ["question", "final"].includes(entry.responseType)
+            )
+        );
+      };
+      if (!eligible()) return blocked();
+      if (this._automaticQuestionFocusAttempts?.has(replyId))
+        return blocked("question_already_focused");
+      const captured = await this.selectionManager?.getWinTarget?.();
+      if (!eligible()) return blocked();
+      if (captured?.kind !== "win-hwnd") return blocked("question_capture_missing");
+      const validate = async () => {
+        const current = await this.selectionManager?.getWinTarget?.();
+        return eligible() && current?.kind === captured.kind && current.id === captured.id;
+      };
+      try {
+        const probe = await this.clipboardManager.prepareWindowsCodexQuestion(captured.id, {
+          expectedQuestionText: item.questionPrompt,
+          validate,
+        });
+        if (probe?.success !== true) return blocked(probe?.error || "question_probe_not_verified");
+        if (
+          !/^[0-9a-f]{64}$/.test(probe.identity) ||
+          typeof probe.foregroundWindow !== "string" ||
+          !/^[0-9a-f]{1,16}$/i.test(probe.foregroundWindow) ||
+          !probe.foregroundWindow.replace(/^0+/, "") ||
+          typeof probe.targetWindow !== "string" ||
+          !/^[0-9a-f]{1,16}$/i.test(probe.targetWindow) ||
+          !probe.targetWindow.replace(/^0+/, "") ||
+          !(await validate())
+        )
+          return blocked("question_probe_not_verified");
+        const prepared = (this._preparedReadbackQuestions ??= new Map());
+        prepared.set(replyId, {
+          captured,
+          item,
+          validate,
+          identity: probe.identity,
+          foregroundWindow: probe.foregroundWindow,
+          targetWindow: probe.targetWindow,
+        });
+        if (prepared.size > 200) prepared.delete(prepared.keys().next().value);
+        return { success: true, prepared: true };
+      } catch {
+        return blocked("question_preparation_failed");
+      }
+    });
+
+    ipcMain.handle("focus-readback-question", async (event, replyId) => {
+      const blocked = () => ({ success: false, blocked: true, error: "question_not_current" });
+      const win = this.windowManager.mainWindow;
+      if (
+        !win ||
+        win.isDestroyed() ||
+        event.sender !== win.webContents ||
+        !event.senderFrame ||
+        event.senderFrame !== win.webContents.mainFrame ||
+        typeof replyId !== "string"
+      )
+        return blocked();
+      const ticket = this._preparedReadbackQuestions?.get(replyId);
+      if (!ticket) return blocked();
+      this._preparedReadbackQuestions.delete(replyId);
+      const attempts = (this._automaticQuestionFocusAttempts ??= new Set());
+      if (attempts.has(replyId)) return blocked();
+      try {
+        if (!(await ticket.validate())) return blocked();
+        attempts.add(replyId);
+        if (attempts.size > 200) attempts.delete(attempts.values().next().value);
+        return await this.clipboardManager.focusWindowsCodexQuestion(ticket.targetWindow, {
+          expectedQuestionText: ticket.item.questionPrompt,
+          identity: ticket.identity,
+          expectedForegroundWindow: ticket.foregroundWindow,
+          validate: ticket.validate,
+        });
+      } catch {
+        return blocked();
+      }
     });
 
     ipcMain.handle("read-latest-target-response", async (_event, baseline, options = {}) => {
@@ -3730,12 +3909,26 @@ class IPCHandlers {
       }
 
       if (this.clipboardManager.hasWindowsCodexQuestionRoute?.()) {
-        await this.clipboardManager.pasteTextToWindowsCodexQuestion(applySmartSpacing(text), {
-          ...options,
-          webContents: event.sender,
-          pressEnterAfterTargetPaste: false,
-        });
-        return { success: true, questionAnswer: true };
+        try {
+          const result = await this.clipboardManager.pasteTextToWindowsCodexQuestion(
+            applySmartSpacing(text),
+            {
+              ...options,
+              webContents: event.sender,
+              pressEnterAfterTargetPaste: false,
+            }
+          );
+          return { success: true, questionAnswer: true, submitted: result?.submitted === true };
+        } catch (error) {
+          return {
+            success: false,
+            blocked: true,
+            code: "QUESTION_ANSWER_HELD",
+            message:
+              error.message ||
+              "Question answer is held. Please review the question card before continuing.",
+          };
+        }
       }
 
       // A pinned contact is reopened by its approved Discord channel ID for

@@ -351,6 +351,7 @@ src/assets/fonts/yowza/*.otf
 !src/public/
 src/public/*
 !src/public/readback-visualizer/
+!src/public/readback-visualizer-vr/
 
 # Generated visualizer previews and local validation output.
 /examples/readback-avatar/output/

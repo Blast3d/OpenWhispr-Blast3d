@@ -1594,8 +1594,66 @@ Write-Output 'opened'
     return true;
   }
 
-  async focusWindowsCodexQuestion(capturedWindow) {
+  async prepareWindowsCodexQuestion(capturedWindow, options = {}) {
     return this.runClipboardOperation(async () => {
+      const valid = async () =>
+        process.platform === "win32" &&
+        isCodexQuestionTarget() &&
+        typeof options.expectedQuestionText === "string" &&
+        !!options.expectedQuestionText.trim() &&
+        options.expectedQuestionText.length <= 100000 &&
+        typeof options.validate === "function" &&
+        (await options.validate());
+      if (!(await valid())) return { success: false, blocked: true, error: "question_changed" };
+      if (this.hasWindowsCodexQuestionRoute() && !this.codexQuestionRoute.automatic)
+        return { success: false, blocked: true, error: "question_manual_route_active" };
+      this.codexQuestionRoute = {
+        targetSignature: questionTargetSignature(),
+        automatic: true,
+        blocked: true,
+      };
+      const preferred = normalizeWindowsWindowHandle(capturedWindow);
+      const windows = [
+        ...new Map(
+          (
+            await this._findWindowsTargetWindowsByExe(
+              this._getConfiguredWindowsAutoSubmitTargetExes()
+            )
+          )
+            .map((hwnd) => [normalizeWindowsWindowHandle(hwnd), hwnd])
+            .filter(([normalized]) => normalized)
+        ).values(),
+      ];
+      const targetWindow =
+        windows.find((hwnd) => preferred && normalizeWindowsWindowHandle(hwnd) === preferred) ||
+        (windows.length === 1 ? windows[0] : null);
+      if (!targetWindow)
+        return { success: false, blocked: true, error: "question_window_not_verified" };
+      if (!(await valid())) return { success: false, blocked: true, error: "question_changed" };
+      const result = await this._runWindowsCodexQuestion(targetWindow, {
+        action: "probe",
+        expectedQuestionText: options.expectedQuestionText,
+      });
+      if (!(await valid())) return { success: false, blocked: true, error: "question_changed" };
+      return result?.success === true ? { ...result, targetWindow } : result;
+    });
+  }
+
+  async focusWindowsCodexQuestion(capturedWindow, options = {}) {
+    return this.runClipboardOperation(async () => {
+      const automatic = options.expectedQuestionText !== undefined;
+      if (
+        automatic &&
+        (typeof options.expectedQuestionText !== "string" ||
+          !options.expectedQuestionText.trim() ||
+          options.expectedQuestionText.length > 100000 ||
+          !/^[0-9a-f]{64}$/.test(options.identity || "") ||
+          !normalizeWindowsWindowHandle(options.expectedForegroundWindow) ||
+          typeof options.validate !== "function" ||
+          !(await options.validate()))
+      ) {
+        return { success: false, blocked: true, error: "question_changed" };
+      }
       this.clearWindowsCodexQuestionRoute();
       if (process.platform !== "win32" || !isCodexQuestionTarget()) {
         return {
@@ -1606,7 +1664,7 @@ Write-Output 'opened'
       }
       // A failed or expired answer attempt stays blocked until the user repeats
       // this command or switches targets. A later answer must not fall into chat.
-      const route = { targetSignature: questionTargetSignature(), blocked: true };
+      const route = { targetSignature: questionTargetSignature(), blocked: true, automatic };
       this.codexQuestionRoute = route;
       const windows = (
         await this._findWindowsTargetWindowsByExe(this._getConfiguredWindowsAutoSubmitTargetExes())
@@ -1615,7 +1673,7 @@ Write-Output 'opened'
       // Do not guess between conversations in different VS Code windows.
       const targetWindow =
         (preferred && windows.find((hwnd) => normalizeWindowsWindowHandle(hwnd) === preferred)) ||
-        (windows.length === 1 ? windows[0] : null);
+        (!automatic && windows.length === 1 ? windows[0] : null);
       if (!targetWindow) {
         debugLogger.warn(
           "Codex question selection held",
@@ -1629,9 +1687,24 @@ Write-Output 'opened'
             "Open the Codex question in the active editor, then repeat command answer question. Dictation is held until you retry or switch targets.",
         };
       }
-      const focus = await this._runWindowsCodexQuestion(targetWindow).catch(() => ({
+      if (automatic && !(await options.validate())) {
+        return { success: false, blocked: true, error: "question_changed" };
+      }
+      const focus = await this._runWindowsCodexQuestion(
+        targetWindow,
+        automatic
+          ? {
+              expectedQuestionText: options.expectedQuestionText,
+              identity: options.identity,
+              expectedForegroundWindow: options.expectedForegroundWindow,
+            }
+          : undefined
+      ).catch(() => ({
         success: false,
       }));
+      if (automatic && !(await options.validate())) {
+        return { success: false, blocked: true, error: "question_changed" };
+      }
       if (
         !focus.success ||
         this.codexQuestionRoute !== route ||
@@ -1663,8 +1736,9 @@ Write-Output 'opened'
       return {
         success: true,
         questionFocused: true,
-        message:
-          "Question answer selected. Your next dictation will fill it without sending. Repeat command answer question for another dictation.",
+        message: route.automatic
+          ? "Question answer selected. Your next spoken answer will fill it and send it."
+          : "Question answer selected. Your next dictation will fill it without sending. Repeat command answer question for another dictation.",
       };
     });
   }
@@ -1686,14 +1760,35 @@ Write-Output 'opened'
     const result = await this._runWindowsCodexQuestion(route.targetWindow, {
       action: "paste",
       identity: route.identity,
+      appendAtEnd: route.automatic === true,
+      submitAnswer: route.automatic === true,
+      ...(route.automatic ? { expectedAnswerText: options.expectedClipboardText } : {}),
     });
-    if (!result.success || result.identity !== route.identity) {
+    if (
+      !result.success ||
+      result.identity !== route.identity ||
+      (route.automatic && result.submitted !== true)
+    ) {
+      if (route.automatic) {
+        const message =
+          typeof result.submitAttempted !== "boolean"
+            ? "Your answer or submission could not be confirmed. Please review the question card before doing anything else. Your text is on the clipboard."
+            : result.submitAttempted
+              ? "Your answer was filled, but I couldn't confirm it was submitted. Please review the question card before doing anything else. I won't send it again."
+              : result.pasted
+                ? "Your answer was filled but was not sent. Please review the question card before continuing."
+                : "Your answer may be filled, but I couldn't verify it or send it. Please review the question card before trying again. Your text is on the clipboard.";
+        throw Object.assign(new Error(message), {
+          code: result.error || "question_submit_unconfirmed",
+        });
+      }
       throw new Error(
         "The selected question changed or could not be focused. Your text is on the clipboard. Repeat command answer question to retry, or command switch to Codex to resume normal chat."
       );
     }
     if (this.codexQuestionRoute === route) this.clearWindowsCodexQuestionRoute();
     return {
+      submitted: result.submitted === true,
       restoreComplete: this._restoreClipboardAfterDelay(originalClipboard, {
         delayMs: RESTORE_DELAYS.win32_pwsh,
         expectedText: options.expectedClipboardText,

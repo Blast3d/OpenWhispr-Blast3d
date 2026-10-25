@@ -24,6 +24,7 @@ For the original-versus-fork comparison, see [Collaborator features](../COLLABOR
 - [Set up Discord contacts and messaging](#set-up-discord-contacts-and-messaging)
 - [Read agent replies and Discord messages](#read-agent-replies-and-discord-messages)
 - [Open dashboards from the Voice Visualizer](#open-dashboards-from-the-voice-visualizer)
+- [Use the separate VR prototype](#use-the-separate-vr-prototype)
 - [Record meetings and save a text document](#record-meetings-and-save-a-text-document)
 - [Stop the app completely](#stop-the-app-completely)
 - [Recovery and troubleshooting](#recovery-and-troubleshooting)
@@ -537,6 +538,33 @@ In **Settings > General > Hands free and Read back**:
   progress and tool details stay silent in their visualizer activity panels.
 - **Read Discord messages** is independent and off by default. Enable it only
   when wanted, and allow readback for the selected contact in the editor.
+- **Read clarification questions** is on by default. New structured Codex
+  questions and their choices use the normal Piper/voice-visualizer playback,
+  independently of final-answer readback. Progress, tool output, and old
+  questions are not announced as new questions.
+  Each question begins with **"Question for you. Please answer."** so it is
+  distinguishable from an ordinary reply.
+- **Focus question answers automatically** is on by default. OpenWhispr verifies
+  the current single-question answer box, reads the question, then focuses and
+  arms that same box for your next dictation. You do not need to say
+  `command answer question` first. Your next spoken answer is filled and sent
+  automatically after the answer field is verified. Existing answer text is
+  preserved and your new dictation is appended at the end. The explicit manual
+  `command answer question` route still fills without sending.
+
+Automatic question focus currently supports the Windows VS Code Codex question
+card. A changed/answered question, multiple questions, an
+unverified window, or switching targets can hold automatic focus. The question
+can still be heard; open its card and answer manually when focus cannot be
+verified. Turning off automatic focus keeps question readback available.
+If automatic preparation fails, OpenWhispr says so. An eligible answer route
+that could not be verified holds dictated text instead of sending it as a new
+ordinary chat message.
+Use `command stop question focus` / `command start question focus` to change
+focus by voice, or `command stop questions` / `command start questions` for
+question readback. These commands change only their named setting.
+Pause, Page Down/mouse Back, and completion-call priority cancel an in-flight
+automatic focus. Replayed or recovered questions never move focus automatically.
 
 Keep **Hands-free spoken commands** enabled as well. Turning on the agent toggle
 does not turn on Discord readback, and a per-contact permission cannot override a
@@ -633,20 +661,95 @@ again; do not assume it resumes at the exact interrupted word.
 
 ## Open dashboards from the Voice Visualizer
 
-Open **Hands Free > Voice visualizer**, then choose its **Dashboards** tab.
-The same tab is available in the Visualizer docked inside VS Code.
+Open **Hands Free > Voice visualizer**, then press **Dashboards**. Shortcut
+buttons lift from the blob and settle into steady clickable positions around
+it. The same menu is available in the Visualizer docked inside VS Code.
 
 Choose **Brain**, **Orchestrator**, **Usage**, **Tasks**, **Contributions**,
 **Experiments**, or **System map** to open that dashboard in your browser.
 Brain and Orchestrator start when needed, and existing services are reused.
 **OpenWhispr** brings the app's control panel to the front.
 
-Choose **Visualizer** to return to the running animation and readback. The arrow
-keys switch tabs; Escape returns from Dashboards. If a dashboard cannot open,
-check the Agent Orchestrator installation and choose it again.
+Press **Visualizer**, **Dashboards** again, or Escape to fold the buttons back
+into the blob. Readback continues while the menu is open. Arrow keys move
+between the view buttons; Tab enters the shortcuts. Reduced motion skips the
+flying transition. Short panels use a scrollable layout. If a dashboard cannot
+open, check the Agent Orchestrator installation and choose it again.
 
-The October 23, 2026 source update requires an OpenWhispr restart and the updated
-VS Code Visualizer extension to activate these shortcuts.
+After updating, reopen the Visualizer to load the new page. If VS Code shows
+**Restart Extensions** after installing the updated Visualizer extension,
+activate it there before reopening the panel.
+
+## Use the separate VR prototype
+
+Helper blobs now stay out after speaking and orbit the main blob. Calling the
+same worker again reuses its body; multiple workers can remain visible together.
+After **one minute idle**, a worker returns to the main blob. Speaking keeps it
+out; another call cancels recall and starts a fresh idle minute after completion.
+This behavior is shared by the desktop, Electron, VS Code
+and VR visualizer source. Reloading/closing the page clears the workers; the VR
+menu also has **Reset workers**. Reopen rebuilt visualizer pages to load an update.
+
+To try the separate VR world, keep OpenWhispr running and run `npm.cmd run vr:edge`
+from the repository root in another terminal, or use
+[Open VR in Edge.cmd](<../tools/vr-visualizer/Open VR in Edge.cmd>). This opens
+external Edge directly and avoids VS Code's embedded browser. Choose **Enter VR**
+when available. For a manually copied link, run `npm.cmd run vr` and open its full
+private address in Chrome/Edge within **five minutes**.
+Keep the launcher running; Ctrl+C stops it. The world contains the code blob
+and workers as 3D objects, with a floor reference and a spatial controls menu.
+
+In the normal VS Code visualizer, **Open VR** opens that same VR launcher without
+a terminal command. **OpenWhispr: Open VR** is also in the Command Palette. After
+installing an updated visualizer extension, restart its extension host and reopen
+the visualizer to load new controls.
+
+Point a controller and select/release to use a button or slider. Move its stick
+left/right to change between visualizer controls, dashboards, World and
+panels, and Play and browser. The menu has
+palette/sliders, Idle motion, existing dashboard actions, worker reset and
+**Recenter**. Look where you want the blob, then choose Recenter to align it
+with your facing direction and eye height. The ray and small target dot stay
+visible above the menu. Recenter is also next to Enter VR on the PC page.
+Close hides the menu and leaves a small **Menu** handle to reopen it. A companion
+toggle beside Enter VR also shows/hides it. World and panels controls code rain
+and density, Codex/Claude read-only history, and a Project explorer. Select a
+folder/file to browse local source and use its scrolling/paging controls; file
+reads are workspace-confined UTF-8 text up to 256 KiB. **Hide all panels** closes
+the panels and menu but keeps the Menu handle. Skill attachment and every Hands
+Free setting are not yet present.
+
+To move a panel, point at it and hold **grip**. Hold it with both controller
+grips and move your hands apart or together to resize it. Release one grip to
+continue moving with the other. The panels have separate green/red accents,
+and their placement lasts until you reload the page. Code rain surrounds you;
+World and panels controls its density. Flying letters now travel through the
+3D world toward activity panels and subtitles.
+
+Select **Record VR** on any menu page, or beside Enter VR on the PC page, to
+record the headset view with app/system playback and your Windows default
+microphone. The red REC timer shows capture is active. Select **Stop recording**
+and wait for the saved filename; MP4s are in `output/vr-recordings/`. Microphone
+mute/routing still applies. Exiting VR or losing the page connection stops the
+recording, with a 15-second connection grace period and 30-minute recording cap.
+
+**Play and browser** opens Firefox as a live panel. Grip moves/resizes it;
+**Dock** locks its placement and **Undock** lets you move it again. Ray clicks,
+scroll and key controls operate the captured Firefox window. Hiding the panel
+stops capture and leaves Firefox open. This desktop-window view is experimental.
+
+Choose **Space Invaders mode** to steer the blob with your right controller in
+X/Y; its depth stays fixed. Pull or hold the trigger to shoot upward. Invaders
+descend and fire back, with lives, score and successive waves. Aim at menu/panel
+controls to pause. Use the Menu handle to return to the visualizer or restart.
+The Claude activity header also has its small animated Clawd mascot.
+
+The prototype follows the normal Piper audio through a muted waveform copy.
+Jacob confirmed the headset appearance, recenter and pointer in an earlier Edge
+session. Latest launch/panel changes, actual headset readback, hands and
+performance still need testing. The isolated Chromium voice/caption test does
+not verify the user's headset session. If the browser reports VR unavailable, the preview stays
+available. See [VR development](VR_DEVELOPMENT.md) for startup and test details.
 
 ## Record meetings and save a text document
 

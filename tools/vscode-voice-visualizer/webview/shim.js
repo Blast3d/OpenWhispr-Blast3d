@@ -1,8 +1,8 @@
 /* global acquireVsCodeApi, window, document */
 // Runs inside the VS Code webview, before the visualizer page's own scripts. It gives the unchanged
 // page the same `window.openWhisprVisualizer` it gets from the Electron preload, but backed by
-// postMessage to the extension host. The member list comes from api-manifest.json (embedded by
-// webviewHtml.js), so the page, the link and this shim cannot silently drift apart.
+// postMessage to the extension host. Feed members come from api-manifest.json (embedded by
+// webviewHtml.js); Open VR is the explicit local extension action.
 (function openWhisprVisualizerShim() {
   "use strict";
 
@@ -168,6 +168,8 @@
 
   const api = {};
   for (const name of manifest.methods) api[name] = (...args) => call(name, args);
+  // Local extension action: it does not need the Electron feed or its API manifest.
+  api.openVR = () => call("openVR", []);
   for (const [name, channel] of Object.entries(manifest.subscriptions)) {
     api[name] = (callback) => subscribe(channel, callback);
   }

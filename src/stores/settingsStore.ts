@@ -295,6 +295,8 @@ const BOOLEAN_SETTINGS = new Set([
   "alwaysListeningDictation",
   "spokenFeedbackEnabled",
   "responseReadbackEnabled",
+  "questionReadbackEnabled",
+  "autoFocusQuestions",
   "discordReadbackEnabled",
   "spokenCommandPrefixRequired",
   "keepTranscriptionInClipboard",
@@ -900,6 +902,8 @@ export interface SettingsState
   alwaysListeningDictation: boolean;
   spokenFeedbackEnabled: boolean;
   responseReadbackEnabled: boolean;
+  questionReadbackEnabled: boolean;
+  autoFocusQuestions: boolean;
   discordReadbackEnabled: boolean;
   spokenCommandPrefixRequired: boolean;
   keepTranscriptionInClipboard: boolean;
@@ -1218,6 +1222,8 @@ export interface SettingsState
   setAlwaysListeningDictation: (value: boolean) => void;
   setSpokenFeedbackEnabled: (value: boolean) => void;
   setResponseReadbackEnabled: (value: boolean) => void;
+  setQuestionReadbackEnabled: (value: boolean) => void;
+  setAutoFocusQuestions: (value: boolean) => void;
   setDiscordReadbackEnabled: (value: boolean) => void;
   setSpokenCommandPrefixRequired: (value: boolean) => void;
   setKeepTranscriptionInClipboard: (value: boolean) => void;
@@ -1694,6 +1700,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   alwaysListeningDictation: readBoolean("alwaysListeningDictation", false),
   spokenFeedbackEnabled: readBoolean("spokenFeedbackEnabled", true),
   responseReadbackEnabled: readBoolean("responseReadbackEnabled", true),
+  questionReadbackEnabled: readBoolean("questionReadbackEnabled", true),
+  autoFocusQuestions: readBoolean("autoFocusQuestions", true),
   discordReadbackEnabled: readBoolean("discordReadbackEnabled", false),
   spokenCommandPrefixRequired: readBoolean("spokenCommandPrefixRequired", true),
   keepTranscriptionInClipboard: readBoolean("keepTranscriptionInClipboard", false),
@@ -2551,6 +2559,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setAlwaysListeningDictation: createBooleanSetter("alwaysListeningDictation"),
   setSpokenFeedbackEnabled: createBooleanSetter("spokenFeedbackEnabled"),
   setResponseReadbackEnabled: createBooleanSetter("responseReadbackEnabled"),
+  setQuestionReadbackEnabled: createBooleanSetter("questionReadbackEnabled"),
+  setAutoFocusQuestions: createBooleanSetter("autoFocusQuestions"),
   setDiscordReadbackEnabled: createBooleanSetter("discordReadbackEnabled"),
   setSpokenCommandPrefixRequired: createBooleanSetter("spokenCommandPrefixRequired"),
   setKeepTranscriptionInClipboard: createBooleanSetter("keepTranscriptionInClipboard"),

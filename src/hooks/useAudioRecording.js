@@ -243,8 +243,17 @@ export const useAudioRecording = (toast, options = {}) => {
   // Soft pause and readback-off preserve unread replies; explicit interruption
   // still discards them. Separate tokens keep the Discord toggle independent.
   const invalidateResponseReadback = useCallback((status = "skipped", kind = null) => {
-    for (const channel of kind ? [kind] : ["response", "discord"]) {
-      responseReadbackTokensRef.current[channel].status = status;
+    const reading = activeReadbackRef.current;
+    if (
+      reading?.kind === "codex" &&
+      reading.responseType === "question" &&
+      reading.id &&
+      (!kind || kind === "question")
+    )
+      window.electronAPI?.reportHandsFreeReadback?.(reading, status);
+    for (const channel of kind ? [kind] : ["response", "discord", "question"]) {
+      if (responseReadbackTokensRef.current[channel])
+        responseReadbackTokensRef.current[channel].status = status;
       responseReadbackTokensRef.current[channel] = {};
     }
     if (!kind) {
@@ -299,6 +308,16 @@ export const useAudioRecording = (toast, options = {}) => {
   useEffect(() => {
     const sync = (settings) => {
       void syncDiscordContactReadback(settings);
+      void Promise.resolve(
+        window.electronAPI?.setAutoFocusQuestions?.(
+          settings.autoFocusQuestions !== false &&
+            settings.questionReadbackEnabled !== false &&
+            settings.handsFreeSpokenCommands &&
+            settings.spokenFeedbackEnabled
+        )
+      ).catch((error) =>
+        logger.warn("Could not sync automatic question focus", { error: error?.message })
+      );
     };
     sync(getSettings());
     const unsubscribe = useSettingsStore.subscribe((next, previous) => {
@@ -307,15 +326,23 @@ export const useAudioRecording = (toast, options = {}) => {
         (previous.spokenFeedbackEnabled && !next.spokenFeedbackEnabled);
       const disabledResponse = previous.responseReadbackEnabled && !next.responseReadbackEnabled;
       const disabledDiscord = previous.discordReadbackEnabled && !next.discordReadbackEnabled;
+      const disabledQuestions =
+        previous.questionReadbackEnabled !== false && next.questionReadbackEnabled === false;
       if (disabledAll) invalidateResponseReadback("pending");
       else {
         if (disabledResponse) invalidateResponseReadback("pending", "response");
         if (disabledDiscord) invalidateResponseReadback("pending", "discord");
+        if (disabledQuestions) invalidateResponseReadback("pending", "question");
       }
       const active = activeReadbackRef.current;
       if (
         active &&
-        (disabledAll || (active.kind === "discord" ? disabledDiscord : disabledResponse))
+        (disabledAll ||
+          (active.responseType === "question" && active.kind === "codex"
+            ? disabledQuestions
+            : active.kind === "discord"
+              ? disabledDiscord
+              : disabledResponse))
       ) {
         void window.electronAPI
           ?.stopSpeech?.()
@@ -326,7 +353,9 @@ export const useAudioRecording = (toast, options = {}) => {
       if (
         next.handsFreeSpokenCommands !== previous.handsFreeSpokenCommands ||
         next.spokenFeedbackEnabled !== previous.spokenFeedbackEnabled ||
-        next.discordReadbackEnabled !== previous.discordReadbackEnabled
+        next.discordReadbackEnabled !== previous.discordReadbackEnabled ||
+        next.questionReadbackEnabled !== previous.questionReadbackEnabled ||
+        next.autoFocusQuestions !== previous.autoFocusQuestions
       ) {
         sync(next);
       }
@@ -347,6 +376,7 @@ export const useAudioRecording = (toast, options = {}) => {
       if (scope === "all" || scope === "discord") {
         store.setDiscordReadbackEnabled?.(enabled);
       }
+      if (scope === "all") store.setQuestionReadbackEnabled?.(enabled);
 
       logger.info(
         enabled
@@ -383,6 +413,23 @@ export const useAudioRecording = (toast, options = {}) => {
         .replace(/[.,:!?]/g, " ")
         .replace(/\s+/g, " ")
         .trim();
+      const questionControl = notificationCommand.match(
+        /^command (start|stop) (questions|question focus)$/
+      );
+      if (questionControl) {
+        const enabled = questionControl[1] === "start";
+        const store = useSettingsStore.getState();
+        const focusOnly = questionControl[2] === "question focus";
+        if (focusOnly) store.setAutoFocusQuestions(enabled);
+        else store.setQuestionReadbackEnabled(enabled);
+        await speakFeedback(
+          focusOnly
+            ? `Automatic question focus ${enabled ? "on" : "off"}.`
+            : `Question readback ${enabled ? "on" : "off"}.`,
+          settings
+        );
+        return { discard: true };
+      }
       const notificationMode = {
         "command busy": "message",
         "command message only": "message",
@@ -918,9 +965,11 @@ export const useAudioRecording = (toast, options = {}) => {
           !settings.spokenFeedbackEnabled ||
           !(
             kind === "completion" ||
-            (kind === "discord"
-              ? settings.discordReadbackEnabled
-              : settings.responseReadbackEnabled)
+            (kind === "codex" && entry?.responseType === "question"
+              ? settings.questionReadbackEnabled !== false
+              : kind === "discord"
+                ? settings.discordReadbackEnabled
+                : settings.responseReadbackEnabled)
           )
         ) {
           return generation !== responseReadbackGenerationRef.current ? "skipped" : "pending";
@@ -990,6 +1039,37 @@ export const useAudioRecording = (toast, options = {}) => {
           return "skipped";
         if (cancellation.status) return cancellation.status;
         if (attempt.preempted) return "deferred";
+        let questionFocusPrepared = false;
+        if (
+          kind === "codex" &&
+          entry?.responseType === "question" &&
+          entry.id &&
+          entry.attempt === 1 &&
+          !entry.recovered &&
+          !entry.remoteDelivery &&
+          !entry.speakerRole &&
+          getSettings().autoFocusQuestions !== false
+        ) {
+          try {
+            const prepared = await window.electronAPI?.prepareReadbackQuestion?.(entry.id);
+            questionFocusPrepared = prepared?.success === true;
+          } catch (error) {
+            logger.warn(
+              "Automatic question focus preparation unavailable",
+              { error: error?.message },
+              "clipboard"
+            );
+          }
+        }
+        if (
+          kind === "codex" &&
+          entry?.responseType === "question" &&
+          !(await window.electronAPI?.canReadHandsFreeMessage?.(entry))
+        )
+          return "skipped";
+        if (cancellation.status) return cancellation.status;
+        if (attempt.preempted) return "deferred";
+        if (generation !== responseReadbackGenerationRef.current) return "skipped";
         // Manual capture can start while the live call check is pending.
         const playbackState = audioManagerRef.current?.getState?.();
         if (
@@ -1007,12 +1087,92 @@ export const useAudioRecording = (toast, options = {}) => {
           queue: kind !== "completion",
           interrupt: kind === "completion",
           ...(kind === "completion" ? { backend: "piper-only" } : {}),
-          ...(entry?.speakerRole === "helper" ? { speakerRole: "helper" } : {}),
+          ...(entry?.speakerRole === "helper"
+            ? {
+                speakerRole: "helper",
+                speakerKind: entry.kind,
+                helperSessionId: entry.helperSessionId,
+                speakerName: entry.speakerName,
+              }
+            : {}),
         });
         if (cancellation.status) return cancellation.status;
         if (attempt.preempted) return "deferred";
         if (generation !== responseReadbackGenerationRef.current || result?.skipped)
           return "skipped";
+        if (
+          kind === "codex" &&
+          entry?.responseType === "question" &&
+          entry.id &&
+          entry.attempt === 1 &&
+          !entry.recovered &&
+          !entry.remoteDelivery &&
+          !entry.speakerRole &&
+          result?.success === true
+        ) {
+          const canFocus = () => {
+            const latest = getSettings();
+            return (
+              !cancellation.status &&
+              !attempt.preempted &&
+              generation === responseReadbackGenerationRef.current &&
+              !appServicesShuttingDownRef.current &&
+              !handsFreePausedRef.current &&
+              latest.handsFreeSpokenCommands &&
+              latest.spokenFeedbackEnabled &&
+              latest.questionReadbackEnabled !== false &&
+              latest.autoFocusQuestions !== false
+            );
+          };
+          if (
+            canFocus() &&
+            (await window.electronAPI?.canReadHandsFreeMessage?.(entry)) &&
+            canFocus()
+          ) {
+            let focused = false;
+            if (questionFocusPrepared) {
+              try {
+                const focus = await window.electronAPI?.focusReadbackQuestion?.(entry.id);
+                focused = focus?.success === true;
+                if (!focused)
+                  logger.warn(
+                    "Automatic question focus held",
+                    { reason: focus?.error },
+                    "clipboard"
+                  );
+              } catch (error) {
+                logger.warn(
+                  "Automatic question focus unavailable",
+                  { error: error?.message },
+                  "clipboard"
+                );
+              }
+            }
+            if (
+              !focused &&
+              canFocus() &&
+              (await window.electronAPI?.canReadHandsFreeMessage?.(entry)) &&
+              canFocus()
+            ) {
+              try {
+                await speakFeedback(
+                  "I couldn't select the question's answer box. Please open the question panel.",
+                  getSettings(),
+                  { queue: true, interrupt: false }
+                );
+              } catch (error) {
+                logger.warn(
+                  "Question focus notice unavailable",
+                  { error: error?.message },
+                  "clipboard"
+                );
+              }
+            }
+          }
+        }
+        if (cancellation.status) return cancellation.status;
+        if (attempt.preempted) return "deferred";
+        if (generation !== responseReadbackGenerationRef.current) return "skipped";
         return kind === "completion"
           ? result?.success === true
             ? "read"
@@ -1034,8 +1194,13 @@ export const useAudioRecording = (toast, options = {}) => {
     (text, kind, entry) => {
       if (!text) return;
       const generation = responseReadbackGenerationRef.current;
-      const cancellation =
-        responseReadbackTokensRef.current[kind === "discord" ? "discord" : "response"];
+      const channel =
+        kind === "codex" && entry?.responseType === "question"
+          ? "question"
+          : kind === "discord"
+            ? "discord"
+            : "response";
+      const cancellation = (responseReadbackTokensRef.current[channel] ||= {});
       if (!responseReadbackQueueRef.current) {
         responseReadbackQueueRef.current = createPriorityReadbackQueue({
           run: (item, attempt) =>
@@ -1049,10 +1214,13 @@ export const useAudioRecording = (toast, options = {}) => {
             ),
           isCancelled: (item) =>
             !!item.cancellation.status || item.generation !== responseReadbackGenerationRef.current,
-          interrupt: (item) =>
-            activeReadbackRef.current?.kind === item.kind
+          interrupt: (item) => {
+            if (item.kind === "codex" && item.entry?.responseType === "question" && item.entry.id)
+              window.electronAPI?.reportHandsFreeReadback?.(item.entry, "pending");
+            return activeReadbackRef.current?.kind === item.kind
               ? window.electronAPI?.stopSpeech?.()
-              : undefined,
+              : undefined;
+          },
           complete: ({ entry }, status) => {
             if (entry?.id) window.electronAPI?.reportHandsFreeReadback?.(entry, status);
             if (entry?.completionSpeechId)
@@ -1332,7 +1500,7 @@ export const useAudioRecording = (toast, options = {}) => {
           setPartialTranscript("");
         }
       },
-      onError: (error) => {
+      onError: async (error) => {
         setIsPreparing(false);
         setIsStopping(false);
         if (error?.code === "TRANSCRIPTION_CANCELLED" || error?.code === "REASON_CANCELLED") return;
@@ -1346,6 +1514,27 @@ export const useAudioRecording = (toast, options = {}) => {
         }
         const title = getRecordingErrorTitle(error, t);
         const description = getRecordingErrorDescription(error, t);
+        const latest = getSettings();
+        if (
+          error?.code === "QUESTION_ANSWER_HELD" &&
+          latest.handsFreeSpokenCommands &&
+          latest.spokenFeedbackEnabled &&
+          latest.questionReadbackEnabled !== false &&
+          !handsFreePausedRef.current &&
+          !appServicesShuttingDownRef.current
+        ) {
+          await speakFeedback(
+            "I couldn't confirm the question answer was sent. Please check the question panel before trying again.",
+            latest,
+            { queue: true, interrupt: false }
+          ).catch((speechError) =>
+            logger.warn(
+              "Question answer notice unavailable",
+              { error: speechError?.message },
+              "clipboard"
+            )
+          );
+        }
         if (error?.variant === "default") {
           // Informational outcomes (SCREEN_CONTEXT_SKIPPED after a successful
           // text-only retry) are notices, not failures: no card, no Retry.
@@ -2038,12 +2227,15 @@ export const useAudioRecording = (toast, options = {}) => {
       }
     );
     const disposeCodexReadback = window.electronAPI.onCodexResponseReady?.((payload) => {
-      if (appServicesShuttingDownRef.current || payload?.remoteDelivery) return;
+      if (appServicesShuttingDownRef.current || payload?.remoteDelivery || payload?.recovered)
+        return;
       const settings = getSettings();
       if (
         !settings.handsFreeSpokenCommands ||
         !settings.spokenFeedbackEnabled ||
-        !settings.responseReadbackEnabled ||
+        (payload?.responseType === "question"
+          ? settings.questionReadbackEnabled === false
+          : !settings.responseReadbackEnabled) ||
         handsFreePausedRef.current
       ) {
         return;

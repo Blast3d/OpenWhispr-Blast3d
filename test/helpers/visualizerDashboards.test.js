@@ -64,37 +64,72 @@ function harness(bridge) {
       dashboardTitle: id === "brain" ? "Brain" : id === "openwhispr" ? "OpenWhispr" : id,
     })
   );
+  const window = { openWhisprVisualizer: bridge, addEventListener() {} };
+  const root = element("root");
   vm.runInNewContext(
     fs.readFileSync(
       path.join(__dirname, "../../examples/readback-avatar/dashboard-tabs.js"),
       "utf8"
     ),
     {
-      window: { openWhisprVisualizer: bridge },
-      document: { getElementById: (id) => elements[id], querySelectorAll: () => buttons },
+      window,
+      document: {
+        documentElement: root,
+        getElementById: (id) => elements[id],
+        querySelectorAll: () => buttons,
+      },
     }
   );
-  return { elements, buttons, button: (id) => buttons.find((button) => button.id === id) };
+  return {
+    window,
+    root,
+    elements,
+    buttons,
+    button: (id) => buttons.find((button) => button.id === id),
+  };
 }
 
-test("dashboard tabs switch accessible panels without removing the visualizer canvas or changing playback", () => {
+test("dashboard shortcuts open over the running blob and the Dashboards button toggles them closed", () => {
   const h = harness({ openDashboard() {}, openWorkspaceDashboard() {} });
   const { visualizerTab, dashboardsTab, visualizerWorkspace, dashboardsWorkspace } = h.elements;
-  assert.equal(visualizerTab.attributes.get("aria-selected"), "true");
+  assert.equal(visualizerTab.attributes.get("aria-pressed"), "true");
   assert.equal(dashboardsWorkspace.hidden, true);
   dashboardsTab.click();
-  assert.equal(dashboardsTab.attributes.get("aria-selected"), "true");
+  assert.equal(dashboardsTab.attributes.get("aria-expanded"), "true");
   assert.equal(dashboardsTab.tabIndex, 0);
   assert.equal(visualizerTab.tabIndex, -1);
-  assert.equal(visualizerWorkspace.inert, true);
-  assert.equal(visualizerWorkspace.attributes.get("aria-hidden"), "true");
-  assert.equal(visualizerWorkspace.classList.contains("workspace-inactive"), true);
+  assert.equal(visualizerWorkspace.inert, false, "The blob stays interactive behind the shortcuts");
+  assert.equal(visualizerWorkspace.classList.contains("workspace-inactive"), false);
+  assert.equal(h.root.classList.contains("dashboards-open"), true);
   assert.equal(visualizerWorkspace.hidden, false, "Canvas keeps its layout size while inactive");
   assert.equal(dashboardsWorkspace.hidden, false);
-  visualizerTab.click();
+  dashboardsTab.click();
   assert.equal(visualizerWorkspace.inert, false);
   assert.equal(visualizerWorkspace.classList.contains("workspace-inactive"), false);
   assert.equal(dashboardsWorkspace.hidden, true);
+  assert.equal(dashboardsTab.attributes.get("aria-expanded"), "false");
+  assert.equal(h.root.classList.contains("dashboards-open"), false);
+});
+
+test("the scene controller receives menu transitions while launches stay on the existing bridge", () => {
+  const h = harness({ openDashboard() {}, openWorkspaceDashboard() {} });
+  const transitions = [];
+  let settled = 0;
+  h.window.visualizerDashboardMenu.attach({
+    setOpen: (open) => transitions.push(open),
+    settle: () => settled++,
+  });
+  h.elements.dashboardsTab.click();
+  assert.equal(h.window.visualizerDashboardMenu.open, true);
+  assert.deepEqual(transitions, [true]);
+  h.elements.workspaceTabs.listeners.get("keydown")({
+    key: "Tab",
+    target: h.elements.dashboardsTab,
+  });
+  assert.equal(settled, 1, "Keyboard navigation makes the buttons ready immediately");
+  h.elements.visualizerTab.click();
+  assert.equal(h.window.visualizerDashboardMenu.open, false);
+  assert.deepEqual(transitions, [true, false]);
 });
 
 test("arrow, Home and End keys follow tab keyboard conventions; Escape returns from dashboards", () => {

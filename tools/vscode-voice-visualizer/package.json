@@ -2,7 +2,7 @@
   "name": "openwhispr-voice-visualizer",
   "displayName": "OpenWhispr Voice Visualizer",
   "description": "Dock the OpenWhispr liquid-code voice visualizer in VS Code as an editor tab or side-bar view.",
-  "version": "0.1.3",
+  "version": "0.1.7",
   "publisher": "local-openwhispr",
   "license": "MIT",
   "private": true,
@@ -28,6 +28,11 @@
   },
   "contributes": {
     "commands": [
+      {
+        "command": "openwhispr.voiceVisualizer.openVR",
+        "title": "Open VR",
+        "category": "OpenWhispr"
+      },
       {
         "command": "openwhispr.voiceVisualizer.open",
         "title": "Open Voice Visualizer",
@@ -109,6 +114,12 @@
           "default": "",
           "scope": "application",
           "description": "Folder holding the built visualizer page (index.html, three.min.js, JetBrainsMono.woff2). Empty means the copy bundled with this extension. Useful while developing the visualizer: point it at src/public/readback-visualizer in the OpenWhispr repository. User settings only: a workspace cannot supply the page that gets the bridge."
+        },
+        "openwhisprVisualizer.projectRoot": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "OpenWhispr checkout used by Open VR. Empty uses the configured source page's checkout, the development extension checkout, or ~/openwhispr. Only its fixed tools/vr-visualizer/run.cjs --edge launcher can run; workspace settings cannot override this path."
         }
       }
     }

@@ -131,6 +131,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
   onApprovedContactsChanged: registerListener("approved-contacts-changed", (cb) => () => cb()),
   captureResponseReadbackBaseline: () => ipcRenderer.invoke("capture-response-readback-baseline"),
+  focusReadbackQuestion: (id) => ipcRenderer.invoke("focus-readback-question", id),
+  prepareReadbackQuestion: (id) => ipcRenderer.invoke("prepare-readback-question", id),
+  setAutoFocusQuestions: (enabled) => ipcRenderer.invoke("set-auto-focus-questions", enabled),
   readLatestTargetResponse: (baseline, options) =>
     ipcRenderer.invoke("read-latest-target-response", baseline, options),
   startDiscordContactReadback: () => ipcRenderer.invoke("start-discord-contact-readback"),

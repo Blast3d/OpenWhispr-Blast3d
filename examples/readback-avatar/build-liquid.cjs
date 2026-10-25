@@ -16,9 +16,10 @@ const audioWithCaptions=audio
   .replace(captionFunction,'  function setCaption(text, title, buffer) {\n    subtitleFlight.start(text, buffer, playStart);\n  }\n\n  let tbuf')
   .replace("[['level', 'Level'], ['open', 'Open'], ['wide', 'Wide'], ['round', 'Round'], ['hiss', 'Hiss']]","[['level', 'Pulse'], ['open', 'Flow'], ['wide', 'Upper'], ['round', 'Lower'], ['hiss', 'Spark']]");
 const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.js'))
-  .replace('__SPEAKERS__',()=>read('speaker-state.js')+'\n'+read('speaker-visuals.js'))
+  .replace('__SPEAKERS__',()=>read('worker-orbits.js')+'\n'+read('speaker-state.js')+'\n'+read('speaker-visuals.js'))
   .replace('__AUDIO__',()=>audioWithCaptions)
-  .replace('__SUBTITLES__',()=>read('subtitle-timing.js')+'\n'+read('subtitle-flight.js'))
+  .replace('__SUBTITLES__',()=>read('surface-sampler.js')+'\n'+read('subtitle-timing.js')+'\n'+read('subtitle-flight.js'))
+  .replace('__DASHBOARD_ORBIT__',()=>read('dashboard-orbit.js'))
   .replace('__ACTIVITY__',()=>read('activity-console.js'))
   .replace('__CONTROLS__',()=>read('control-state.js'));
 new Function(liquid);

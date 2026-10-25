@@ -27,10 +27,12 @@ function completionQuestion(entry) {
   if (!Array.isArray(args?.questions) || !args.questions.length || args.questions.length > 10)
     return null;
   const parts = [];
+  let prompt = "";
   for (const question of args.questions) {
     if (!question || typeof question !== "object") return null;
     const title = question.question ?? question.title;
     if (typeof title !== "string" || !title.trim()) return null;
+    if (!prompt) prompt = title.trim();
     parts.push(title.trim());
     if (Array.isArray(question.options)) {
       for (const option of question.options) {
@@ -42,7 +44,7 @@ function completionQuestion(entry) {
   }
   const text = parts.join("\n").trim();
   if (text.length > 100000) return null;
-  return { id: payload.call_id, text };
+  return { id: payload.call_id, text, prompt, count: args.questions.length };
 }
 
 module.exports = { completionQuestion };

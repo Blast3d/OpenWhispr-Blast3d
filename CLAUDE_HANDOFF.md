@@ -1,5 +1,245 @@
 # OpenWhispr fork handoff
 
+## Publication checkpoint, October 24, 2026 Mountain
+
+This checkpoint includes the shared-scene PCVR world and launcher, spatial
+panels/code rain/browser surface, opt-in VR recording, stable helper identities
+with one-minute idle recall, floating dashboard shortcuts, caption timing, and
+the spoken Codex question preparation/focus/answer workflow. The mirrored Pimax
+development guidance and regression coverage are included. Runtime recordings,
+private launch credentials, contact registries and orchestration evidence remain
+outside Git.
+
+Fresh validation used Node 24.22.1 LTS with npm 12.2.1 from the canonical Windows
+project path. The full `npm.cmd test` run passed 5,981 tests with zero failures,
+266 skips and one TODO. `quality-check`, `i18n:check`, `build:renderer`, `vr:build`,
+the native recorder build, and `git diff --check` passed. Lint reported 17
+warnings and zero errors. The VR build retained the desktop shader fingerprints
+and original audio analyser; both lint and formatting exclude the unchanged
+vendored VR Three.js bundle, matching the desktop bundle. Headset, controller
+and microphone acceptance limits remain documented in the entries below.
+
+## Open VR shortcut and one-minute worker recall, October 24, 2026 Mountain
+
+Jacob's latest request supersedes the earlier indefinitely-detached helper policy:
+workers now begin recall after60seconds idle following completion, never during
+speech. A fresh invocation cancels recall; same identity/body/palette/resources
+are reused. Normal return uses the existing1.1sdivision path, sharing the corridor
+for simultaneous transitions; reduced motion hides at the deadline. The clock is
+monotonic and independent of Idle motion. Expired unformed births stay hidden.
+The shared speaker modules cover desktop, Electron, VS Code and VR. Focused fake
+clock tests cover independent deadlines, renewal, reset, quiet motion and bursts.
+
+The normal VSCode visualizer now has an Open VR button and OpenWhispr: Open VR
+command. Its extension-local action starts the fixed Windows node/run.cjs --edge
+launcher with a validated application project root, no webview-controlled path.
+An atomic startup lock and private current-host metadata reuse a healthy matching
+host; launch capabilities stay in the existing private perinstance file. No
+Electron restart or new browser access to its bearer is introduced. Extension
+version0.1.7 must be activated after installing and reopening its page.
+
+## VR recorder, Firefox panel and Space Invaders, October 24, 2026 Mountain
+
+The latest separate VR build adds Record VR / Stop recording on all spatial menu
+pages and the PC companion. It records background OpenVR left-eye video,
+playback from all application endpoints, and the Windows default recording
+microphone, then aligns/mixes audio into a local H.264/AAC MP4. Capture begins
+only by explicit action. Output is `output/vr-recordings/`; source/native helpers
+live under `tools/vr-visualizer/`, with ignored cached builds under
+`output/vr-recorder-bin/`. Normal Windows VR launch builds changed helpers using
+installed MSVC. No meeting capture, readback timing, driver or runtime setting
+is changed. Each recording is capped at30minutes; stop/logout/host shutdown and
+a15second page heartbeat loss finalize through the bounded owned-job path.
+
+A real25.042second1600x1342/24fps HMD MP4 saved with stereoAAC48k and nonzero
+decoded audio; separate real synthetic FFmpeg checks retained both source tones.
+The actual Windows default mic was SteelSeries Sonar; its standalone short WAVs
+were valid but silent, so intelligible microphone speech remains manual acceptance.
+The exact run is `.orchestration/vr-recorder-audio-20261024T215821Z-f3adb28f/`.
+
+The fourth menu page, Play and browser, exposes the actual live Firefox client
+window as a movable/resizable panel, Dock/Undock placement, bounded ray/scroll/key
+input, and capture-only close. Existing-only native capture succeeded at1280x696
+from3840x2088,47-55ms for eight subsequent PrintWindow frames. WGC fallback
+compiled but was not used in that sample. Native input and VR performance remain
+manual acceptance. CUA cannot automate Windows Firefox due unsupported URL policy
+enforcement; do not route around that restriction for browser UI validation.
+
+Space Invaders uses the actual shared blob as the player on a fixed X/Y plane,
+right-hand displacement and held-trigger shooting. It has bounded pools,
+55aliens,64projectiles, lives/score/waves, tracking/UI pause and menu return/restart.
+The Claude panel also has the exact desktop Clawd shape/color with gentle bounded
+animation. Latest Edge activation on port49814 showed Exit VR, VR view recentered,
+and enabled Record VR. User acceptance of the new features remains separate.
+All changes remain local and uncommitted; preserve the larger dirty tree.
+
+## Grip panels, surrounding rain and spatial letter flights, October 24, 2026 Mountain
+
+The local VR build now supports ray-pick + grip movement/rotation and two-grip
+uniform resizing for world panels, with no-jump release and cancellation on
+tracking/session loss. Codex/Claude panels have distinct green/red accents.
+Rain surrounds the recentered viewer through 360 degrees (3–12 m, 8,192 fixed
+glyphs), with brighter green/red cores and glyph-shaped glow. A separate fixed
+192-glyph pool renders activity/subtitle flights in world space. The VR builder
+hooks the existing subtitle pre-arrival plan; speech/reveal timing and desktop
+blob shader fingerprints are unchanged. Same-text caption reflow and other-hand
+slider/grip overlap have regression checks.
+
+Verification: 153 focused checks passed, zero failed, one Windows symlink skip;
+build, scoped lint and diff check passed. Isolated real WebGL linked all four
+programs with no errors and retained stable renderer resource counts across
+120 renders. Previews and evidence are in
+`.orchestration/vr-spatial-panels-20261024T205822Z-1a208f50/review/`.
+Actual Pimax grip feel, two-hand ergonomics, brightness and headset performance
+still require user acceptance. Reload/reopen the built VR page to activate it.
+Changes are local; no commit or push. Preserve the separate question-routing
+and microphone-delivery work; this change does not establish a voice-input fix.
+
+## Live VR follow-up, October 24, 2026 Mountain
+
+Jacob confirmed the code-derived world looks right inside the Dream Air after
+entering through Edge with Tab/Enter. His latest correction identifies the
+launch destination as VS Code's embedded browser; earlier Firefox attribution
+is superseded. The actual SteamVR left-eye image was captured
+at 6044 x 5072 using the background compositor API while Edge retained scene
+focus; evidence is in the exact `vr-visualizer-orbits-20261024T172317Z-750f942d`
+run's deliverables. No mirror window or browser automation was used.
+
+Earlier notes associated the handoff failure with Firefox and the host's
+`401 cookie_missing` record. Preserve those original dated captures/logs without
+relabeling them; they do not establish the latest corrected launch destination.
+`npm.cmd run vr:edge` now opens fixed `msedge.exe` directly; the companion
+`tools/vr-visualizer/Open VR in Edge.cmd` runs it. Embedded viewers or browsers
+without immersive support are gated before a new bootstrap is consumed. Jacob
+confirmed Recenter and the controller pointer work, while readback failed. Protocol v2
+removes the cookie transport dependency. It pairs two explicit header credentials
+in bounded origin-scoped localStorage, keeps the app bearer server-side, and
+preserves exact loopback Host/origin checks and server expiry. Both browser
+credentials are script-readable; they are not independent factors or an HttpOnly
+boundary. A saved valid pairing is checked before a launch link is spent again.
+The capability gate offers a user-click external Edge handoff with the complete URL.
+Native readback emits valid WAVs, and XR passes preserve speech uniforms. The
+world menu exposes bounded readback diagnostics. Verify the v2 live connection
+before claiming the recurring readback failure is fixed. The latest focused
+check has 94 passes, zero failures and one environment skip. A separate real
+Chromium run observed voice `playing` and 99 caption characters; this is not
+proof of the user's Edge/headset readback. The latest direct Edge launch paired
+and connected, but initial idle/audio-context status before a user gesture is
+not a voice acceptance result.
+
+The implemented controls add Recenter on all three menu pages and beside Enter VR,
+plus a controller ray/target dot that draws over the menu. Recenter follows head
+position/yaw, aligns the actual blob center and eye height, preserves an upright
+floor and leaves camera/controller tracking unchanged. Jacob confirmed the new
+alignment and pointer visibility in the headset. Preserve
+original reviewed captures; later checks use separately named evidence. Close
+hides the menu but keeps a Menu handle and companion reopen control. World and
+panels adds fixed-pool voice-reactive code rain with on/off/density, independent
+read-only Codex/Claude history, and a clickable/scrolled Project explorer. Its
+UTF-8 reads are workspace-confined, capped at 256 KiB and apply named credential,
+generated/dependency/state exclusions. Hide all panels leaves the Menu handle.
+
+## Persistent workers and separate VR world, October 24, 2026 Mountain
+
+Helper visuals now retain stable worker identities across clips. Each emerges
+once, stays out in a separate orbit after speech, and is reused on the next
+invocation. No idle expiry or absorption timer runs. The shared source covers
+the desktop/Electron/VS Code page and the separate VR build. Reset workers in
+the VR menu, or reload/close the page, to clear them. Resources grow with distinct
+identities; mutable uniforms/plucks are independent and immutable buffers/textures
+are shared. Unknown legacy helper events use one stable fallback body.
+
+`npm.cmd run vr` builds and hosts a separate WebXR world from the exact desktop
+Three.js r128 code blob and shader sources. Start OpenWhispr normally, open the
+printed private link manually in Chrome/Edge within five minutes, then choose
+Enter VR. The spatial menu currently exposes visualizer controls, dashboard
+actions and worker reset. It does not yet attach skills or reproduce every
+Electron Hands Free switch. The Unreal spike was not selected because its
+circles did not reproduce the approved code blob.
+
+Piper remains the sole audible source; the VR browser analyzes its muted copy.
+The app's loopback bearer stays server-side behind a separate browser session.
+No runtime switch, driver setting change or LAN listener is introduced.
+Controller/hand behavior, stereo rendering, comfort and headset frame times
+remain real Dream Air acceptance work. Synthetic scene/session/HTTP tests do
+not establish those outcomes. See `docs/VR_DEVELOPMENT.md` and the exact run
+`.orchestration/vr-visualizer-orbits-20261024T172317Z-750f942d/` for current details.
+Changes are local; preserve the existing dirty work and question-routing fixes.
+
+## Spoken questions and automatic voice answers, October 24, 2026 Mountain
+
+Fresh structured Codex clarification questions now enter the normal Piper and
+visualizer queue, introduced by **"Question for you. Please answer."** Readback
+and automatic question focus have independent default-on preferences under
+General > Hands free and Read back. Voice opt-outs are `command stop questions`
+and `command stop question focus`; replace stop with start to re-enable them.
+
+The Windows VS Code route binds the raw prompt, single visible card, native
+window, foreground, current reading attempt and preferences before focusing
+after playback. Failed eligible routes hold dictation instead of falling back
+to ordinary chat. UIA placeholder text cannot establish an existing draft;
+automatic paste appends while preserving actual text. Historical/helper/replayed
+questions never take automatic focus. The explicit manual question command
+retains fill-without-send behavior. The user requested automatic filling and
+submission for automatic routes; its final live acceptance is recorded below.
+
+The first live tests exposed a non-Code captured window and then a placeholder
+misclassified as a draft. The third restart selected the exact question field,
+re-armed OpenWhispr listening, and pasted the user's spoken answer there. Codex's
+native Dictate uses an independent recording with explicit stop; this workflow
+keeps the established OpenWhispr capture instead.
+
+Automatic submission passed the restarted-app Alpha test: actual STT, verified
+field paste, one guarded Enter, question closure and the returned Alpha reply.
+Verification: 179 focused and 5,723 full-suite tests passed (265 skipped, one
+TODO), plus type checking, renderer build, i18n and scoped lint (existing warnings).
+Details are in
+`.orchestration/spoken-question-routing-20261024T161703Z-061cd42d/`.
+Local work only; no commit or push. Preserve the separate visualizer changes
+and the mirrored Pimax PCVR development skill in this dirty worktree.
+
+## Floating dashboard buttons, October 23, 2026 Mountain
+
+The shared visualizer now lifts dashboard shortcuts from its liquid surface,
+then fixes their screen positions for reliable clicks. Dashboards toggles the
+menu; Visualizer or Escape folds it back. Existing browser/control-panel launch
+actions are reused. Narrow views use two arcs, short views a scrollable grid;
+keyboard navigation and reduced motion are supported. Settled targets stay
+fixed through main/helper speech, camera zoom and dragging. The shared CPU
+surface sampler preserves the former subtitle-flight calculation exactly.
+
+Extension 0.1.5 is packaged and installed locally; its page hash matches the
+built source. It includes the pending caption changes below. Activate the new
+extension with **Restart Extensions** in VS Code, then reopen the Visualizer.
+Reopen the desktop Visualizer to load its new page. The existing user panel was
+not reloaded or claimed as live-verified during this turn.
+
+Validation: 172 focused tests passed; browser layout checks covered nine sizes
+plus a tiny scrollable panel, keyboard access and WebGL fallback. Muted sandboxed
+Electron checks exercised all eight preload launch selectors with the launcher
+stubbed, and opened the menu during main/helper synthetic readback without
+overlap or moving click targets. All 606 old/new surface samples matched with
+zero difference. Evidence and previews: `output/playwright/dashboard-orbit/`.
+These local changes are not committed or pushed; no headset listening claim.
+
+## Long-readback caption timing, October 23, 2026 Mountain
+
+Local changes on `main` fix punctuation anchors drifting into later sentences.
+The shared visualizer now aligns sentence starts with Piper's zero-PCM padding
+when counts agree, and bounds fallback/within-sentence pause matching. Words
+within each sentence still use estimated waveform timing. No speech routing,
+voice, queue or approved visual effect changed.
+
+Extension 0.1.4 is packaged and installed locally. VS Code is showing **Restart
+Extensions**; use it after this Codex turn to activate the new version and page.
+The existing panel has not been claimed as updated. All 189 focused tests passed,
+as did 16 muted native-renderer cases using real local Piper WAVs at 96 kHz.
+For the controlled 74-78 second passage, maximum sentence-start lag fell from
+about 3 seconds (Lessac) / 8.7 seconds (Ryan) to below 0.10 seconds for both.
+Evidence is in `output/visualizer-caption-sync-1792813032003/`; recordings use
+synthetic text. A real long-readback listening check remains separate. These
+new caption changes are not committed or pushed.
+
 ## Merge preparation, October 24, 2026 UTC
 
 The October 23 voice, composer and dashboard work below is committed. The branch

@@ -1,40 +1,47 @@
   const speakerVisuals=(()=>{
-    const state=createSpeakerState(palettes,reduced);
     const root=new THREE.Group();scene.add(root);root.add(rig,nucleus);
-    const helperGeometry=new THREE.BufferGeometry();
-    for(const [name,attribute] of Object.entries(geometry.attributes)) {
-      if(name!=='aPluckedAt')helperGeometry.setAttribute(name,attribute);
-    }
-    const uniformCopies=new Map(),objectCopies=new Map();
-    function copyUniform(original) {
-      if(!uniformCopies.has(original)) {
-        const value=original.value;
-        uniformCopies.set(original,{value:value?.isColor?value.clone():value});
-      }
-      return uniformCopies.get(original);
-    }
-    function copyObject(original) {
-      const copy=original.clone(false);objectCopies.set(original,copy);
-      if(original.material) {
-        // Keep the depth target and atlas textures shared; only mutable values are separate.
-        const material=original.material;
-        copy.material=new THREE.ShaderMaterial({
-          vertexShader:material.vertexShader,fragmentShader:material.fragmentShader,defines:{...material.defines},
-          transparent:material.transparent,depthWrite:material.depthWrite,depthTest:material.depthTest,
-          blending:material.blending,side:material.side,colorWrite:material.colorWrite,
-          uniforms:Object.fromEntries(Object.entries(original.material.uniforms).map(([key,value])=>[key,copyUniform(value)])),
-        });
-      }
-      if(original===glyphs||original===glow)copy.geometry=helperGeometry;
-      for(const child of original.children)copy.add(copyObject(child));
-      return copy;
-    }
-    const helperRoot=copyObject(root);scene.add(helperRoot);helperRoot.visible=false;
-    const helperUniforms=Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)]));
     const main={root,rig,geometry,uniforms,glyphs,glow,mask,nucleus,orbits};
-    const helper={root:helperRoot,rig:objectCopies.get(rig),geometry:helperGeometry,uniforms:helperUniforms,
-      glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
-      nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits)};
+    const helpers=[],workers=new Map(),resetListeners=new Set(),baseFar=camera.far;
+    function makeHelper(id,name) {
+      const helperGeometry=new THREE.BufferGeometry();
+      for(const [key,attribute] of Object.entries(geometry.attributes)) {
+        if(key!=='aPluckedAt')helperGeometry.setAttribute(key,attribute);
+      }
+      const plucked=new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(-100),1);
+      plucked.setUsage(THREE.DynamicDrawUsage);helperGeometry.setAttribute('aPluckedAt',plucked);
+      const uniformCopies=new Map(),objectCopies=new Map();
+      function copyUniform(original) {
+        if(!uniformCopies.has(original)) {
+          const value=original.value;
+          uniformCopies.set(original,{value:value?.isColor?value.clone():value});
+        }
+        return uniformCopies.get(original);
+      }
+      function copyObject(original) {
+        const copy=original.clone(false);objectCopies.set(original,copy);
+        if(original.material) {
+          // Immutable geometry and textures are shared; every worker owns mutable values.
+          const material=original.material;
+          copy.material=new THREE.ShaderMaterial({
+            vertexShader:material.vertexShader,fragmentShader:material.fragmentShader,defines:{...material.defines},
+            transparent:material.transparent,depthWrite:material.depthWrite,depthTest:material.depthTest,
+            blending:material.blending,side:material.side,colorWrite:material.colorWrite,
+            uniforms:Object.fromEntries(Object.entries(original.material.uniforms).map(([key,value])=>[key,copyUniform(value)])),
+          });
+        }
+        if(original===glyphs||original===glow)copy.geometry=helperGeometry;
+        for(const child of original.children)copy.add(copyObject(child));
+        return copy;
+      }
+      const helperRoot=copyObject(root);scene.add(helperRoot);helperRoot.visible=false;
+      const helper={id,name,index:helpers.length,state:createSpeakerState(palettes,reduced),
+        root:helperRoot,rig:objectCopies.get(rig),geometry:helperGeometry,
+        uniforms:Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)])),
+        glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
+        nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits),uniformCopies,objectCopies,
+        updatedAt:performance.now()};
+      helpers.push(helper);workers.set(id,helper);return helper;
+    }
     // One reusable sleeve joins the two code surfaces until its waist closes.
     const neckRoot=new THREE.Group();scene.add(neckRoot);neckRoot.visible=false;
     const neckValues=[],neckChars=[],neckSeeds=[],neckIndices=[];
@@ -117,71 +124,132 @@
     for(const object of [neckMask,neckGlow,neckGlyphs]){object.frustumCulled=false;neckRoot.add(object);}
     const axis=new THREE.Vector3(),side=new THREE.Vector3(),up=new THREE.Vector3(),forward=new THREE.Vector3(0,0,1);
     const energyKeys=['uPulse','uFlow','uSpark','uSpikeEnergy','uNucleusPulse'];
-    let suppressMainSpeech=false;
-    function begin(role,id,offset=0) {
+    let suppressMainSpeech=false,activeHelper=null,orbitClock=0;
+    function begin(role,id,offset=0,identity) {
+      offset=Number.isFinite(offset)?Math.max(0,offset):0;
       suppressMainSpeech=role==='helper';
-      state.begin(role,id,'#'+uniforms.uColor.value.getHexString(),offset);
+      activeHelper?.state.end();activeHelper=null;
+      if(role!=='helper')return;
+      const workerId=typeof identity?.id==='string'&&identity.id.trim()&&identity.id.length<=256?identity.id:'helper:unknown';
+      let helper=workers.get(workerId);
+      if(!helper) {
+        helper=makeHelper(workerId,typeof identity?.name==='string'?identity.name.slice(0,80):'Worker');
+      } else {
+        const now=performance.now();
+        helper.state.update(Math.max(0,(now-helper.updatedAt)/1000),{recall:false});helper.updatedAt=now;
+      }
+      if(!helper.state.present)helper.state.wait=0;
+      helper.state.begin('helper',workerId,'#'+uniforms.uColor.value.getHexString(),offset);
+      activeHelper=helper;
     }
     let lastUpdate=performance.now();
     function update() {
-      const now=performance.now();
-      state.update((now-lastUpdate)/1000);lastUpdate=now;
-      state.ensureContrast('#'+uniforms.uColor.value.getHexString());
-      for(const [original,copy] of uniformCopies) {
-        if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
+      const now=performance.now(),elapsed=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
+      if(!reduced&&$('motion').checked)orbitClock+=elapsed;
+      const mainColor='#'+uniforms.uColor.value.getHexString();
+      const envelope=workerSurfaceRadius({morph:uniforms.uMorph.value,response:$('response').value/100,
+        spikes:uniforms.uSpikes.value,size:uniforms.uSize.value});
+      const mainRadius=envelope*1.1;
+      const birthRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,
+        response:suppressMainSpeech?0:Math.max(uniforms.uPulse.value,uniforms.uFlow.value,uniforms.uSpark.value),
+        spikeEnergy:suppressMainSpeech?0:uniforms.uSpikeEnergy.value,
+        spikes:uniforms.uSpikes.value,size:uniforms.uSize.value})*1.1;
+      let forming=null;
+      const pendingBirth=helpers.find(helper=>helper.state.present&&helper.state.progress===0&&(helper.state.idleUntil===null||helper.state.idleUntil>now))||null;
+      let transition=helpers.find(helper=>helper.state.recalling||helper.state.progress>0&&helper.state.progress<1)||pendingBirth;
+      for(const helper of helpers) {
+        const elapsed=Math.max(0,(now-helper.updatedAt)/1000);
+        // Birth and return reuse one corridor; a renewed invocation can reverse it safely.
+        if(transition&&transition!==helper&&helper.state.progress===0)helper.state.wait=Math.max(helper.state.wait,elapsed);
+        helper.state.update(elapsed,{recall:reduced||transition===helper||!transition});helper.updatedAt=now;
+        const moving=helper.state.recalling||helper.state.progress>0&&helper.state.progress<1;
+        if(transition===helper&&!moving)transition=pendingBirth!==helper&&pendingBirth?.state.present?pendingBirth:null;
+        if(!transition&&moving)transition=helper;
+        helper.state.ensureContrast(mainColor);
+        if(!forming&&helper.state.progress>0&&helper.state.progress<1)forming=helper;
+        for(const [original,copy] of helper.uniformCopies) {
+          if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
+        }
+        helper.uniforms.uColor.value.set(helper.state.palette.color);
+        helper.uniforms.uHighlight.value.set(helper.state.palette.highlight);
+        for(const [original,copy] of helper.objectCopies)copy.quaternion.copy(original.quaternion);
+        if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
       }
-      helperUniforms.uColor.value.set(state.palette.color);
-      helperUniforms.uHighlight.value.set(state.palette.highlight);
-      for(const [original,copy] of objectCopies)copy.quaternion.copy(original.quaternion);
-      const split=state.split,portrait=camera.aspect<1,division=state.division;
+      const division=forming?.state.division;
       const consoleOffset=innerWidth>=980&&(!$('activityPanel').hidden||!$('claudeActivityPanel').hidden)?.85:0;
-      root.position.set(consoleOffset+(portrait?-.18*split:-.72*split),portrait?.68*split:0,0);
-      const stretch=.10*division.stretch;
-      root.scale.set(portrait?1-stretch*.45:1+stretch,portrait?1+stretch:1-stretch*.45,1-stretch*.25);
-      axis.set(portrait?.9:2.77,portrait?-2.23:.26,.15);
-      const distance=axis.length();axis.normalize();
-      helperRoot.position.copy(root.position).addScaledVector(axis,1.18+(distance-1.18)*split);
-      const helperScale=.04+.41*division.growth;
-      helperRoot.scale.setScalar(helperScale);
-      helperRoot.visible=split>0;
-      helperUniforms.uModelScale.value=helperRoot.scale.x;
-      const daughterRadius=1.27*helperScale;
-      neckRoot.visible=division.neck>0&&split>0;
-      neckUniforms.uStart.value.copy(root.position).addScaledVector(axis,.96*(1+stretch));
-      neckUniforms.uEnd.value.copy(helperRoot.position).addScaledVector(axis,-daughterRadius*.55);
-      side.crossVectors(forward,axis).normalize();up.crossVectors(axis,side);
-      neckUniforms.uSide.value.copy(side);neckUniforms.uUp.value.copy(up);
-      neckUniforms.uShoulders.value.set(.46,daughterRadius*.64);
-      neckUniforms.uWaist.value=division.waist;
-      neckUniforms.uOpacity.value=division.neck;
-      neckUniforms.uDaughterColor.value.copy(helperUniforms.uColor.value);
-      neckUniforms.uDaughterHighlight.value.copy(helperUniforms.uHighlight.value);
-      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
-      if(state.role!=='helper')for(const key of energyKeys)helperUniforms[key].value=0;
-      // Frame the two bodies above the enlarged caption band, including speech spikes.
-      if(split>0) {
-        const halfHeight=Math.tan(THREE.MathUtils.degToRad(16));
-        // Reserve extra reach from control limits, never the current syllable's energy.
-        const response=$('response').value/100;
-        const extraSpike=.45*1.75*Math.max(0,uniforms.uSpikes.value*(1.1+.65*response)-1.75);
-        const extraSurface=.45*.7*Math.max(0,uniforms.uMorph.value*(1+.45*response)-1.45);
-        const extraReach=extraSpike+extraSurface;
-        const fitted=portrait?Math.max(10.8, (2.45+extraReach)/(halfHeight*camera.aspect)):
-          (3.85+consoleOffset+extraReach)/(halfHeight*camera.aspect);
-        camera.position.z=Math.max(camera.position.z,restingCameraDistance+(fitted-restingCameraDistance)*split);
-        helperUniforms.uCameraScale.value=uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
+      root.position.set(consoleOffset,0,0);
+      const stretch=.10*(division?.stretch||0);
+      root.scale.set(1-stretch*.45,1+stretch,1-stretch*.25);
+      let lastVisibleIndex=-1;
+      for(const helper of helpers) {
+        const point=workerOrbitPosition(helper.index,orbitClock,helper.state.progress,mainRadius,true,birthRadius);
+        helper.root.position.set(root.position.x+point.x,root.position.y+point.y,root.position.z+point.z);
+        const scale=Math.min(.45,WORKER_ORBIT.helperRadius/envelope)*(.04+.96*helper.state.division.growth);
+        helper.root.scale.setScalar(scale);helper.root.visible=helper.state.progress>0;
+        if(helper.root.visible)lastVisibleIndex=Math.max(lastVisibleIndex,helper.index);
+        helper.uniforms.uModelScale.value=scale;
       }
+      neckRoot.visible=!!division&&division.neck>0;
+      if(neckRoot.visible) {
+        axis.copy(forming.root.position).sub(root.position);
+        if(axis.lengthSq()<.0001)axis.set(0,0,1);else axis.normalize();
+        const daughterRadius=1.27*forming.root.scale.x;
+        neckUniforms.uStart.value.copy(root.position).addScaledVector(axis,.96*(1+stretch));
+        neckUniforms.uEnd.value.copy(forming.root.position).addScaledVector(axis,-daughterRadius*.55);
+        side.crossVectors(forward,axis);
+        if(side.lengthSq()<.0001)side.set(1,0,0);else side.normalize();
+        up.crossVectors(axis,side);
+        neckUniforms.uSide.value.copy(side);neckUniforms.uUp.value.copy(up);
+        neckUniforms.uShoulders.value.set(.46,daughterRadius*.64);
+        neckUniforms.uWaist.value=division.waist;neckUniforms.uOpacity.value=division.neck;
+        neckUniforms.uDaughterColor.value.copy(forming.uniforms.uColor.value);
+        neckUniforms.uDaughterHighlight.value.copy(forming.uniforms.uHighlight.value);
+      }
+      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
+      if(lastVisibleIndex>=0) {
+        const metrics=workerOrbitMetrics(mainRadius),lastBand=Math.floor(lastVisibleIndex/WORKER_ORBIT.slots);
+        const radius=metrics.radius+lastBand*metrics.band+WORKER_ORBIT.radialDrift,body=WORKER_ORBIT.helperRadius;
+        const halfHeight=Math.tan(THREE.MathUtils.degToRad(16)),horizontal=halfHeight*camera.aspect;
+        let fitted=Math.max(radius*Math.sqrt(1+1/(horizontal*horizontal))+body*(1+1/horizontal)+Math.abs(consoleOffset)/horizontal,
+          radius+body+(body+WORKER_ORBIT.depthDrift+.8)/halfHeight);
+        for(const helper of helpers)if(helper.root.visible&&helper.state.progress<1) {
+          const p=helper.root.position;
+          fitted=Math.max(fitted,p.z+body+Math.max((Math.abs(p.x)+body)/horizontal,(Math.abs(p.y)+body+.8)/halfHeight));
+        }
+        camera.position.z=Math.max(camera.position.z,fitted);
+        const far=Math.max(40,camera.position.z+radius+body+10);
+        if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
+        uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
+        for(const helper of helpers)helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value;
+      } else if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
       scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
     }
     function depthPass(depth) {
-      for(const speaker of [main,helper]) {
-        speaker.glyphs.visible=speaker.glow.visible=speaker.nucleus.visible=speaker.orbits.visible=!depth;
+      for(const speaker of [main,...helpers]) {
+        speaker.glyphs.visible=speaker.glow.visible=!depth;
+        // Quiet workers keep their code bodies, not invisible inner-effect draws.
+        speaker.nucleus.visible=speaker.orbits.visible=!depth&&speaker.uniforms.uNucleusPulse.value>.008;
         speaker.mask.visible=depth;
       }
       neckGlyphs.visible=neckGlow.visible=!depth;neckMask.visible=depth;
     }
-    return {main,helper,begin,end:()=>state.end(),update,depthPass,
-      get active(){return state.role==='helper'?helper:main;},
+    function reset() {
+      for(const helper of helpers) {
+        helper.state.reset();helper.root.visible=false;
+        scene.remove(helper.root);
+        // Detach shared attributes before disposal so the renderer retains the main body's buffers.
+        for(const key of Object.keys(helper.geometry.attributes))if(key!=='aPluckedAt')helper.geometry.deleteAttribute(key);
+        helper.geometry.dispose();
+        for(const copy of helper.objectCopies.values())copy.material?.dispose();
+      }
+      helpers.length=0;workers.clear();activeHelper=null;neckRoot.visible=false;
+      camera.far=baseFar;camera.updateProjectionMatrix();
+      for(const listener of resetListeners)listener();
+    }
+    return {main,helpers,neck:{root:neckRoot,uniforms:neckUniforms},begin,end:()=>{activeHelper?.state.end();activeHelper=null;},update,depthPass,reset,
+      onReset(listener){resetListeners.add(listener);return()=>resetListeners.delete(listener);},
+      get helper(){return helpers[0]||null;},
+      get active(){return activeHelper||main;},
       get suppressMainSpeech(){return suppressMainSpeech;},
     };
   })();

@@ -5,11 +5,19 @@ can sit in the same tab group as your Claude Code or Codex chat. It follows the 
 Piper readback (spikes, nucleus and flying subtitles), Codex and Claude Code activity, and your saved
 controls. **Controls → Open dashboard** brings the OpenWhispr control panel to the front.
 
-The **Dashboards** tab has shortcuts for Brain, Orchestrator, Usage, Tasks,
+Press **Open VR** in the visualizer to open the VR world in Edge, then choose
+**Enter VR** there. The Command Palette also has **OpenWhispr: Open VR**. The
+shortcut reuses a running VR host when available and works independently of the
+Electron feed. It needs the OpenWhispr checkout and installed Windows Node.js.
+
+Press **Dashboards** to lift shortcuts from the blob into steady clickable
+positions around it. Shortcuts cover Brain, Orchestrator, Usage, Tasks,
 Contributions, Experiments, System map, and OpenWhispr. Workspace dashboards open
 in your browser and start their local service when needed; OpenWhispr opens its
-control panel. Return to **Visualizer** without restarting its animation or
-readback. Arrow keys switch tabs; Escape returns from Dashboards.
+control panel. Press **Dashboards** again, **Visualizer**, or Escape to fold the
+buttons back into the blob. Arrow keys move between the view buttons; Tab moves
+into the shortcuts. Reduced motion skips the flying transition, and short panels
+use a scrollable layout. Readback continues while the menu is open.
 
 The page is the same bundled visualizer the app opens in its own window
 (`src/public/readback-visualizer/`), unchanged. The extension only replaces the Electron preload
@@ -27,7 +35,7 @@ bridge with a `postMessage` bridge.
 ```powershell
 cd tools\vscode-voice-visualizer
 npm run package                     # copies the built page into media/page and builds dist\*.vsix
-code --install-extension dist\openwhispr-voice-visualizer-0.1.3.vsix
+code --install-extension dist\openwhispr-voice-visualizer-0.1.7.vsix
 ```
 
 Use `cursor --install-extension` for Cursor. Reload the window afterwards. To uninstall:
@@ -38,6 +46,7 @@ Use `cursor --install-extension` for Cursor. Reload the window afterwards. To un
 | Command (Command Palette) | What it does |
 | --- | --- |
 | **OpenWhispr: Open Voice Visualizer** | Opens (or reveals) the tab in the group set by `viewColumn` |
+| **OpenWhispr: Open VR** | Opens the VR world in Edge; choose Enter VR in that page |
 | **OpenWhispr: Open Voice Visualizer to the Side** | Opens it beside the current editor |
 | **OpenWhispr: Show Voice Visualizer in the Side Bar** | Turns on the side-bar view and focuses it |
 | **OpenWhispr: Reconnect Voice Visualizer** | Re-reads the link file and reconnects now |
@@ -62,6 +71,7 @@ visualizer is open.
 | `openwhisprVisualizer.sideBarView` | `false` | Show the side-bar view as well |
 | `openwhisprVisualizer.linkFile` | empty | Link file path; empty means `~/.openwhispr/visualizer-link.json` |
 | `openwhisprVisualizer.pagePath` | empty | Folder with the built page; empty means the copy bundled in the extension |
+| `openwhisprVisualizer.projectRoot` | empty | Checkout for Open VR; inferred from the configured source page, development extension, or `~/openwhispr`. User settings only. |
 
 ## How it works
 
@@ -88,7 +98,9 @@ VisualizerLink (127.0.0.1) --HTTP--> FeedClient -> FeedState -> BridgeHost --pos
 - **Page.** At load, `webviewHtml.js` inlines Three.js and the font, replaces the page's
   Content-Security-Policy with one that still allows no network access (`connect-src 'none'`), and
   injects `webview/shim.js` before any page script. The shim builds `window.openWhisprVisualizer`
-  from `api-manifest.json`.
+  from `api-manifest.json`, plus the local `openVR()` action. Open VR is intercepted
+  by the extension host before FeedClient forwarding; it accepts no paths, URLs
+  or arguments from the page.
 - **Drift guard.** `test/helpers/visualizerLinkDrift.test.js` fails if the preload's bridge gains or
   loses a member without the link and `api-manifest.json` following. When that happens, update
   `src/helpers/visualizerLink.js` and `api-manifest.json` together.

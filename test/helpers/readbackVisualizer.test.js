@@ -363,3 +363,36 @@ test("visualizer playback defaults absent or invalid speaker roles to main", asy
     h.visualizer.dispose();
   }
 });
+
+test("helper visualizer snapshots retain stable identities while main and unsafe fields remain isolated", async () => {
+  const h = harness();
+  const first = {
+    type: "ready", id: 1, wavPath: "one.wav", durationMs: 1000, text: "First report",
+    speakerRole: "helper", speakerId: `helper:${"a".repeat(64)}`, speakerName: "Echo", speakerKind: "codex", helperSessionId: "private-session-id",
+  };
+  h.event(first);
+  first.speakerId = `helper:${"b".repeat(64)}`;
+  first.speakerName = "Changed outside";
+  await flush(); h.reads[0](wavHeader()); await flush();
+  h.event({ type: "playing", id: 1, startedAt: 1000 });
+  const packet = h.visualizer.snapshot();
+  assert.equal(packet.speakerId, `helper:${"a".repeat(64)}`);
+  assert.equal(packet.speakerName, "Echo");
+  assert.equal(packet.speakerKind, "codex");
+  assert.equal(Object.hasOwn(packet, "helperSessionId"), false);
+
+  h.event({ ...first, id: 2, speakerRole: "main", speakerName: "Spoofed helper" });
+  await flush(); h.reads[1](wavHeader()); await flush();
+  h.event({ type: "playing", id: 2, startedAt: 2000 });
+  for (const key of ["speakerId", "speakerName", "speakerKind"])
+    assert.equal(Object.hasOwn(h.visualizer.snapshot(), key), false, key);
+
+  h.event({ ...first, id: 3, speakerId: "arbitrary", speakerName: "x".repeat(81), speakerKind: "unsafe kind" });
+  await flush(); h.reads[2](wavHeader()); await flush();
+  h.event({ type: "playing", id: 3, startedAt: 3000 });
+  const invalid = h.visualizer.snapshot();
+  assert.equal(invalid.speakerId, "helper:unknown");
+  assert.equal(invalid.speakerName, undefined);
+  assert.equal(invalid.speakerKind, undefined);
+  h.visualizer.dispose();
+});

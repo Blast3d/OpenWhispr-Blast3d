@@ -1,10 +1,16 @@
   const subtitleFlight=(()=>{
     const overlay=$('subtitleFlights'),context=overlay.getContext('2d');
-    const plucks=new Map();
-    for(const speaker of [speakerVisuals.main,speakerVisuals.helper]) {
-      const attribute=new THREE.BufferAttribute(new Float32Array(speaker.geometry.attributes.position.count).fill(-100),1);
-      attribute.setUsage(THREE.DynamicDrawUsage);speaker.geometry.setAttribute('aPluckedAt',attribute);plucks.set(speaker,attribute);
+    const plucks=new Map(),samplers=new Map();
+    function attach(speaker) {
+      if(plucks.has(speaker))return;
+      let attribute=speaker.geometry.attributes.aPluckedAt;
+      if(!attribute) {
+        attribute=new THREE.BufferAttribute(new Float32Array(speaker.geometry.attributes.position.count).fill(-100),1);
+        attribute.setUsage(THREE.DynamicDrawUsage);speaker.geometry.setAttribute('aPluckedAt',attribute);
+      }
+      plucks.set(speaker,attribute);samplers.set(speaker,createSurfaceSampler(speaker.geometry,speaker.uniforms));
     }
+    attach(speakerVisuals.main);
     let {geometry,uniforms,rig}=speakerVisuals.main,taken=plucks.get(speakerVisuals.main);
     const buckets=new Map();
     for(let i=0;i<geometry.attributes.aChar.count;i++) {
@@ -13,34 +19,11 @@
       if(!buckets.has(ch))buckets.set(ch,[]);buckets.get(ch).push(i);
     }
     const vector=(name,index)=>new THREE.Vector3().fromBufferAttribute(geometry.attributes[name],index);
-    const smooth=(a,b,v)=>{const n=clamp((v-a)/(b-a),0,1);return n*n*(3-2*n);};
-    const fract=value=>value-Math.floor(value);
-    const needleRandom=i=>fract(Math.sin(i*127.1+37.7)*43758.5453);
-    function flow(q) {
-      const angle=uniforms.uTime.value*.18+.65*Math.sin(q.y*2.4-uniforms.uTime.value*.35),x=q.x,z=q.z;
-      q.x=Math.cos(angle)*x+Math.sin(angle)*z;q.z=-Math.sin(angle)*x+Math.cos(angle)*z;return q;
-    }
-    function surface(q) {
-      const t=uniforms.uTime.value,pulse=uniforms.uPulse.value,morph=uniforms.uMorph.value,open=uniforms.uFlow.value;
-      const wave=.26*Math.sin(q.y*3.2+t*.48)*Math.cos(q.x*2.7-t*.23)+.22*Math.sin(q.z*3.3-t*.36)*Math.cos(q.y*2.6+t*.31)+.13*Math.cos(q.x*4.1+t*.27)*Math.sin(q.z*2.7+t*.19);
-      const ripple=.045*pulse*Math.sin(q.y*10+q.x*5-t*7)+.025*uniforms.uSpark.value*Math.cos(q.z*18+t*9);
-      const r=1.27+wave*morph*(1+.45*open)+ripple-smooth(.08,1.1,pulse)*uniforms.uSpikes.value*.055;
-      return new THREE.Vector3(q.x*r*1.06+.12*morph*Math.sin(q.y*2.7+t*.37),q.y*r+.08*morph*Math.sin(q.z*3.1-t*.26),q.z*r*.98).multiplyScalar(1+pulse*.055);
-    }
-    function point(index,weights) {
-      const axis=vector('aAxis',index),a=vector('aEdgeA',index),b=vector('aEdgeB',index),cell=geometry.attributes.aCell.getX(index);
-      const q=flow(axis.clone().multiplyScalar(weights.x).addScaledVector(a,weights.y).addScaledVector(b,weights.z).normalize());
-      flow(axis);flow(a);flow(b);
-      const size=.30+1.45*Math.pow(needleRandom(cell+7),1.7);
-      const movement=.72+.28*(.5+.5*Math.sin(uniforms.uTime.value*(.65+needleRandom(cell)*.55)+cell*2.17));
-      const length=size*movement*(1.1+.45*uniforms.uFlow.value+.20*uniforms.uSpark.value)*uniforms.uSpikes.value;
-      const tip=surface(axis).addScaledVector(axis.clone().multiply(new THREE.Vector3(1.06,1,.98)).normalize(),length);
-      const spike=tip.multiplyScalar(weights.x).addScaledVector(surface(a),weights.y).addScaledVector(surface(b),weights.z);
-      return surface(q).lerp(spike,smooth(.025,.9,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value));
-    }
     let previousOrigin=null;
     function origin(char,speaker=speakerVisuals.active) {
+      attach(speaker);
       ({geometry,uniforms,rig}=speaker);taken=plucks.get(speaker);
+      const point=samplers.get(speaker);
       const candidates=buckets.get(char)||buckets.get(char.toLowerCase())||buckets.get('e');
       speaker.root.updateMatrixWorld(true);camera.updateMatrixWorld(true);
       let found=null;
@@ -67,7 +50,11 @@
     function clear() {
       letters=[];pages=[];pageIndex=-1;nodes.clear();flights.clear();captionEl.replaceChildren();captionEl.style.opacity='0';
       previousOrigin=null;
-      for(const attribute of plucks.values()){attribute.array.fill(-100);attribute.needsUpdate=true;}
+      const retained=new Set([speakerVisuals.main,...speakerVisuals.helpers]);
+      for(const [speaker,attribute] of plucks) {
+        if(!retained.has(speaker)){plucks.delete(speaker);samplers.delete(speaker);continue;}
+        attribute.array.fill(-100);attribute.needsUpdate=true;
+      }
       context.clearRect(0,0,innerWidth,innerHeight);
     }
     function layout() {
@@ -155,5 +142,6 @@
         drawFlight(context,flight,time,targetSize,accent);
       }
     }
+    speakerVisuals.onReset(clear);
     return {start,clear,update,makeFlight,drawFlight};
   })();

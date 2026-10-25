@@ -38,6 +38,25 @@ function isSubagentSession(metadata) {
   );
 }
 
+function isPublicQuestion(entry, state) {
+  const metadata = state.metadata;
+  const created = Date.parse(metadata.timestamp);
+  const observed = Date.parse(entry.timestamp);
+  return (
+    state.metadataHeader?.status === "complete" &&
+    typeof metadata.id === "string" &&
+    /^[\w.-]{1,128}$/.test(metadata.id) &&
+    ["vscode", "cli"].includes(metadata.source) &&
+    (metadata.thread_source == null || metadata.thread_source === "user") &&
+    metadata.parent_thread_id == null &&
+    !state.copiedQuestionHistory &&
+    Number.isFinite(created) &&
+    Number.isFinite(observed) &&
+    observed >= created &&
+    observed <= Date.now()
+  );
+}
+
 function helperCompletionIdentity(metadata, entry) {
   const spawn = metadata.source?.subagent?.thread_spawn;
   if (!spawn || typeof spawn !== "object" || Array.isArray(spawn)) return null;
@@ -172,7 +191,22 @@ class CodexReadbackWatcher {
         // A fork includes the parent's historical session_meta records after
         // its own header. The reader obtains the file owner's metadata from
         // that first physical header, including when it spans several polls.
+        if (entry.payload?.id && entry.payload.id !== state.metadata.id)
+          state.copiedQuestionHistory = true;
         return;
+      }
+      if (entry?.type === "event_msg" && entry.payload?.type === "user_message") {
+        const created = Date.parse(state.metadata.timestamp);
+        const observed = Date.parse(entry.timestamp);
+        if (
+          typeof entry.payload.message === "string" &&
+          entry.payload.message.trim() &&
+          Number.isFinite(created) &&
+          Number.isFinite(observed) &&
+          observed >= created &&
+          observed <= Date.now()
+        )
+          state.copiedQuestionHistory = false;
       }
       if (state.metadataHeader?.status === "complete") {
         try {
@@ -189,11 +223,7 @@ class CodexReadbackWatcher {
       const acknowledgment = codexAcknowledgment(entry, state);
       if (acknowledgment) broadcastToWindows("codex-response-ready", acknowledgment);
       const question = completionQuestion(entry);
-      if (
-        question &&
-        !isSubagentSession(state.metadata) &&
-        state.metadataHeader?.status !== "invalid"
-      ) {
+      if (question && isPublicQuestion(entry, state)) {
         const sessionId = state.metadata.id || path.basename(filePath, ".jsonl");
         broadcastToWindows("codex-response-ready", {
           text: truncateForSpeech(question.text),
@@ -202,7 +232,8 @@ class CodexReadbackWatcher {
           project: state.metadata.cwd || "",
           responseType: "question",
           sourceEventId: `codex-question:${sessionId}:${question.id}`,
-          notificationOnly: true,
+          questionPrompt: question.prompt,
+          questionCount: question.count,
         });
         return;
       }

@@ -20,12 +20,13 @@ function friendlyError(error) {
 // number of webviews. A "webview" here is the small subset of the VS Code Webview API it needs:
 // `postMessage(message)` and `onDidReceiveMessage(listener)`.
 class BridgeHost {
-  constructor({ client, state, manifest = defaultManifest, logger, connectGraceMs } = {}) {
+  constructor({ client, state, manifest = defaultManifest, logger, connectGraceMs, openVR } = {}) {
     this.client = client;
     this.state = state;
     this.manifest = manifest;
     this.logger = logger || silentLogger();
     this.connectGraceMs = connectGraceMs ?? DEFAULT_CONNECT_GRACE_MS;
+    this.openVR = openVR;
     this.views = new Set();
     this.firstWaiters = new Map();
     this.playbackTicket = 0;
@@ -75,11 +76,12 @@ class BridgeHost {
   async answer(view, { id, method, args }) {
     const connection = this.connections;
     try {
-      const value = await this.execute(method, Array.isArray(args) ? args : []);
+      const value = await this.execute(method, method === "openVR" ? args : Array.isArray(args) ? args : []);
       this.post(view, { type: "result", id, ok: true, value });
     } catch (error) {
       this.logger.debug("Visualizer page call failed", { method, code: error?.code });
       this.post(view, { type: "result", id, ok: false, error: friendlyError(error) });
+      if (method === "openVR") return;
       // Any failure (not only "not connected": a link dropped mid-request fails differently) earns
       // the page an in-place refresh. If the link already came back while this call was failing,
       // refresh now; otherwise when it next connects. A refresh is harmless if it was not needed.
@@ -92,6 +94,10 @@ class BridgeHost {
   }
 
   async execute(method, args) {
+    if (method === "openVR") {
+      if (!Array.isArray(args) || args.length !== 0 || typeof this.openVR !== "function") throw new Error("Open VR is unavailable for this request.");
+      return this.openVR();
+    }
     if (typeof method !== "string" || !this.manifest.methods.includes(method)) {
       throw new Error(`Unknown visualizer method '${method}'`);
     }

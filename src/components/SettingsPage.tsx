@@ -1259,6 +1259,10 @@ export default function SettingsPage({
     setSpokenFeedbackEnabled,
     responseReadbackEnabled,
     setResponseReadbackEnabled,
+    questionReadbackEnabled,
+    setQuestionReadbackEnabled,
+    autoFocusQuestions,
+    setAutoFocusQuestions,
     discordReadbackEnabled,
     setDiscordReadbackEnabled,
     spokenCommandPrefixRequired,
@@ -3256,6 +3260,44 @@ export default function SettingsPage({
                       !handsFreeSpokenCommands || !spokenFeedbackEnabled || !responseReadbackEnabled
                     }
                   />
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.questionReadback", {
+                      defaultValue: "Read clarification questions",
+                    })}
+                    description={t("settingsPage.general.clipboard.questionReadbackDescription", {
+                      defaultValue:
+                        "Read new Codex questions and their choices aloud through the voice visualizer, even when final-answer readback is off.",
+                    })}
+                  >
+                    <Toggle
+                      checked={questionReadbackEnabled}
+                      onChange={setQuestionReadbackEnabled}
+                      disabled={!handsFreeSpokenCommands || !spokenFeedbackEnabled}
+                    />
+                  </SettingsRow>
+                </SettingsPanelRow>
+                <SettingsPanelRow>
+                  <SettingsRow
+                    label={t("settingsPage.general.clipboard.autoFocusQuestions", {
+                      defaultValue: "Focus question answers automatically",
+                    })}
+                    description={t("settingsPage.general.clipboard.autoFocusQuestionsDescription", {
+                      defaultValue:
+                        "After reading a question, focus its verified Codex answer box, then fill and submit your next spoken answer automatically.",
+                    })}
+                  >
+                    <Toggle
+                      checked={autoFocusQuestions}
+                      onChange={setAutoFocusQuestions}
+                      disabled={
+                        !handsFreeSpokenCommands ||
+                        !spokenFeedbackEnabled ||
+                        !questionReadbackEnabled
+                      }
+                    />
+                  </SettingsRow>
                 </SettingsPanelRow>
                 <SettingsPanelRow>
                   <SettingsRow

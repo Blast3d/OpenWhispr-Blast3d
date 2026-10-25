@@ -8,6 +8,7 @@ const { IncrementalJsonlReader } = require("../../src/helpers/incrementalJsonlRe
 const helperReadbackSummary = require("../../src/helpers/helperReadbackSummary");
 const { CodexActivity } = require("../../src/helpers/codexActivity");
 const { buildReadbackRequest } = require("../../scripts/claude-code-stop-hook");
+const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
 
 const complete = (text) =>
   JSON.stringify({
@@ -48,10 +49,26 @@ function helperComplete(text = "The check passed. No files were changed.", paylo
   }) + "\n";
 }
 
-function harness({ helpersEnabled = false } = {}) {
+function harness({ helpersEnabled = false, realDelivery = false } = {}) {
   const files = new Map();
   const events = [];
   const activity = new CodexActivity();
+  const session = new HandsFreeSession();
+  const broadcaster = { exports: {} };
+  if (realDelivery) {
+    vm.runInNewContext(
+      fs.readFileSync(path.join(__dirname, "../../src/helpers/windowBroadcast.js"), "utf8"),
+      {
+        module: broadcaster,
+        require: (name) => name === "electron"
+          ? { BrowserWindow: { getAllWindows: () => [{
+            isDestroyed: () => false,
+            webContents: { send: (channel, payload) => events.push({ channel, ...payload }) },
+          }] } }
+          : { handsFreeSession: session, RESPONSE_CHANNELS: { "codex-response-ready": "codex" } },
+      }
+    );
+  }
   const memoryFs = {
     openSync: (file) => file,
     closeSync() {},
@@ -70,7 +87,7 @@ function harness({ helpersEnabled = false } = {}) {
     path,
     "./debugLogger": { debug() {}, info() {}, warn() {} },
     "./completionQuestion": require("../../src/helpers/completionQuestion"),
-    "./windowBroadcast": {
+    "./windowBroadcast": realDelivery ? broadcaster.exports : {
       broadcastToWindows: (channel, payload) => events.push({ channel, ...payload }),
     },
     "./responseReadback": { truncateForSpeech: (text) => text },
@@ -116,7 +133,11 @@ function harness({ helpersEnabled = false } = {}) {
     write((files.get(file) ?? "") + text, file);
   }
   write("");
-  return { watcher, activity, events, write, append, setHelpersEnabled: (enabled) => { helpersEnabled = enabled; } };
+  return {
+    watcher, activity, events, write, append, session,
+    setRemoteDelivery: (observer) => broadcaster.exports.setCompletionNotificationObserver(observer),
+    setHelpersEnabled: (enabled) => { helpersEnabled = enabled; },
+  };
 }
 
 test("Codex completion split across writes is read exactly once", () => {
@@ -464,17 +485,103 @@ test("helper reports use short fallback for machine-only finals without changing
   assert.match(h.events[1].sourceEventId, /^codex:session:/);
 });
 
-test("explicit user questions are offered only to remote notifications and never emitted for helpers", () => {
-  const question = JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "request_user_input_async", call_id: "q-1", arguments: JSON.stringify({ questions: [{ title: "Choose the destination", options: ["A", "B"] }] }) } }) + "\n";
+const questionOwner = (overrides = {}) => ({
+  id: "question-root", source: "vscode", thread_source: "user",
+  timestamp: new Date(HELPER_NOW - 60000).toISOString(), ...overrides,
+});
+
+const questionCall = (id = "q-1", { record = {}, payload = {} } = {}) => JSON.stringify({
+  type: "response_item",
+  timestamp: new Date(HELPER_NOW - 1000).toISOString(),
+  payload: {
+    type: "function_call", name: "request_user_input_async", call_id: id,
+    arguments: JSON.stringify({ questions: [{ title: "Choose the destination", options: ["A", "B"] }] }),
+    ...payload,
+  },
+  ...record,
+}) + "\n";
+
+test("fresh public questions reach local readback with their raw prompt and choices", () => {
   const h = harness();
-  h.append(question);
+  h.write(sessionMeta(questionOwner()));
+  h.append(questionCall());
   assert.equal(h.events.length, 1);
   assert.equal(h.events[0].responseType, "question");
-  assert.equal(h.events[0].notificationOnly, true);
+  assert.equal(h.events[0].notificationOnly, undefined);
   assert.equal(h.events[0].fullText, "Choose the destination\n- A\n- B");
+  assert.equal(h.events[0].questionPrompt, "Choose the destination");
+  assert.equal(h.events[0].questionCount, 1);
   h.write(sessionMeta(helperMeta()), "helper.jsonl");
-  h.append(question, "helper.jsonl");
+  h.append(questionCall(), "helper.jsonl");
   assert.equal(h.events.length, 1);
+});
+
+test("actual watcher, inbox and broadcast deliver a split question once and preserve remote routing", () => {
+  const h = harness({ realDelivery: true });
+  h.write(sessionMeta(questionOwner()));
+  const question = questionCall();
+  h.append(question.slice(0, 80));
+  assert.equal(h.events.length, 0);
+  h.append(question.slice(80));
+  h.append(question);
+  h.append("");
+  assert.equal(h.events.length, 1);
+  assert.equal(h.session.items.length, 1);
+  assert.equal(h.events[0].responseType, "question");
+  assert.equal(h.events[0].remoteDelivery, undefined);
+  h.setRemoteDelivery(() => true);
+  h.append(questionCall("q-remote"));
+  assert.equal(h.events.length, 2);
+  assert.equal(h.events[1].remoteDelivery, true);
+});
+
+test("question history and a historical partial line remain silent after the EOF baseline", () => {
+  const h = harness();
+  const partial = questionCall("q-partial");
+  h.write(sessionMeta(questionOwner()) + questionCall("q-old") + partial.slice(0, 70), "old.jsonl");
+  h.append(partial.slice(70) + questionCall("q-new"), "old.jsonl");
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].sourceEventId, "codex-question:question-root:q-new");
+});
+
+test("only verified public root session headers can deliver questions", () => {
+  const rejectedOwners = [
+    {}, questionOwner({ id: "" }), questionOwner({ source: "exec" }),
+    questionOwner({ source: "subagent" }), helperMeta(),
+    questionOwner({ thread_source: "review" }), questionOwner({ parent_thread_id: "parent" }),
+    questionOwner({ timestamp: "invalid" }),
+  ];
+  for (const owner of rejectedOwners) {
+    const h = harness();
+    h.write(sessionMeta(owner));
+    h.append(questionCall());
+    assert.equal(h.events.length, 0, JSON.stringify(owner));
+  }
+  const h = harness();
+  h.append(questionCall());
+  assert.equal(h.events.length, 0, "a missing header cannot authorize local question speech");
+});
+
+test("questions reject copied parent history, stale/future times and arbitrary question-shaped prose", () => {
+  const h = harness();
+  h.write(sessionMeta(questionOwner({ id: "human-fork", source: "cli" })));
+  h.append(sessionMeta(questionOwner({ id: "parent" })) + questionCall("copied"));
+  assert.equal(h.events.length, 0);
+  h.append(JSON.stringify({
+    type: "event_msg", timestamp: new Date(HELPER_NOW - 2000).toISOString(),
+    payload: { type: "user_message", message: "Continue this fork." },
+  }) + "\n");
+  h.append(questionCall("old", { record: { timestamp: new Date(HELPER_NOW - 61000).toISOString() } }));
+  h.append(questionCall("future", { record: { timestamp: new Date(HELPER_NOW + 1000).toISOString() } }));
+  h.append(questionCall("invalid", { record: { timestamp: "invalid" } }));
+  h.append(questionCall("approval", { payload: { name: "request_approval" } }));
+  h.append(JSON.stringify({ type: "response_item", payload: {
+    type: "message", role: "assistant", channel: "commentary", content: [{ type: "output_text", text: "What now?" }],
+  } }) + "\n");
+  assert.equal(h.events.length, 0);
+  h.append(questionCall("live"));
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].sessionId, "human-fork");
 });
 
 test("silent public activity preserves the exact final-only speech gate and first-header ownership", () => {

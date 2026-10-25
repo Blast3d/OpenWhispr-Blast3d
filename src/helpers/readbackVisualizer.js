@@ -170,6 +170,13 @@ class ReadbackVisualizer {
       durationMs: state.durationMs,
       text: state.text,
       speakerRole: state.speakerRole,
+      ...(state.speakerRole === "helper"
+        ? {
+            speakerId: state.speakerId,
+            speakerName: state.speakerName,
+            speakerKind: state.speakerKind,
+          }
+        : {}),
     };
   }
 
@@ -185,6 +192,26 @@ class ReadbackVisualizer {
       const state = {
         ...event,
         speakerRole: event.speakerRole === "helper" ? "helper" : "main",
+        speakerId:
+          event.speakerRole !== "helper"
+            ? undefined
+            : typeof event.speakerId === "string" &&
+                /^helper:(?:[a-f0-9]{64}|unknown)$/.test(event.speakerId)
+              ? event.speakerId
+              : "helper:unknown",
+        speakerName:
+          event.speakerRole === "helper" &&
+          typeof event.speakerName === "string" &&
+          event.speakerName.length <= 80 &&
+          !/[\u0000-\u001f\u007f]/u.test(event.speakerName)
+            ? event.speakerName.trim() || undefined
+            : undefined,
+        speakerKind:
+          event.speakerRole === "helper" &&
+          typeof event.speakerKind === "string" &&
+          /^[a-z][a-z-]{0,31}$/.test(event.speakerKind)
+            ? event.speakerKind
+            : undefined,
         audio: null,
         startedAt: null,
       };

@@ -441,6 +441,7 @@ test("the extension registers its commands, serializer, view and settings listen
       "openwhispr.voiceVisualizer.diagnostics",
       "openwhispr.voiceVisualizer.open",
       "openwhispr.voiceVisualizer.openToSide",
+      "openwhispr.voiceVisualizer.openVR",
       "openwhispr.voiceVisualizer.reconnect",
       "openwhispr.voiceVisualizer.showSideBarView",
     ].sort()
@@ -494,6 +495,7 @@ test("the extension manifest declares every command, setting and view it uses", 
     "openwhispr.voiceVisualizer.diagnostics",
     "openwhispr.voiceVisualizer.open",
     "openwhispr.voiceVisualizer.openToSide",
+    "openwhispr.voiceVisualizer.openVR",
     "openwhispr.voiceVisualizer.reconnect",
     "openwhispr.voiceVisualizer.showSideBarView",
   ];
@@ -505,6 +507,7 @@ test("the extension manifest declares every command, setting and view it uses", 
     "linkFile",
     "openOnStartup",
     "pagePath",
+    "projectRoot",
     "sideBarView",
     "viewColumn",
   ]);
@@ -550,4 +553,26 @@ test("the page and link-file settings cannot come from a workspace", () => {
   const properties = manifest.contributes.configuration.properties;
   assert.equal(properties["openwhisprVisualizer.pagePath"].scope, "application");
   assert.equal(properties["openwhisprVisualizer.linkFile"].scope, "application");
+  assert.equal(properties["openwhisprVisualizer.projectRoot"].scope, "application");
+});
+
+test("Open VR invokes the local launcher without creating a feed client", async () => {
+  let calls = 0, disposed = false, options;
+  const { runtime } = setup({ projectRoot: "C:/OpenWhispr", pagePath: "C:/OpenWhispr/src/public/readback-visualizer" }, {
+    createOpenVRLauncher(value) { options = value; return { open: async () => { calls++; return { success: true, state: "launch-requested" }; }, dispose: () => { disposed = true; } }; },
+  });
+  assert.deepEqual(await runtime.openVR(), { success: true, state: "launch-requested" });
+  assert.equal(runtime.client, null); assert.equal(calls, 1);
+  assert.deepEqual(options.getConfiguration(), { projectRoot: "C:/OpenWhispr", pagePath: "C:/OpenWhispr/src/public/readback-visualizer" });
+  runtime.openPanel(); assert.equal(typeof runtime.host.options.openVR, "function");
+  await runtime.host.options.openVR(); assert.equal(calls, 2);
+  runtime.dispose(); assert.equal(disposed, true);
+});
+
+test("Open VR failures return only the fixed safe message", async () => {
+  const { runtime, vscode } = setup({}, { createOpenVRLauncher: () => ({ open: async () => { throw new Error("secret bootstrap / private path"); }, dispose() {} }) });
+  const messages=[];vscode.window.showErrorMessage=message=>messages.push(message);
+  const result = await runtime.openVR();
+  assert.equal(result.success,false);assert.equal(messages.length,1);assert.equal(result.error,messages[0]);
+  assert.doesNotMatch(JSON.stringify(result),/secret|bootstrap|private/u);runtime.dispose();
 });

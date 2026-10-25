@@ -224,36 +224,45 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;}.activity-panel{min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
   .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;max-width:calc(100vw - 32px);border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
   .workspace-tabs button{border:0;border-radius:999px;padding:9px 18px;background:transparent;color:#9bb6c9;font:500 12px 'JetBrains Mono',Consolas,monospace;cursor:pointer;}
-  .workspace-tabs button[aria-selected="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
+  .workspace-tabs button[aria-pressed="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
   .workspace-tabs button:hover{color:#e7f5ff;}
   .workspace-tabs button:focus-visible,.dashboard-card:focus-visible{outline:2px solid #87cefa;outline-offset:3px;}
-  .workspace-inactive,.workspace-inactive *{visibility:hidden!important;pointer-events:none;}
-  .dashboards-workspace{position:fixed;z-index:6;top:82px;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(940px,calc(100vw - 36px));overflow-y:auto;padding:28px;border:1px solid #62b8f244;border-radius:20px;background:linear-gradient(145deg,#0a1b2cf5,#050d16f8);box-shadow:0 20px 70px #0007;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
+  .dashboards-workspace{position:fixed;z-index:6;inset:0;pointer-events:none;--dashboard-width:168px;}
   .dashboards-workspace[hidden]{display:none;}
-  .dashboard-heading h1{font:500 24px 'JetBrains Mono',Consolas,monospace;color:#d9efff;margin:0 0 10px;}
-  .dashboard-heading p{color:#91afc3;font:14px/1.6 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 24px;}
-  .dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
-  .dashboard-card{display:flex;flex-direction:column;align-items:flex-start;gap:9px;text-align:left;min-width:0;padding:20px;border:1px solid #62b8f22e;border-radius:14px;background:#0b1e30;color:#c4d8e5;cursor:pointer;transition:border-color .15s,background .15s;}
-  .dashboard-card:hover{border-color:#7ac9ff88;background:#10283e;}
+  .dashboard-heading{position:absolute;top:80px;left:18px;right:18px;text-align:center;}
+  .dashboard-heading h1{font:500 12px 'JetBrains Mono',Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:0 0 7px;}
+  .dashboard-heading p{color:#91afc3;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;}
+  .dashboard-grid{position:absolute;top:142px;bottom:190px;left:50%;transform:translateX(-50%);width:min(580px,calc(100% - 36px));overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:12px;padding:6px;pointer-events:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
+  .dashboard-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;text-align:left;min-width:0;min-height:58px;padding:11px 16px;border:1px solid color-mix(in srgb,var(--accent) 42%,#153044);border-radius:16px;background:linear-gradient(140deg,#102b32ed,#07151ef5);color:#c4d8e5;box-shadow:0 8px 25px #0005,inset 0 1px 0 #c6ffe01a,0 0 20px color-mix(in srgb,var(--accent) 8%,transparent);backdrop-filter:blur(12px);cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s;}
+  .dashboard-card::after{content:'↗';position:absolute;right:13px;top:11px;color:var(--accent);font:14px 'IBM Plex Sans',system-ui,sans-serif;opacity:.65;}
+  .dashboard-card:hover,.dashboard-card:focus-visible{border-color:var(--accent);background:linear-gradient(140deg,#193b3eed,#0b2130f5);box-shadow:0 10px 30px #0006,0 0 24px color-mix(in srgb,var(--accent) 18%,transparent),inset 0 1px 0 #c6ffe033;}
   .dashboard-card:disabled{opacity:.6;cursor:default;}
-  .dashboard-name{color:#d8edfb;font:500 15px 'JetBrains Mono',Consolas,monospace;}
-  .dashboard-description{font:13px/1.5 'IBM Plex Sans',system-ui,sans-serif;color:#91afc3;}
-  .dashboard-action{margin-top:auto;padding-top:4px;color:#87cefa;font:500 11px 'JetBrains Mono',Consolas,monospace;}
-  #dashboardStatus{position:sticky;top:0;z-index:1;color:#b7cfe0;background:#10283e;border:1px solid #62b8f244;border-radius:10px;padding:10px 12px;font:13px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 16px;}
+  .dashboard-name{color:#d8edfb;font:500 12px 'JetBrains Mono',Consolas,monospace;padding-right:12px;}
+  .dashboard-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .dashboard-action{color:#91afc3;font:500 10px 'JetBrains Mono',Consolas,monospace;}
+  .dashboard-orbit .dashboard-grid{inset:0;width:auto;transform:none;overflow:visible;display:block;padding:0;pointer-events:none;perspective:1000px;}
+  .dashboard-orbit .dashboard-card{position:absolute;left:0;top:0;width:var(--dashboard-width);pointer-events:none;will-change:transform,opacity;}
+  .dashboard-orbit[data-phase="open"] .dashboard-card{pointer-events:auto;will-change:auto;}
+  #dashboardStatus{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 36px);width:max-content;color:#b7cfe0;background:#07151ef2;border:1px solid #62b8f244;border-radius:10px;padding:9px 14px;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;text-align:center;}
   #dashboardStatus:empty{display:none;}
+  .dashboards-open .activity-panels,.dashboards-open .rail,.dashboards-open .controls-toggle{visibility:hidden;pointer-events:none;}
   .activity-panels{top:max(8vh,78px);}
   @media(max-width:979px){.activity-panels{top:82px;}}
-  @media(max-width:600px){.dashboards-workspace{padding:20px 16px;top:76px;bottom:12px;width:calc(100vw - 24px);border-radius:16px;}.dashboard-heading h1{font-size:20px;}.dashboard-grid{grid-template-columns:1fr;gap:10px;}.dashboard-card{padding:17px;}.workspace-tabs button{padding:8px 15px;}}
+  @media(max-width:600px){.dashboard-card{padding:10px 12px;}.dashboard-name{font-size:11px;}.dashboard-action{font-size:9px;}.dashboard-card::after{right:10px;font-size:12px;}.workspace-tabs button{padding:8px 15px;}}
+  @media(max-width:309px){.dashboard-grid{grid-template-columns:1fr;}}
+  @media(max-height:479px){.dashboard-heading{display:none;}.dashboard-grid{top:82px;bottom:70px;}}
 
   @font-face{font-family:'JetBrains Mono';src:url('./JetBrainsMono.woff2') format('woff2');font-weight:500;font-display:swap;}
   .rail .block:nth-child(2){display:none;}
   #openDashboard{justify-content:center;}
 </style>
-<div class="workspace-tabs" id="workspaceTabs" role="tablist" aria-label="Workspace">
-  <button type="button" id="visualizerTab" role="tab" aria-selected="true" aria-controls="visualizerWorkspace" tabindex="0">Visualizer</button>
-  <button type="button" id="dashboardsTab" role="tab" aria-selected="false" aria-controls="dashboardsWorkspace" tabindex="-1">Dashboards</button>
+<div class="workspace-tabs" id="workspaceTabs" role="toolbar" aria-label="Visualizer view">
+  <button type="button" id="visualizerTab" aria-pressed="true" tabindex="0">Visualizer</button>
+  <button type="button" id="dashboardsTab" aria-pressed="false" aria-expanded="false" aria-controls="dashboardsWorkspace" tabindex="-1">Dashboards</button>
+  <button type="button" id="openVR" hidden>Open VR</button>
 </div>
-<div class="wrap" id="visualizerWorkspace" role="tabpanel" aria-labelledby="visualizerTab">
+<p id="vrLaunchStatus" role="status" hidden style="position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:8;padding:7px 12px;border-radius:8px;background:#071b12ee;color:#c4e8d5;font:13px sans-serif"></p>
+<div class="wrap" id="visualizerWorkspace">
   
   <div class="studio">
     <div class="stage" id="stage">
@@ -303,8 +312,8 @@ Claude Code</span><small>Silent</small></div>
   <button class="btn controls-toggle" id="claudeToggleActivity" type="button" aria-controls="claudeActivityPanel" aria-expanded="true">Claude</button>
   
 </div>
-<section class="dashboards-workspace" id="dashboardsWorkspace" role="tabpanel" aria-labelledby="dashboardsTab" tabindex="0" hidden>
-  <div class="dashboard-heading"><h1>Your workspace</h1><p>Open your dashboards here. Brain and Orchestrator start automatically when needed.</p></div>
+<section class="dashboards-workspace" id="dashboardsWorkspace" aria-labelledby="dashboardHeading" tabindex="-1" hidden inert>
+  <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboards</h1><p>Choose a dashboard · Esc to return</p></div>
   <p id="dashboardStatus" role="status" aria-live="polite"></p>
   <div class="dashboard-grid">
     <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in your browser"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in browser ↗</span></button>
@@ -324,27 +333,44 @@ Claude Code</span><small>Silent</small></div>
   "use strict";
   const element = (id) => document.getElementById(id);
   const tabs = [element("visualizerTab"), element("dashboardsTab")];
-  const visualizer = element("visualizerWorkspace");
   const dashboards = element("dashboardsWorkspace");
   const status = element("dashboardStatus");
   const bridge = window.openWhisprVisualizer;
   const opening = new Set();
   let latestRequest = 0;
+  let selected = 0;
+  let sceneMenu;
+  window.visualizerDashboardMenu = {
+    get open() {
+      return selected === 1;
+    },
+    attach(controller) {
+      sceneMenu = controller;
+      if (selected === 1) controller.setOpen(true);
+    },
+  };
 
   function select(index, focus = false) {
+    selected = index;
     tabs.forEach((tab, current) => {
-      tab.setAttribute("aria-selected", String(current === index));
+      tab.setAttribute("aria-pressed", String(current === index));
       tab.tabIndex = current === index ? 0 : -1;
     });
-    visualizer.classList.toggle("workspace-inactive", index !== 0);
-    visualizer.setAttribute("aria-hidden", String(index !== 0));
-    visualizer.inert = index !== 0;
-    dashboards.hidden = index !== 1;
+    const open = index === 1;
+    tabs[1].setAttribute("aria-expanded", String(open));
+    document.documentElement.classList.toggle("dashboards-open", open);
+    dashboards.inert = !open;
+    dashboards.setAttribute("aria-hidden", String(!open));
+    if (sceneMenu) sceneMenu.setOpen(open);
+    else dashboards.hidden = !open;
     if (focus) tabs[index].focus();
   }
 
-  tabs.forEach((tab, index) => tab.addEventListener("click", () => select(index)));
+  tabs.forEach((tab, index) =>
+    tab.addEventListener("click", () => select(index === 1 && selected === 1 ? 0 : index))
+  );
   element("workspaceTabs").addEventListener("keydown", (event) => {
+    if (event.key === "Tab" && selected === 1) sceneMenu?.settle();
     const index = tabs.indexOf(event.target);
     if (index < 0) return;
     const next =
@@ -361,11 +387,13 @@ Claude Code</span><small>Silent</small></div>
     event.preventDefault();
     select(next, true);
   });
-  dashboards.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+  function escape(event) {
+    if (event.key !== "Escape" || selected !== 1) return;
     event.preventDefault();
     select(0, true);
-  });
+  }
+  dashboards.addEventListener("keydown", escape);
+  window.addEventListener("keydown", escape);
   select(0);
 
   if (!bridge) status.textContent = "Open this Visualizer from OpenWhispr to use these shortcuts.";
@@ -798,13 +826,48 @@ Claude Code</span><small>Silent</small></div>
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(event,()=>{drag.active=false;canvas.classList.remove('dragging');});
 
-    function createSpeakerState(paletteOptions, reducedMotion=false) {
-    const duration=1.1;
-    let progress=0,active=false,clipId='';
+    // Four slots per radial band leave a clear passage around every settled body.
+  // All slots share one phase, so independently seeded drift cannot overtake a neighbor.
+  const WORKER_ORBIT={slots:4,helperRadius:.7,radialDrift:.08,depthDrift:.16,gap:.25};
+  function workerSurfaceRadius({morph=1,response=1,spikes=1,size=1,spikeEnergy=1}={}) {
+    const surface=(1.06*(1.27+.61*morph*(1+.45*response)+.07*response)+Math.hypot(.12*morph,.08*morph))*(1+.055*response);
+    const energy=Math.max(0,Math.min(1,(spikeEnergy-.025)/.875));
+    const needle=1.75*(1.1+.65*response)*spikes*Math.min(1,spikes)*energy*energy*(3-2*energy);
+    return Math.max(surface+needle,1.6)+.12*size;
+  }
+  function workerOrbitMetrics(mainRadius=1.7) {
+    const {helperRadius,radialDrift,gap,slots}=WORKER_ORBIT;
+    const pair=2*helperRadius+gap;
+    return {
+      radius:Math.max(mainRadius+helperRadius+gap+radialDrift,(pair+2*radialDrift)/(2*Math.sin(Math.PI/slots))),
+      band:pair+2*radialDrift,
+      corridor:Math.max(mainRadius+helperRadius+gap,2*helperRadius+gap+WORKER_ORBIT.depthDrift),
+    };
+  }
+  function workerOrbitPosition(index,time,progress=1,mainRadius=1.7,motion=true,birthRadius=mainRadius) {
+    const m=workerOrbitMetrics(mainRadius),slot=index%WORKER_ORBIT.slots,band=Math.floor(index/WORKER_ORBIT.slots);
+    const seed=index*2.399963,clock=motion?time:0;
+    const angle=slot*Math.PI*2/WORKER_ORBIT.slots+clock*.075;
+    const radius=m.radius+band*m.band+WORKER_ORBIT.radialDrift*Math.sin(clock*.11+seed);
+    const depth=WORKER_ORBIT.depthDrift*Math.sin(clock*.09+seed);
+    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
+    const corridor=workerOrbitMetrics(birthRadius).corridor;
+    let radial=0,height=corridor*smooth(progress/.3);
+    if(progress>=.3) {radial=radius*smooth((progress-.3)/.5);height=corridor;}
+    if(progress>=.8) {radial=radius;height=corridor+(depth-corridor)*smooth((progress-.8)/.2);}
+    return {x:Math.cos(angle)*radial,y:height,z:Math.sin(angle)*radial};
+  }
+
+  function createSpeakerState(paletteOptions, reducedMotion=false,clock=()=>performance.now()) {
+    const duration=1.1,idleDuration=60000;
+    let progress=0,present=false,workerId='',initialized=false,lastClock=0;
+    let idleUntil=null,recallStartedAt=null,recallProgress=0,recallDeferred=false;
+    function now() {const value=clock();if(Number.isFinite(value))lastClock=Math.max(lastClock,value);return lastClock;}
     const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
     const division={growth:0,stretch:0,waist:0,neck:0};
     function pose() {
       state.split=smooth(progress);
+      state.progress=progress;
       division.growth=smooth(progress/.68);
       division.stretch=Math.sin(Math.PI*state.split);
       division.waist=.28*smooth(progress/.32)*(1-smooth((progress-.43)/.48));
@@ -813,71 +876,101 @@ Claude Code</span><small>Silent</small></div>
     function choosePalette(mainColor) {
       const choices=paletteOptions.filter(p=>p.color!==mainColor);
       let hash=2166136261;
-      for(const char of String(clipId))hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
+      for(const char of String(workerId))hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
       state.palette=choices[hash%choices.length]||paletteOptions[0];
     }
-    const state={role:'main',split:0,palette:paletteOptions[0],division,
+    function hide() {
+      progress=0;present=false;idleUntil=recallStartedAt=null;recallDeferred=false;state.recalling=false;state.wait=0;
+    }
+    const state={role:'main',split:0,progress:0,wait:0,palette:paletteOptions[0],division,recalling:false,
+      get present(){return present;},get idleUntil(){return idleUntil;},
       begin(role,id,mainColor,offset=0) {
-        active=role==='helper';state.role=active?'helper':'main';
+        const active=role==='helper';
         if(active) {
-          clipId=id;choosePalette(mainColor);
-          progress=Math.max(progress,Math.min(1,Math.max(0,offset)/duration));
-        }
-        if(reducedMotion)progress=active?1:0;
+          if(!initialized||workerId!==id) {workerId=id;choosePalette(mainColor);initialized=true;}
+          present=true;state.role='helper';idleUntil=recallStartedAt=null;recallDeferred=false;state.recalling=false;
+          now();
+          progress=Math.max(progress,Math.min(1,(Number.isFinite(offset)?Math.max(0,offset):0)/duration));
+        } else state.end();
+        if(reducedMotion&&present)progress=1;
         pose();
       },
       ensureContrast(mainColor) {
-        if(active&&state.palette.color===mainColor)choosePalette(mainColor);
+        if(present&&state.palette.color===mainColor)choosePalette(mainColor);
       },
       end() {
-        active=false;state.role='main';
-        if(reducedMotion){progress=0;pose();}
+        if(present&&state.role==='helper')idleUntil=now()+idleDuration;
+        state.role='main';
       },
-      update(dt) {
-        progress=Math.max(0,Math.min(1,progress+(active?1:-1)*Math.max(0,dt)/duration));
+      update(dt,{recall=true}={}) {
+        const time=now();
+        const elapsed=Number.isFinite(dt)?Math.max(0,dt):0;
+        const advance=Math.max(0,elapsed-state.wait);
+        state.wait=Math.max(0,state.wait-elapsed);
+        if(present) {
+          if(idleUntil!==null&&time>=idleUntil&&recallStartedAt===null) {
+            if(reducedMotion||progress===0)hide();
+            else if(!recall)recallDeferred=true;
+            else {
+              recallStartedAt=recallDeferred?time:idleUntil;recallProgress=progress;state.recalling=true;state.wait=0;
+            }
+          }
+          if(recallStartedAt!==null) {
+            progress=Math.max(0,recallProgress-(time-recallStartedAt)/(duration*1000));
+            if(progress<1e-9)hide();
+          } else if(present)progress=Math.min(1,progress+advance/duration);
+        }
         pose();
       },
+      reset() {hide();initialized=false;workerId='';state.role='main';state.palette=paletteOptions[0];pose();},
     };
     return state;
   }
 
   const speakerVisuals=(()=>{
-    const state=createSpeakerState(palettes,reduced);
     const root=new THREE.Group();scene.add(root);root.add(rig,nucleus);
-    const helperGeometry=new THREE.BufferGeometry();
-    for(const [name,attribute] of Object.entries(geometry.attributes)) {
-      if(name!=='aPluckedAt')helperGeometry.setAttribute(name,attribute);
-    }
-    const uniformCopies=new Map(),objectCopies=new Map();
-    function copyUniform(original) {
-      if(!uniformCopies.has(original)) {
-        const value=original.value;
-        uniformCopies.set(original,{value:value?.isColor?value.clone():value});
-      }
-      return uniformCopies.get(original);
-    }
-    function copyObject(original) {
-      const copy=original.clone(false);objectCopies.set(original,copy);
-      if(original.material) {
-        // Keep the depth target and atlas textures shared; only mutable values are separate.
-        const material=original.material;
-        copy.material=new THREE.ShaderMaterial({
-          vertexShader:material.vertexShader,fragmentShader:material.fragmentShader,defines:{...material.defines},
-          transparent:material.transparent,depthWrite:material.depthWrite,depthTest:material.depthTest,
-          blending:material.blending,side:material.side,colorWrite:material.colorWrite,
-          uniforms:Object.fromEntries(Object.entries(original.material.uniforms).map(([key,value])=>[key,copyUniform(value)])),
-        });
-      }
-      if(original===glyphs||original===glow)copy.geometry=helperGeometry;
-      for(const child of original.children)copy.add(copyObject(child));
-      return copy;
-    }
-    const helperRoot=copyObject(root);scene.add(helperRoot);helperRoot.visible=false;
-    const helperUniforms=Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)]));
     const main={root,rig,geometry,uniforms,glyphs,glow,mask,nucleus,orbits};
-    const helper={root:helperRoot,rig:objectCopies.get(rig),geometry:helperGeometry,uniforms:helperUniforms,
-      glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
-      nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits)};
+    const helpers=[],workers=new Map(),resetListeners=new Set(),baseFar=camera.far;
+    function makeHelper(id,name) {
+      const helperGeometry=new THREE.BufferGeometry();
+      for(const [key,attribute] of Object.entries(geometry.attributes)) {
+        if(key!=='aPluckedAt')helperGeometry.setAttribute(key,attribute);
+      }
+      const plucked=new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(-100),1);
+      plucked.setUsage(THREE.DynamicDrawUsage);helperGeometry.setAttribute('aPluckedAt',plucked);
+      const uniformCopies=new Map(),objectCopies=new Map();
+      function copyUniform(original) {
+        if(!uniformCopies.has(original)) {
+          const value=original.value;
+          uniformCopies.set(original,{value:value?.isColor?value.clone():value});
+        }
+        return uniformCopies.get(original);
+      }
+      function copyObject(original) {
+        const copy=original.clone(false);objectCopies.set(original,copy);
+        if(original.material) {
+          // Immutable geometry and textures are shared; every worker owns mutable values.
+          const material=original.material;
+          copy.material=new THREE.ShaderMaterial({
+            vertexShader:material.vertexShader,fragmentShader:material.fragmentShader,defines:{...material.defines},
+            transparent:material.transparent,depthWrite:material.depthWrite,depthTest:material.depthTest,
+            blending:material.blending,side:material.side,colorWrite:material.colorWrite,
+            uniforms:Object.fromEntries(Object.entries(original.material.uniforms).map(([key,value])=>[key,copyUniform(value)])),
+          });
+        }
+        if(original===glyphs||original===glow)copy.geometry=helperGeometry;
+        for(const child of original.children)copy.add(copyObject(child));
+        return copy;
+      }
+      const helperRoot=copyObject(root);scene.add(helperRoot);helperRoot.visible=false;
+      const helper={id,name,index:helpers.length,state:createSpeakerState(palettes,reduced),
+        root:helperRoot,rig:objectCopies.get(rig),geometry:helperGeometry,
+        uniforms:Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)])),
+        glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
+        nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits),uniformCopies,objectCopies,
+        updatedAt:performance.now()};
+      helpers.push(helper);workers.set(id,helper);return helper;
+    }
     // One reusable sleeve joins the two code surfaces until its waist closes.
     const neckRoot=new THREE.Group();scene.add(neckRoot);neckRoot.visible=false;
     const neckValues=[],neckChars=[],neckSeeds=[],neckIndices=[];
@@ -960,71 +1053,132 @@ Claude Code</span><small>Silent</small></div>
     for(const object of [neckMask,neckGlow,neckGlyphs]){object.frustumCulled=false;neckRoot.add(object);}
     const axis=new THREE.Vector3(),side=new THREE.Vector3(),up=new THREE.Vector3(),forward=new THREE.Vector3(0,0,1);
     const energyKeys=['uPulse','uFlow','uSpark','uSpikeEnergy','uNucleusPulse'];
-    let suppressMainSpeech=false;
-    function begin(role,id,offset=0) {
+    let suppressMainSpeech=false,activeHelper=null,orbitClock=0;
+    function begin(role,id,offset=0,identity) {
+      offset=Number.isFinite(offset)?Math.max(0,offset):0;
       suppressMainSpeech=role==='helper';
-      state.begin(role,id,'#'+uniforms.uColor.value.getHexString(),offset);
+      activeHelper?.state.end();activeHelper=null;
+      if(role!=='helper')return;
+      const workerId=typeof identity?.id==='string'&&identity.id.trim()&&identity.id.length<=256?identity.id:'helper:unknown';
+      let helper=workers.get(workerId);
+      if(!helper) {
+        helper=makeHelper(workerId,typeof identity?.name==='string'?identity.name.slice(0,80):'Worker');
+      } else {
+        const now=performance.now();
+        helper.state.update(Math.max(0,(now-helper.updatedAt)/1000),{recall:false});helper.updatedAt=now;
+      }
+      if(!helper.state.present)helper.state.wait=0;
+      helper.state.begin('helper',workerId,'#'+uniforms.uColor.value.getHexString(),offset);
+      activeHelper=helper;
     }
     let lastUpdate=performance.now();
     function update() {
-      const now=performance.now();
-      state.update((now-lastUpdate)/1000);lastUpdate=now;
-      state.ensureContrast('#'+uniforms.uColor.value.getHexString());
-      for(const [original,copy] of uniformCopies) {
-        if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
+      const now=performance.now(),elapsed=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
+      if(!reduced&&$('motion').checked)orbitClock+=elapsed;
+      const mainColor='#'+uniforms.uColor.value.getHexString();
+      const envelope=workerSurfaceRadius({morph:uniforms.uMorph.value,response:$('response').value/100,
+        spikes:uniforms.uSpikes.value,size:uniforms.uSize.value});
+      const mainRadius=envelope*1.1;
+      const birthRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,
+        response:suppressMainSpeech?0:Math.max(uniforms.uPulse.value,uniforms.uFlow.value,uniforms.uSpark.value),
+        spikeEnergy:suppressMainSpeech?0:uniforms.uSpikeEnergy.value,
+        spikes:uniforms.uSpikes.value,size:uniforms.uSize.value})*1.1;
+      let forming=null;
+      const pendingBirth=helpers.find(helper=>helper.state.present&&helper.state.progress===0&&(helper.state.idleUntil===null||helper.state.idleUntil>now))||null;
+      let transition=helpers.find(helper=>helper.state.recalling||helper.state.progress>0&&helper.state.progress<1)||pendingBirth;
+      for(const helper of helpers) {
+        const elapsed=Math.max(0,(now-helper.updatedAt)/1000);
+        // Birth and return reuse one corridor; a renewed invocation can reverse it safely.
+        if(transition&&transition!==helper&&helper.state.progress===0)helper.state.wait=Math.max(helper.state.wait,elapsed);
+        helper.state.update(elapsed,{recall:reduced||transition===helper||!transition});helper.updatedAt=now;
+        const moving=helper.state.recalling||helper.state.progress>0&&helper.state.progress<1;
+        if(transition===helper&&!moving)transition=pendingBirth!==helper&&pendingBirth?.state.present?pendingBirth:null;
+        if(!transition&&moving)transition=helper;
+        helper.state.ensureContrast(mainColor);
+        if(!forming&&helper.state.progress>0&&helper.state.progress<1)forming=helper;
+        for(const [original,copy] of helper.uniformCopies) {
+          if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
+        }
+        helper.uniforms.uColor.value.set(helper.state.palette.color);
+        helper.uniforms.uHighlight.value.set(helper.state.palette.highlight);
+        for(const [original,copy] of helper.objectCopies)copy.quaternion.copy(original.quaternion);
+        if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
       }
-      helperUniforms.uColor.value.set(state.palette.color);
-      helperUniforms.uHighlight.value.set(state.palette.highlight);
-      for(const [original,copy] of objectCopies)copy.quaternion.copy(original.quaternion);
-      const split=state.split,portrait=camera.aspect<1,division=state.division;
+      const division=forming?.state.division;
       const consoleOffset=innerWidth>=980&&(!$('activityPanel').hidden||!$('claudeActivityPanel').hidden)?.85:0;
-      root.position.set(consoleOffset+(portrait?-.18*split:-.72*split),portrait?.68*split:0,0);
-      const stretch=.10*division.stretch;
-      root.scale.set(portrait?1-stretch*.45:1+stretch,portrait?1+stretch:1-stretch*.45,1-stretch*.25);
-      axis.set(portrait?.9:2.77,portrait?-2.23:.26,.15);
-      const distance=axis.length();axis.normalize();
-      helperRoot.position.copy(root.position).addScaledVector(axis,1.18+(distance-1.18)*split);
-      const helperScale=.04+.41*division.growth;
-      helperRoot.scale.setScalar(helperScale);
-      helperRoot.visible=split>0;
-      helperUniforms.uModelScale.value=helperRoot.scale.x;
-      const daughterRadius=1.27*helperScale;
-      neckRoot.visible=division.neck>0&&split>0;
-      neckUniforms.uStart.value.copy(root.position).addScaledVector(axis,.96*(1+stretch));
-      neckUniforms.uEnd.value.copy(helperRoot.position).addScaledVector(axis,-daughterRadius*.55);
-      side.crossVectors(forward,axis).normalize();up.crossVectors(axis,side);
-      neckUniforms.uSide.value.copy(side);neckUniforms.uUp.value.copy(up);
-      neckUniforms.uShoulders.value.set(.46,daughterRadius*.64);
-      neckUniforms.uWaist.value=division.waist;
-      neckUniforms.uOpacity.value=division.neck;
-      neckUniforms.uDaughterColor.value.copy(helperUniforms.uColor.value);
-      neckUniforms.uDaughterHighlight.value.copy(helperUniforms.uHighlight.value);
-      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
-      if(state.role!=='helper')for(const key of energyKeys)helperUniforms[key].value=0;
-      // Frame the two bodies above the enlarged caption band, including speech spikes.
-      if(split>0) {
-        const halfHeight=Math.tan(THREE.MathUtils.degToRad(16));
-        // Reserve extra reach from control limits, never the current syllable's energy.
-        const response=$('response').value/100;
-        const extraSpike=.45*1.75*Math.max(0,uniforms.uSpikes.value*(1.1+.65*response)-1.75);
-        const extraSurface=.45*.7*Math.max(0,uniforms.uMorph.value*(1+.45*response)-1.45);
-        const extraReach=extraSpike+extraSurface;
-        const fitted=portrait?Math.max(10.8, (2.45+extraReach)/(halfHeight*camera.aspect)):
-          (3.85+consoleOffset+extraReach)/(halfHeight*camera.aspect);
-        camera.position.z=Math.max(camera.position.z,restingCameraDistance+(fitted-restingCameraDistance)*split);
-        helperUniforms.uCameraScale.value=uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
+      root.position.set(consoleOffset,0,0);
+      const stretch=.10*(division?.stretch||0);
+      root.scale.set(1-stretch*.45,1+stretch,1-stretch*.25);
+      let lastVisibleIndex=-1;
+      for(const helper of helpers) {
+        const point=workerOrbitPosition(helper.index,orbitClock,helper.state.progress,mainRadius,true,birthRadius);
+        helper.root.position.set(root.position.x+point.x,root.position.y+point.y,root.position.z+point.z);
+        const scale=Math.min(.45,WORKER_ORBIT.helperRadius/envelope)*(.04+.96*helper.state.division.growth);
+        helper.root.scale.setScalar(scale);helper.root.visible=helper.state.progress>0;
+        if(helper.root.visible)lastVisibleIndex=Math.max(lastVisibleIndex,helper.index);
+        helper.uniforms.uModelScale.value=scale;
       }
+      neckRoot.visible=!!division&&division.neck>0;
+      if(neckRoot.visible) {
+        axis.copy(forming.root.position).sub(root.position);
+        if(axis.lengthSq()<.0001)axis.set(0,0,1);else axis.normalize();
+        const daughterRadius=1.27*forming.root.scale.x;
+        neckUniforms.uStart.value.copy(root.position).addScaledVector(axis,.96*(1+stretch));
+        neckUniforms.uEnd.value.copy(forming.root.position).addScaledVector(axis,-daughterRadius*.55);
+        side.crossVectors(forward,axis);
+        if(side.lengthSq()<.0001)side.set(1,0,0);else side.normalize();
+        up.crossVectors(axis,side);
+        neckUniforms.uSide.value.copy(side);neckUniforms.uUp.value.copy(up);
+        neckUniforms.uShoulders.value.set(.46,daughterRadius*.64);
+        neckUniforms.uWaist.value=division.waist;neckUniforms.uOpacity.value=division.neck;
+        neckUniforms.uDaughterColor.value.copy(forming.uniforms.uColor.value);
+        neckUniforms.uDaughterHighlight.value.copy(forming.uniforms.uHighlight.value);
+      }
+      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
+      if(lastVisibleIndex>=0) {
+        const metrics=workerOrbitMetrics(mainRadius),lastBand=Math.floor(lastVisibleIndex/WORKER_ORBIT.slots);
+        const radius=metrics.radius+lastBand*metrics.band+WORKER_ORBIT.radialDrift,body=WORKER_ORBIT.helperRadius;
+        const halfHeight=Math.tan(THREE.MathUtils.degToRad(16)),horizontal=halfHeight*camera.aspect;
+        let fitted=Math.max(radius*Math.sqrt(1+1/(horizontal*horizontal))+body*(1+1/horizontal)+Math.abs(consoleOffset)/horizontal,
+          radius+body+(body+WORKER_ORBIT.depthDrift+.8)/halfHeight);
+        for(const helper of helpers)if(helper.root.visible&&helper.state.progress<1) {
+          const p=helper.root.position;
+          fitted=Math.max(fitted,p.z+body+Math.max((Math.abs(p.x)+body)/horizontal,(Math.abs(p.y)+body+.8)/halfHeight));
+        }
+        camera.position.z=Math.max(camera.position.z,fitted);
+        const far=Math.max(40,camera.position.z+radius+body+10);
+        if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
+        uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
+        for(const helper of helpers)helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value;
+      } else if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
       scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
     }
     function depthPass(depth) {
-      for(const speaker of [main,helper]) {
-        speaker.glyphs.visible=speaker.glow.visible=speaker.nucleus.visible=speaker.orbits.visible=!depth;
+      for(const speaker of [main,...helpers]) {
+        speaker.glyphs.visible=speaker.glow.visible=!depth;
+        // Quiet workers keep their code bodies, not invisible inner-effect draws.
+        speaker.nucleus.visible=speaker.orbits.visible=!depth&&speaker.uniforms.uNucleusPulse.value>.008;
         speaker.mask.visible=depth;
       }
       neckGlyphs.visible=neckGlow.visible=!depth;neckMask.visible=depth;
     }
-    return {main,helper,begin,end:()=>state.end(),update,depthPass,
-      get active(){return state.role==='helper'?helper:main;},
+    function reset() {
+      for(const helper of helpers) {
+        helper.state.reset();helper.root.visible=false;
+        scene.remove(helper.root);
+        // Detach shared attributes before disposal so the renderer retains the main body's buffers.
+        for(const key of Object.keys(helper.geometry.attributes))if(key!=='aPluckedAt')helper.geometry.deleteAttribute(key);
+        helper.geometry.dispose();
+        for(const copy of helper.objectCopies.values())copy.material?.dispose();
+      }
+      helpers.length=0;workers.clear();activeHelper=null;neckRoot.visible=false;
+      camera.far=baseFar;camera.updateProjectionMatrix();
+      for(const listener of resetListeners)listener();
+    }
+    return {main,helpers,neck:{root:neckRoot,uniforms:neckUniforms},begin,end:()=>{activeHelper?.state.end();activeHelper=null;},update,depthPass,reset,
+      onReset(listener){resetListeners.add(listener);return()=>resetListeners.delete(listener);},
+      get helper(){return helpers[0]||null;},
+      get active(){return activeHelper||main;},
       get suppressMainSpeech(){return suppressMainSpeech;},
     };
   })();
@@ -1183,13 +1337,43 @@ Claude Code</span><small>Silent</small></div>
 
 
 
-  // Piper supplies a WAV and text, but no word timestamps. Use its speech envelope
+    // Match the liquid shader on the CPU for subtitles and dashboard anchors.
+  function createSurfaceSampler(geometry, uniforms) {
+    const vector=(name,index)=>new THREE.Vector3().fromBufferAttribute(geometry.attributes[name],index);
+    const smooth=(a,b,v)=>{const n=clamp((v-a)/(b-a),0,1);return n*n*(3-2*n);};
+    const fract=value=>value-Math.floor(value);
+    const needleRandom=i=>fract(Math.sin(i*127.1+37.7)*43758.5453);
+    function flow(q) {
+      const angle=uniforms.uTime.value*.18+.65*Math.sin(q.y*2.4-uniforms.uTime.value*.35),x=q.x,z=q.z;
+      q.x=Math.cos(angle)*x+Math.sin(angle)*z;q.z=-Math.sin(angle)*x+Math.cos(angle)*z;return q;
+    }
+    function surface(q) {
+      const t=uniforms.uTime.value,pulse=uniforms.uPulse.value,morph=uniforms.uMorph.value,open=uniforms.uFlow.value;
+      const wave=.26*Math.sin(q.y*3.2+t*.48)*Math.cos(q.x*2.7-t*.23)+.22*Math.sin(q.z*3.3-t*.36)*Math.cos(q.y*2.6+t*.31)+.13*Math.cos(q.x*4.1+t*.27)*Math.sin(q.z*2.7+t*.19);
+      const ripple=.045*pulse*Math.sin(q.y*10+q.x*5-t*7)+.025*uniforms.uSpark.value*Math.cos(q.z*18+t*9);
+      const r=1.27+wave*morph*(1+.45*open)+ripple-smooth(.08,1.1,pulse)*uniforms.uSpikes.value*.055;
+      return new THREE.Vector3(q.x*r*1.06+.12*morph*Math.sin(q.y*2.7+t*.37),q.y*r+.08*morph*Math.sin(q.z*3.1-t*.26),q.z*r*.98).multiplyScalar(1+pulse*.055);
+    }
+    return function point(index,weights=vector('aWeights',index)) {
+      const axis=vector('aAxis',index),a=vector('aEdgeA',index),b=vector('aEdgeB',index),cell=geometry.attributes.aCell.getX(index);
+      const q=flow(axis.clone().multiplyScalar(weights.x).addScaledVector(a,weights.y).addScaledVector(b,weights.z).normalize());
+      flow(axis);flow(a);flow(b);
+      const size=.30+1.45*Math.pow(needleRandom(cell+7),1.7);
+      const movement=.72+.28*(.5+.5*Math.sin(uniforms.uTime.value*(.65+needleRandom(cell)*.55)+cell*2.17));
+      const length=size*movement*(1.1+.45*uniforms.uFlow.value+.20*uniforms.uSpark.value)*uniforms.uSpikes.value;
+      const tip=surface(axis).addScaledVector(axis.clone().multiply(new THREE.Vector3(1.06,1,.98)).normalize(),length);
+      const spike=tip.multiplyScalar(weights.x).addScaledVector(surface(a),weights.y).addScaledVector(surface(b),weights.z);
+      return surface(q).lerp(spike,smooth(.025,.9,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value));
+    };
+  }
+
+// Piper supplies a WAV and text, but no word timestamps. Use its speech envelope
 // and punctuation pauses to estimate a cadence, always on the playback clock.
 function planSubtitle(text, buffer) {
   const normalized=String(text||'').replace(/\s+/gu,' ').trim();
   if(!normalized||!buffer)return [];
   const segmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
-  const chars=[...segmenter.segment(normalized)].map(item=>item.segment);
+  const graphemes=[...segmenter.segment(normalized)],chars=graphemes.map(item=>item.segment);
   const samples=buffer.getChannelData(0),step=Math.max(1,Math.round(buffer.sampleRate*.01));
   const rms=[];
   for(let start=0;start<samples.length;start+=step) {
@@ -1226,18 +1410,55 @@ function planSubtitle(text, buffer) {
     start=end;
   }
   const textMass=[0];for(const weight of weights)textMass.push(textMass.at(-1)+weight);
-  const textTotal=textMass.at(-1),anchors=[{text:0,audio:0}];
+  const textTotal=textMass.at(-1),boundaries=[];
   for(let i=0;i<chars.length-1;i++) {
     if(!/[.,!?;:]/u.test(chars[i])||!/^\s$/u.test(chars[i+1]))continue;
-    const position=textMass[i+1],expected=position/textTotal*total,last=anchors.at(-1);
+    boundaries.push({text:textMass[i+1],sentence:/[.!?]/u.test(chars[i])});
+  }
+  const characterAt=new Map(graphemes.map((item,index)=>[item.index,index]));
+  const sentences=[...new Intl.Segmenter(undefined,{granularity:'sentence'}).segment(normalized)];
+  const sentenceStarts=sentences.slice(1).map(item=>textMass[characterAt.get(item.index)]);
+  const padding=[];
+  // Piper inserts zero PCM between sentences; a quiet breath is not that boundary.
+  for(let i=0;i<samples.length;) {
+    if(Math.abs(samples[i])>1e-7){i++;continue;}
+    const first=i;while(i<samples.length&&Math.abs(samples[i])<=1e-7)i++;
+    if(first>0&&i<samples.length&&(i-first)/buffer.sampleRate>=.15) {
+      padding.push(cumulative[Math.min(rms.length,Math.ceil(i/step))]);
+    }
+  }
+  let anchors=[{text:0,audio:0}];
+  if(padding.length===sentenceStarts.length&&padding.every((mass,i)=>mass>(padding[i-1]||0)&&mass<total)) {
+    anchors.push(...sentenceStarts.map((position,i)=>({text:position,audio:padding[i]})));
+  } else for(const boundary of boundaries) {
+    if(!boundary.sentence)continue;
+    const position=boundary.text,expected=position/textTotal*total,last=anchors.at(-1);
     let best=null,bestDistance=Infinity;
     for(const pause of pauses) {
       const distance=Math.abs(pause.mass-expected);
-      if(pause.mass>last.audio+.02&&pause.mass<total-.02&&distance<total*.12&&distance<bestDistance) {best=pause;bestDistance=distance;}
+      if(pause.mass>last.audio+.02&&pause.mass<total-.02&&distance<.75&&distance<bestDistance) {best=pause;bestDistance=distance;}
     }
     if(best)anchors.push({text:position,audio:best.mass});
   }
   anchors.push({text:textTotal,audio:total});
+  const refined=[anchors[0]];
+  let boundaryIndex=0;
+  for(let i=1;i<anchors.length;i++) {
+    const a=anchors[i-1],b=anchors[i];
+    while(boundaryIndex<boundaries.length&&boundaries[boundaryIndex].text<b.text) {
+      const position=boundaries[boundaryIndex++].text;
+      if(position<=a.text)continue;
+      const expected=a.audio+(position-a.text)/(b.text-a.text)*(b.audio-a.audio),last=refined.at(-1);
+      let best=null,bestDistance=Infinity;
+      for(const pause of pauses) {
+        const distance=Math.abs(pause.mass-expected);
+        if(pause.mass>last.audio+.02&&pause.mass<b.audio-.02&&distance<Math.min(.5,(b.audio-a.audio)*.2)&&distance<bestDistance) {best=pause;bestDistance=distance;}
+      }
+      if(best)refined.push({text:position,audio:best.mass});
+    }
+    refined.push(b);
+  }
+  anchors=refined;
   function audioTime(mass) {
     let lo=0,hi=rms.length;
     while(lo<hi){const mid=(lo+hi)>>1;if(cumulative[mid+1]<=mass)lo=mid+1;else hi=mid;}
@@ -1258,11 +1479,17 @@ function planSubtitle(text, buffer) {
 
   const subtitleFlight=(()=>{
     const overlay=$('subtitleFlights'),context=overlay.getContext('2d');
-    const plucks=new Map();
-    for(const speaker of [speakerVisuals.main,speakerVisuals.helper]) {
-      const attribute=new THREE.BufferAttribute(new Float32Array(speaker.geometry.attributes.position.count).fill(-100),1);
-      attribute.setUsage(THREE.DynamicDrawUsage);speaker.geometry.setAttribute('aPluckedAt',attribute);plucks.set(speaker,attribute);
+    const plucks=new Map(),samplers=new Map();
+    function attach(speaker) {
+      if(plucks.has(speaker))return;
+      let attribute=speaker.geometry.attributes.aPluckedAt;
+      if(!attribute) {
+        attribute=new THREE.BufferAttribute(new Float32Array(speaker.geometry.attributes.position.count).fill(-100),1);
+        attribute.setUsage(THREE.DynamicDrawUsage);speaker.geometry.setAttribute('aPluckedAt',attribute);
+      }
+      plucks.set(speaker,attribute);samplers.set(speaker,createSurfaceSampler(speaker.geometry,speaker.uniforms));
     }
+    attach(speakerVisuals.main);
     let {geometry,uniforms,rig}=speakerVisuals.main,taken=plucks.get(speakerVisuals.main);
     const buckets=new Map();
     for(let i=0;i<geometry.attributes.aChar.count;i++) {
@@ -1271,34 +1498,11 @@ function planSubtitle(text, buffer) {
       if(!buckets.has(ch))buckets.set(ch,[]);buckets.get(ch).push(i);
     }
     const vector=(name,index)=>new THREE.Vector3().fromBufferAttribute(geometry.attributes[name],index);
-    const smooth=(a,b,v)=>{const n=clamp((v-a)/(b-a),0,1);return n*n*(3-2*n);};
-    const fract=value=>value-Math.floor(value);
-    const needleRandom=i=>fract(Math.sin(i*127.1+37.7)*43758.5453);
-    function flow(q) {
-      const angle=uniforms.uTime.value*.18+.65*Math.sin(q.y*2.4-uniforms.uTime.value*.35),x=q.x,z=q.z;
-      q.x=Math.cos(angle)*x+Math.sin(angle)*z;q.z=-Math.sin(angle)*x+Math.cos(angle)*z;return q;
-    }
-    function surface(q) {
-      const t=uniforms.uTime.value,pulse=uniforms.uPulse.value,morph=uniforms.uMorph.value,open=uniforms.uFlow.value;
-      const wave=.26*Math.sin(q.y*3.2+t*.48)*Math.cos(q.x*2.7-t*.23)+.22*Math.sin(q.z*3.3-t*.36)*Math.cos(q.y*2.6+t*.31)+.13*Math.cos(q.x*4.1+t*.27)*Math.sin(q.z*2.7+t*.19);
-      const ripple=.045*pulse*Math.sin(q.y*10+q.x*5-t*7)+.025*uniforms.uSpark.value*Math.cos(q.z*18+t*9);
-      const r=1.27+wave*morph*(1+.45*open)+ripple-smooth(.08,1.1,pulse)*uniforms.uSpikes.value*.055;
-      return new THREE.Vector3(q.x*r*1.06+.12*morph*Math.sin(q.y*2.7+t*.37),q.y*r+.08*morph*Math.sin(q.z*3.1-t*.26),q.z*r*.98).multiplyScalar(1+pulse*.055);
-    }
-    function point(index,weights) {
-      const axis=vector('aAxis',index),a=vector('aEdgeA',index),b=vector('aEdgeB',index),cell=geometry.attributes.aCell.getX(index);
-      const q=flow(axis.clone().multiplyScalar(weights.x).addScaledVector(a,weights.y).addScaledVector(b,weights.z).normalize());
-      flow(axis);flow(a);flow(b);
-      const size=.30+1.45*Math.pow(needleRandom(cell+7),1.7);
-      const movement=.72+.28*(.5+.5*Math.sin(uniforms.uTime.value*(.65+needleRandom(cell)*.55)+cell*2.17));
-      const length=size*movement*(1.1+.45*uniforms.uFlow.value+.20*uniforms.uSpark.value)*uniforms.uSpikes.value;
-      const tip=surface(axis).addScaledVector(axis.clone().multiply(new THREE.Vector3(1.06,1,.98)).normalize(),length);
-      const spike=tip.multiplyScalar(weights.x).addScaledVector(surface(a),weights.y).addScaledVector(surface(b),weights.z);
-      return surface(q).lerp(spike,smooth(.025,.9,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value));
-    }
     let previousOrigin=null;
     function origin(char,speaker=speakerVisuals.active) {
+      attach(speaker);
       ({geometry,uniforms,rig}=speaker);taken=plucks.get(speaker);
+      const point=samplers.get(speaker);
       const candidates=buckets.get(char)||buckets.get(char.toLowerCase())||buckets.get('e');
       speaker.root.updateMatrixWorld(true);camera.updateMatrixWorld(true);
       let found=null;
@@ -1325,7 +1529,11 @@ function planSubtitle(text, buffer) {
     function clear() {
       letters=[];pages=[];pageIndex=-1;nodes.clear();flights.clear();captionEl.replaceChildren();captionEl.style.opacity='0';
       previousOrigin=null;
-      for(const attribute of plucks.values()){attribute.array.fill(-100);attribute.needsUpdate=true;}
+      const retained=new Set([speakerVisuals.main,...speakerVisuals.helpers]);
+      for(const [speaker,attribute] of plucks) {
+        if(!retained.has(speaker)){plucks.delete(speaker);samplers.delete(speaker);continue;}
+        attribute.array.fill(-100);attribute.needsUpdate=true;
+      }
       context.clearRect(0,0,innerWidth,innerHeight);
     }
     function layout() {
@@ -1413,7 +1621,144 @@ function planSubtitle(text, buffer) {
         drawFlight(context,flight,time,targetSize,accent);
       }
     }
+    speakerVisuals.onReset(clear);
     return {start,clear,update,makeFlight,drawFlight};
+  })();
+
+
+    const dashboardOrbit=(()=>{
+    const menu=window.visualizerDashboardMenu;
+    if(!menu)return {update(){}};
+    const panel=$('dashboardsWorkspace'),grid=panel.querySelector('.dashboard-grid');
+    const speaker=speakerVisuals.main;
+    const sample=createSurfaceSampler(speaker.geometry,speaker.uniforms);
+    const cards=Array.from(panel.querySelectorAll('[data-workspace-dashboard]'),button=>({button,index:0,pose:null,from:null,target:null}));
+    let phase='closed',startedAt=0,layoutDirty=true,anchorsDirty=true,fallback=false;
+    let center={x:0,y:0},radius=160;
+    const ease=value=>1-Math.pow(1-clamp(value,0,1),3);
+    const mix=(a,b,t)=>a+(b-a)*t;
+    const project=point=>{
+      const screen=point.project(camera);
+      return {x:(screen.x*.5+.5)*innerWidth,y:(.5-screen.y*.5)*innerHeight};
+    };
+    function layout() {
+      const width=innerWidth,height=innerHeight;
+      const cardWidth=width<700?clamp((width-56)/2,116,156):168;
+      panel.style.setProperty('--dashboard-width',cardWidth+'px');
+      fallback=width<310||height<600;
+      panel.classList.toggle('dashboard-orbit',!fallback);
+      layoutDirty=false;
+      if(fallback)return;
+      const world=new THREE.Vector3().applyMatrix4(speaker.rig.matrixWorld);
+      center=project(world.clone());
+      const edge=project(world.clone().add(new THREE.Vector3(1.35*speaker.root.scale.x,0,0)));
+      radius=Math.max(70,Math.abs(edge.x-center.x));
+      const top=172,bottom=height-206;
+      const compact=width<900||height<650;
+      const rx=Math.min(width/2-cardWidth/2-20,Math.max((cardWidth+12)*Math.SQRT2,radius*1.18+42));
+      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(70*Math.SQRT2,radius*1.05+28));
+      const cx=clamp(center.x,rx+cardWidth/2+16,width-rx-cardWidth/2-16);
+      const cy=clamp(center.y,top+ry,bottom-ry);
+      cards.forEach((card,i)=>{
+        let x,y;
+        if(compact) {
+          const row=Math.floor(i/2),side=i%2===0?-1:1;
+          x=side*(row===0||row===3?Math.max(rx*.78,(cardWidth+12)/2):rx);
+          y=(row/3*2-1)*ry;
+        } else {
+          const angle=-Math.PI/2+i*Math.PI*2/cards.length;
+          x=Math.cos(angle)*rx;y=Math.sin(angle)*ry;
+        }
+        card.target={x:cx+x,y:cy+y,scale:1,tiltX:0,tiltY:0,opacity:1};
+      });
+    }
+    function findAnchors() {
+      const origin=new THREE.Vector3().applyMatrix4(speaker.rig.matrixWorld);
+      const directions=cards.map(card=>new THREE.Vector3(
+        (card.target.x-center.x)/radius,-(card.target.y-center.y)/radius,1.15
+      ).normalize());
+      const best=cards.map(()=>-Infinity);
+      const geometry=speaker.geometry,step=Math.max(1,Math.floor(geometry.attributes.position.count/500));
+      for(let index=0;index<geometry.attributes.position.count;index+=step) {
+        if(geometry.attributes.aTip.getX(index))continue;
+        const direction=sample(index).applyMatrix4(speaker.rig.matrixWorld).sub(origin).normalize();
+        directions.forEach((wanted,i)=>{
+          const score=direction.dot(wanted);
+          if(score>best[i]){best[i]=score;cards[i].index=index;}
+        });
+      }
+      anchorsDirty=false;
+    }
+    function source(card) {
+      const point=project(sample(card.index).applyMatrix4(speaker.rig.matrixWorld));
+      return {...point,scale:.48,tiltX:clamp((center.y-point.y)/radius*26,-30,30),
+        tiltY:clamp((point.x-center.x)/radius*30,-34,34),opacity:0};
+    }
+    function paint(card,pose) {
+      card.pose=pose;
+      card.button.style.transform=`translate3d(${pose.x.toFixed(2)}px,${pose.y.toFixed(2)}px,0) translate(-50%,-50%) rotateX(${pose.tiltX.toFixed(2)}deg) rotateY(${pose.tiltY.toFixed(2)}deg) scale(${pose.scale.toFixed(4)})`;
+      card.button.style.opacity=pose.opacity.toFixed(3);
+    }
+    function interpolate(from,to,t) {
+      return Object.fromEntries(Object.keys(to).map(key=>[key,mix(from[key],to[key],t)]));
+    }
+    function setPhase(value) {phase=value;panel.dataset.phase=value;}
+    function close() {
+      setPhase('closed');panel.hidden=true;grid.inert=true;
+      cards.forEach(card=>{card.pose=null;card.from=null;});
+    }
+    function setOpen(open) {
+      if(open&&(phase==='open'||phase==='opening'))return;
+      if(!open&&phase==='closed')return;
+      cards.forEach(card=>{card.from=card.pose?{...card.pose}:null;});
+      setPhase(open?'opening':'closing');
+      startedAt=performance.now();layoutDirty=true;anchorsDirty=true;
+      panel.hidden=false;grid.inert=true;
+      if(reduced)settle();
+    }
+    function settle() {
+      if(phase==='closed')return;
+      startedAt=performance.now()-2000;
+      update(performance.now());
+    }
+    function update(now) {
+      if(phase==='closed')return;
+      const changed=layoutDirty;
+      if(layoutDirty)layout();
+      if(fallback) {
+        if(phase==='closing'){close();return;}
+        cards.forEach(card=>{card.button.style.transform='';card.button.style.opacity='';});
+        setPhase('open');grid.inert=false;return;
+      }
+      if(phase==='open') {
+        if(changed)cards.forEach(card=>paint(card,card.target));
+        return;
+      }
+      if(anchorsDirty)findAnchors();
+      const elapsed=(now-startedAt)/1000;
+      let finished=true;
+      cards.forEach((card,i)=>{
+        const attached=source(card);
+        if(phase==='opening') {
+          const time=elapsed-i*.025;
+          const progress=clamp((time-.14)/.62,0,1);
+          const from=card.from||{...attached,opacity:clamp(time/.14,0,.55)};
+          paint(card,interpolate(from,card.target,ease(progress)));
+          if(progress<1)finished=false;
+        } else {
+          const progress=clamp((elapsed-i*.01)/.32,0,1);
+          paint(card,interpolate(card.from||card.target,attached,ease(progress)));
+          if(progress<1)finished=false;
+        }
+      });
+      if(finished) {
+        if(phase==='closing')close();
+        else {setPhase('open');grid.inert=false;}
+      }
+    }
+    window.addEventListener('resize',()=>{layoutDirty=true;});
+    menu.attach({setOpen,settle});
+    return {update};
   })();
 
 
@@ -1695,6 +2040,7 @@ function planSubtitle(text, buffer) {
       if($('motion').checked)orbit.head.value=(orbit.head.value+dt*($('flow').value/100)*orbit.travel*(1.+uniforms.uNucleusPulse.value*.55))%(Math.PI*2);
     }
     speakerVisuals.update(dt);
+    dashboardOrbit.update(performance.now());
     if(speaking&&actx)subtitleFlight.update(actx.currentTime);
     activityConsole.update(performance.now()/1000);
     claudeActivityConsole.update(performance.now()/1000);
@@ -1715,13 +2061,33 @@ function planSubtitle(text, buffer) {
     uniforms.uAtlas.value=buildAtlas();resize();requestAnimationFrame(frame);
   }
   const bridge=window.openWhisprVisualizer;
+  const vrShortcut=$('openVR'),vrLaunchStatus=$('vrLaunchStatus');
+  if(vrShortcut) {
+    vrShortcut.hidden=typeof bridge?.openVR!=='function';
+    vrShortcut.addEventListener('click',async()=>{
+      if(vrShortcut.disabled||typeof bridge?.openVR!=='function')return;
+      vrShortcut.disabled=true;vrShortcut.textContent='Opening VR…';
+      try {
+        const result=await bridge.openVR();
+        if(vrLaunchStatus){vrLaunchStatus.hidden=false;vrLaunchStatus.textContent=result?.success?'VR is opening in Microsoft Edge.':'Could not open VR. Check the VR launcher.';}
+      } catch {
+        if(vrLaunchStatus){vrLaunchStatus.hidden=false;vrLaunchStatus.textContent='Could not open VR. Check the VR launcher.';}
+      } finally {vrShortcut.disabled=false;vrShortcut.textContent='Open VR';}
+    });
+  }
   let liveSequence=-1,liveTicket=0,liveMuted=false;
+  let playbackState='waiting';
+  window.getOpenWhisprAudioDiagnostics=()=>Object.freeze({
+    state:playbackState==='playing'&&!speaking?'idle':playbackState,
+    contextState:['running','suspended','closed'].includes(actx?.state)?actx.state:'unavailable',
+  });
   async function receiveLivePlayback(packet) {
     if(!packet||!Number.isSafeInteger(packet.sequence)||packet.sequence<=liveSequence)return;
     liveSequence=packet.sequence;
     const ticket=++liveTicket;
     stop();
-    if(packet.state!=='playing')return;
+    if(packet.state!=='playing'){if(playbackState!=='sync-failed')playbackState='idle';return;}
+    playbackState='decoding';
     try {
       await audio();
       if(ticket!==liveTicket)return;
@@ -1736,26 +2102,27 @@ function planSubtitle(text, buffer) {
       const buffer=await actx.decodeAudioData(data.buffer);
       if(ticket!==liveTicket)return;
       const offset=Math.max(0,(Date.now()-packet.startedAt)/1000);
-      if(offset>=buffer.duration)return;
+      if(offset>=buffer.duration){playbackState='idle';return;}
       const source=actx.createBufferSource();
       source.buffer=buffer;source.connect(analyser);
       source.onended=()=>{if(current===source)finish();};
       current=source;speaking=true;peakDb=-30;
       playStart=actx.currentTime-offset;playDur=buffer.duration;
-      speakerVisuals.begin(packet.speakerRole,packet.id,offset);
+      speakerVisuals.begin(packet.speakerRole,packet.id,offset,{id:packet.speakerId,name:packet.speakerName});
       setCaption(packet.text,'OpenWhispr',buffer);
       $('status').dataset.state='speaking';
       $('statusText').textContent='Speaking · OpenWhispr';
       source.start(0,offset);
+      playbackState='playing';
       showError('');
-    } catch(error) {
-      if(ticket===liveTicket)showError('The voice visualization could not sync to this readback.');
+    } catch {
+      if(ticket===liveTicket){playbackState='sync-failed';showError('The voice visualization could not sync to this readback.');}
     }
   }
   if(bridge) {
     const unsubscribe=bridge.onPlayback(packet=>void receiveLivePlayback(packet));
     const loadPlayback=()=>Promise.resolve(bridge.getPlayback()).then(receiveLivePlayback);
-    void loadPlayback().catch(()=>{if(liveSequence<0)showError('The OpenWhispr connection is unavailable.');});
+    void loadPlayback().catch(()=>{if(liveSequence<0){playbackState='sync-failed';showError('The OpenWhispr connection is unavailable.');}});
     // The VS Code tab refreshes in place when its link returns: reloading the page would also forget
     // the click that unlocked its audio. The app's own window never sends this event.
     addEventListener('openwhispr-visualizer-reconnected',()=>{
@@ -1765,7 +2132,7 @@ function planSubtitle(text, buffer) {
       for(const panel of [activityConsole,claudeActivityConsole])void panel.refresh();
     });
     $('openDashboard').addEventListener('click',()=>void bridge.openDashboard());
-    addEventListener('beforeunload',()=>{++liveTicket;unsubscribe();stop(true);void actx?.close();});
+    addEventListener('beforeunload',()=>{++liveTicket;playbackState='idle';unsubscribe();stop(true);void actx?.close();});
   } else {
     $('statusText').textContent='Open from OpenWhispr';
     $('openDashboard').disabled=true;

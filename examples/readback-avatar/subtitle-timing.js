@@ -4,7 +4,7 @@ function planSubtitle(text, buffer) {
   const normalized=String(text||'').replace(/\s+/gu,' ').trim();
   if(!normalized||!buffer)return [];
   const segmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
-  const chars=[...segmenter.segment(normalized)].map(item=>item.segment);
+  const graphemes=[...segmenter.segment(normalized)],chars=graphemes.map(item=>item.segment);
   const samples=buffer.getChannelData(0),step=Math.max(1,Math.round(buffer.sampleRate*.01));
   const rms=[];
   for(let start=0;start<samples.length;start+=step) {
@@ -41,18 +41,55 @@ function planSubtitle(text, buffer) {
     start=end;
   }
   const textMass=[0];for(const weight of weights)textMass.push(textMass.at(-1)+weight);
-  const textTotal=textMass.at(-1),anchors=[{text:0,audio:0}];
+  const textTotal=textMass.at(-1),boundaries=[];
   for(let i=0;i<chars.length-1;i++) {
     if(!/[.,!?;:]/u.test(chars[i])||!/^\s$/u.test(chars[i+1]))continue;
-    const position=textMass[i+1],expected=position/textTotal*total,last=anchors.at(-1);
+    boundaries.push({text:textMass[i+1],sentence:/[.!?]/u.test(chars[i])});
+  }
+  const characterAt=new Map(graphemes.map((item,index)=>[item.index,index]));
+  const sentences=[...new Intl.Segmenter(undefined,{granularity:'sentence'}).segment(normalized)];
+  const sentenceStarts=sentences.slice(1).map(item=>textMass[characterAt.get(item.index)]);
+  const padding=[];
+  // Piper inserts zero PCM between sentences; a quiet breath is not that boundary.
+  for(let i=0;i<samples.length;) {
+    if(Math.abs(samples[i])>1e-7){i++;continue;}
+    const first=i;while(i<samples.length&&Math.abs(samples[i])<=1e-7)i++;
+    if(first>0&&i<samples.length&&(i-first)/buffer.sampleRate>=.15) {
+      padding.push(cumulative[Math.min(rms.length,Math.ceil(i/step))]);
+    }
+  }
+  let anchors=[{text:0,audio:0}];
+  if(padding.length===sentenceStarts.length&&padding.every((mass,i)=>mass>(padding[i-1]||0)&&mass<total)) {
+    anchors.push(...sentenceStarts.map((position,i)=>({text:position,audio:padding[i]})));
+  } else for(const boundary of boundaries) {
+    if(!boundary.sentence)continue;
+    const position=boundary.text,expected=position/textTotal*total,last=anchors.at(-1);
     let best=null,bestDistance=Infinity;
     for(const pause of pauses) {
       const distance=Math.abs(pause.mass-expected);
-      if(pause.mass>last.audio+.02&&pause.mass<total-.02&&distance<total*.12&&distance<bestDistance) {best=pause;bestDistance=distance;}
+      if(pause.mass>last.audio+.02&&pause.mass<total-.02&&distance<.75&&distance<bestDistance) {best=pause;bestDistance=distance;}
     }
     if(best)anchors.push({text:position,audio:best.mass});
   }
   anchors.push({text:textTotal,audio:total});
+  const refined=[anchors[0]];
+  let boundaryIndex=0;
+  for(let i=1;i<anchors.length;i++) {
+    const a=anchors[i-1],b=anchors[i];
+    while(boundaryIndex<boundaries.length&&boundaries[boundaryIndex].text<b.text) {
+      const position=boundaries[boundaryIndex++].text;
+      if(position<=a.text)continue;
+      const expected=a.audio+(position-a.text)/(b.text-a.text)*(b.audio-a.audio),last=refined.at(-1);
+      let best=null,bestDistance=Infinity;
+      for(const pause of pauses) {
+        const distance=Math.abs(pause.mass-expected);
+        if(pause.mass>last.audio+.02&&pause.mass<b.audio-.02&&distance<Math.min(.5,(b.audio-a.audio)*.2)&&distance<bestDistance) {best=pause;bestDistance=distance;}
+      }
+      if(best)refined.push({text:position,audio:best.mass});
+    }
+    refined.push(b);
+  }
+  anchors=refined;
   function audioTime(mass) {
     let lo=0,hi=rms.length;
     while(lo<hi){const mid=(lo+hi)>>1;if(cumulative[mid+1]<=mass)lo=mid+1;else hi=mid;}

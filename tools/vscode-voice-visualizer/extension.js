@@ -10,6 +10,7 @@ function activate(context) {
   context.subscriptions.push(
     { dispose: () => runtime?.dispose() },
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.open", () => runtime.openPanel()),
+    vscode.commands.registerCommand("openwhispr.voiceVisualizer.openVR", () => runtime.openVR()),
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.openToSide", () =>
       runtime.openPanel({ column: "beside" })
     ),

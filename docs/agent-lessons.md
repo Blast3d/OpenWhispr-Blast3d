@@ -1,5 +1,103 @@
 # OpenWhispr Agent Lessons
 
+## Preserve capture ownership and game scale through async lifecycle changes, October 24, 2026
+
+- **Cue:** a Firefox capture survives logout/reopen, or the game blob jumps or
+  renders with oversized glyphs after recenter/controller replacement.
+- **Cause and fix:** a pending capture must roll back when post-await auth fails;
+  a concurrent reopen needs a new owner so an older close cannot clear its lease.
+  Count only actual opening operations. Game shaders must use the core's current
+  scale, and controller calibration/held-fire must reset on recenter, visibility,
+  and input-source identity changes, including disconnect/reconnect between frames.
+- **Evidence:** `vrRecorderHost.test.js` and `webxrVisualizer.test.js` cover these
+  failures with real HTTP and the actual runtime/Three.js fixtures. Native Firefox
+  capture was read-only; its background input remains a manual acceptance check.
+- **Next time:** test close/reopen and same-frame source replacement explicitly.
+  A recorder that needs OpenWhispr audio must use its own process-loopback capture
+  excluding only the recorder tree; the meeting instance excludes OpenWhispr.
+
+## Render letter flights in world space and bind panel grips separately, October 24, 2026
+
+- **Cause:** desktop overlay canvases are not stereo-visible in immersive VR;
+  front-only rain coordinates also left the surrounding world empty. A grip
+  added beside trigger selection could leave the other hand's slider active.
+- **Fix:** use bounded world-space glyph/rain pools, semantic squeeze events
+  with tracked grip poses, and cancel every pending trigger drag when grabbing.
+  Derive subtitle flight timing from the existing reveal plan and paint its
+  reserved character widths; text alone cannot identify a reflowed layout.
+- **Evidence:** `vrPanelGrab.test.js`, `vrGlyphFlights.test.js`,
+  `webxrVisualizer.test.js` and the run's isolated WebGL previews exercise these
+  paths. Tests include two-hand release, lost tracking, cross-hand slider
+  cancellation, unchanged speech reveal, same-text reflow and per-eye uniforms.
+  Actual headset controller feel, brightness and frame time remain user checks.
+- **Next time:** keep target-ray picking separate from grip-space motion and
+  preserve world/local transforms through moved parents and resized targets.
+
+## Use canonical Windows path casing for direct React tests, October 24, 2026
+
+- **Cause:** running direct Node tests from `C:\users\jacob\openwhispr` loaded
+  React and ReactDOM through differently cased module-cache paths. Requiring
+  `react` through `C:/users/...` and `C:/Users/...` returned different objects
+  from the same installed React 19.2.7, causing invalid-hook failures.
+- **Evidence:** the hosted-provider resume-draft test failed from the lowercase
+  working directory and passed from `C:\Users\jacob\openwhispr`. npm already
+  normalizes the working directory to the canonical casing. The same full npm
+  test run reported zero failures; a PowerShell stderr notice affected its
+  wrapper exit status separately.
+- **Next time:** use the canonical project root for direct Node verification.
+  Check `process.cwd()` against `fs.realpathSync.native(process.cwd())` before
+  rebuilding dependencies or changing component code for an invalid-hook error.
+
+## Hand VR launch capabilities to the supported browser before pairing, October 24, 2026
+
+- **Cause:** the public world could render without a matching private readback
+  session; the host recorded `401 cookie_missing`. Earlier notes attributed the
+  browser handoff to Firefox. Jacob's later correction identifies VS Code's
+  embedded browser. Keep original captures/logs under their recorded labels;
+  do not promote the earlier attribution into the active diagnosis.
+- **Correction:** `npm.cmd run vr:edge` calls fixed `msedge.exe` directly, with a
+  companion CMD launcher. The bootstrap gate checks embedding and immersive
+  support before consuming a new link and
+  offers an explicit Edge handoff containing the original complete URL. It checks
+  a saved valid pairing before trying an already-used bootstrap again. Protocol v2
+  uses explicit origin-bound token/proof headers instead of cookie transport, with
+  strict host/origin checks, fixed routes and server expiry retained. Both values
+  are script-readable capabilities, not independent factors or an HttpOnly boundary.
+- **Evidence:** latest user correction, fixed-label server logs and real
+  HTTP/generated-bootstrap fixtures. Focused checks recorded 94 passes, no failures
+  and one environment skip. An isolated real Chromium run observed voice `playing`
+  and 99 caption characters. Recenter/pointer were separately confirmed earlier;
+  the new user Edge/headset readback path still needs confirmation.
+- **Next time:** ask how the link moved between browsers before changing auth;
+  distinguish public scene rendering, browser pairing and live waveform playback.
+  Exercise unsupported-browser non-consumption and reopening a saved pairing.
+  Close/Hide all must leave a Menu reopen handle; keep read-only activity panels
+  independent and constrain project reads by canonical workspace path, exclusions,
+  UTF-8 validation and byte limits rather than accepting arbitrary file paths.
+  Test bootstrap exchanges only on fresh agent-owned fixture hosts, never consume
+  the user's one-time launch URL during a supposedly read-only probe.
+
+## Keep worker identities and the approved code blob across renderers, October 24, 2026
+
+- **Cause:** a single reusable helper and clip-based palette lifecycle cannot
+  retain multiple workers after playback. Stable identity was also lost before
+  the visualizer wire event, so renderer changes alone could not fix reuse.
+- **Fix:** carry a bounded, opaque provider/worker identity through speech and
+  playback; allocate a body lazily per identity, not per clip. Keep mutable
+  uniforms and subtitle plucks independent while sharing immutable buffers and
+  textures. End speech ownership without retracting the body. Use bounded
+  orbital slots and a clear birth corridor, rather than a physics solver or
+  idle-expiry timer. Calculate bounds from the actual shader deformation;
+  nominal blob radii from a supplied design brief are not sufficient proof.
+- **Evidence:** state/orbit tests exercise identity reuse, retained bodies,
+  reduced motion, burst formation, sampled geometry at control extremes and
+  separation across radial bands. Reset detaches shared attributes before
+  disposing owned helper geometry, preserving the main body's GPU buffers.
+- **Next time:** build the separate VR entry from the approved desktop scene
+  and fingerprint its SHAPE/VERT/FRAG sources. A replacement of the blob by
+  generic shapes is not visual compatibility. Keep per-eye depth targets and
+  session/input fixtures separate from a real headset acceptance claim.
+
 ## Electron 42 and the Windows SQLite binding, October 24, 2026 UTC
 
 The dependency audit required a patched Electron 42 runtime. Rebuilding the old
@@ -1014,3 +1112,68 @@ test client must read (a `data` listener or `resume()`), or it never sees the se
 close. On Windows `fs.renameSync` replaces an existing file but fails with `EPERM` while another
 process holds the destination open; retry briefly, then write in place. An independent reviewer
 had the right risk but the wrong cause for that last one, which only an experiment showed.
+
+## Long-readback captions drifting behind Piper, October 23, 2026
+
+- **Cue:** flying captions fall progressively behind long readbacks, especially
+  with Claude's Ryan voice. The old greedy planner let an unvoiced comma consume
+  the pause ending a later sentence, shifting subsequent captions by seconds.
+- **Fix:** use Piper's zero-PCM sentence padding when its count agrees with text
+  sentence boundaries. Match weaker punctuation only inside those intervals;
+  use bounded estimates when padding cannot be matched. Word timing inside a
+  sentence remains estimated, rather than forced alignment.
+- **Evidence:** `readbackSubtitleTiming.test.js` reproduces the old 2.8-second
+  sentence start being placed at 8 seconds. A local synthetic 16-sentence passage
+  synthesized with both real voices at normal settings reduced maximum sentence
+  start error from about 3 seconds (Lessac) / 8.7 seconds (Ryan) to below 0.10
+  seconds for both. All 189 focused tests and 16 muted native-renderer cases
+  passed, including 96 kHz resampling; these are not headset listening proof.
+- **Next time:** compare the same text and real WAVs across voices, and measure
+  known sentence boundaries. Rebuild the shared page and package/install the
+  VS Code extension too; editing the generator alone does not update its panel.
+
+## Floating menu spacing must survive speech camera zoom (October 23, 2026)
+
+Dashboard targets initially overlapped when opened during speech because their
+ellipse radius followed the already-zoomed camera's smaller projected blob.
+Keep surface anchors attached only during the transition, derive minimum settled
+spacing from button dimensions, and freeze click targets independently of later
+camera/deformation changes. `visualizerDashboardOrbit.test.js` reproduces the
+overlap at camera distance 20; muted native main/helper playback checks in
+`output/playwright/dashboard-orbit/native-result.json` verify opening during
+playback with zero overlaps. Next time, check both opening during speech and
+speech starting after the menu is open; idle screenshots exercise neither case.
+## Clarification speech and verified automatic answer focus (October 24, 2026)
+
+- **Cue:** a structured Codex question appears in chat but never speaks locally.
+  The watcher already parsed it; `notificationOnly` made `windowBroadcast` drop
+  local delivery unless remote notification claimed it. Remove that flag only
+  for verified fresh public-root question events, preserving history/helper
+  exclusion, stable source-event deduplication, and remote-delivery suppression.
+- **Focus:** prepare the exact answer field while the inbox item is
+  `reading`, then focus it only after successful uninterrupted speech. Bind the
+  prompt hash, native field/card identity, captured window, real foreground
+  HWND, conversation filter, target signature, preference generation, and attempt.
+  `SelectionManager.getWinTarget()` is a saved dictation capture; it does not
+  detect ordinary OS window changes. Revalidate actual foreground before focus.
+- **Live correction:** UIA placeholder/accessibility text made an empty editor
+  appear nonempty. Do not infer user draft content from that signal. Focus is
+  read-only; automatic answer paste goes to the verified field's end before
+  Ctrl+V, preserving existing text. The user requested automatic submission:
+  verify changed editor text against the expected answer before Enter, then
+  confirm the exact question leaves. Keep manual routes fill-only. A failed eligible
+  preparation holds the question route rather than falling into ordinary chat.
+- **Cancellation:** renderer tokens alone cannot cancel a main-process focus
+  already awaiting native automation. Immediately mark the question pending or
+  skipped on pause, interruption, and priority preemption; recheck cancellation
+  after focus resolves so a late callback cannot overwrite that status with read.
+- **Native transport:** expanded UIA receipt checks exceed Windows' encoded
+  argument limit. Stream the trusted packaged PowerShell helper through stdin
+  with a short bootstrap containing only validated identifiers and hashes.
+  Never embed dictated answers or prompts in shell code or diagnostic output.
+- **Evidence:** `codexReadbackWatcher.test.js`, `pushedReadback.test.js`,
+  `automaticQuestionFocus.test.js`, and `questionPreferences.test.js` exercise
+  production callbacks and native fixtures. Live speech and the exact question
+  field paste were exercised separately after the development app restart.
+  The final Alpha voice test also verified automatic submission. Final checks:
+  179 focused passes and 5,723 full-suite passes; 265 skipped and one TODO.

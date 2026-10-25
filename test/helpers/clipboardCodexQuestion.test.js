@@ -121,6 +121,550 @@ test("native helper returns only allowlisted failure reasons without arbitrary d
   }
 });
 
+test("automatic append flag is strict and only valid for identity-bound paste", async () => {
+  for (const options of [
+    { action: "paste", identity: IDENTITY, appendAtEnd: "true" },
+    { action: "paste", identity: IDENTITY, appendAtEnd: null },
+    { action: "paste", identity: IDENTITY, appendAtEnd: 1 },
+    { action: "focus", appendAtEnd: true },
+    { action: "paste", appendAtEnd: true },
+  ])
+    assert.equal(
+      (await runQuestionAutomation("A001", options, () => assert.fail("invalid append spawned")))
+        .success,
+      false
+    );
+});
+
+test("automatic submit requires an append-bound paste, expected answer, and strict boolean flags", async () => {
+  for (const options of [
+    {
+      action: "paste",
+      identity: IDENTITY,
+      appendAtEnd: true,
+      submitAnswer: "true",
+      expectedAnswerText: "Alpha",
+    },
+    {
+      action: "paste",
+      identity: IDENTITY,
+      appendAtEnd: false,
+      submitAnswer: true,
+      expectedAnswerText: "Alpha",
+    },
+    { action: "paste", identity: IDENTITY, appendAtEnd: true, submitAnswer: true },
+    {
+      action: "paste",
+      identity: IDENTITY,
+      appendAtEnd: true,
+      submitAnswer: true,
+      expectedAnswerText: " ",
+    },
+    { action: "focus", submitAnswer: true, expectedAnswerText: "Alpha" },
+  ])
+    assert.equal(
+      (
+        await runQuestionAutomation("A001", options, () =>
+          assert.fail("invalid submission spawned")
+        )
+      ).success,
+      false
+    );
+});
+
+test("native automation streams only trusted helper source and sends only a receipt hash in arguments", async () => {
+  let body;
+  let invocation;
+  const answer = "Synthetic answer $(private)";
+  const spawn = (_command, args, options) => {
+    assert.equal(options.stdio[0], "pipe");
+    invocation = Buffer.from(args.at(-1), "base64").toString("utf16le");
+    assert.ok(invocation.includes(" -SubmitAnswer"));
+    assert.equal(invocation.includes(answer), false);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stdin = new EventEmitter();
+    child.stdin.end = (source) => {
+      body = source;
+      process.nextTick(() => {
+        child.stdout.emit(
+          "data",
+          JSON.stringify({ success: true, identity: IDENTITY, pasted: true, submitted: true })
+        );
+        child.emit("close", 0);
+      });
+    };
+    return child;
+  };
+  const result = await runQuestionAutomation(
+    "A001",
+    {
+      action: "paste",
+      identity: IDENTITY,
+      appendAtEnd: true,
+      submitAnswer: true,
+      expectedAnswerText: answer,
+    },
+    spawn
+  );
+  assert.equal(result.submitted, true);
+  assert.equal(
+    body,
+    fs.readFileSync(require.resolve("../../src/helpers/windows-codex-question.ps1"), "utf8")
+  );
+  assert.ok(invocation.length < 2000);
+});
+
+test("native source stdin errors settle as an uncertain failure without an unhandled stream error", async () => {
+  const spawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stdin = new EventEmitter();
+    child.stdin.end = () => process.nextTick(() => child.stdin.emit("error", new Error("EPIPE")));
+    return child;
+  };
+  assert.equal((await runQuestionAutomation("A001", {}, spawn)).success, false);
+});
+
+test(
+  "the real PowerShell bootstrap accepts streamed UTF-8 source and validated submission parameters without UI",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const spawn = (command, args, options) => {
+      const child = childProcess.spawn(command, args, options);
+      const end = child.stdin.end.bind(child.stdin);
+      child.stdin.end = () =>
+        end(`
+param([string]$TargetWindow,[string]$Action,[string]$ExpectedIdentity,[switch]$AppendAtEnd,[switch]$SubmitAnswer,[string]$ExpectedAnswerHash,[int]$ExpectedAnswerLength)
+# UTF-8 transport: café
+if ($TargetWindow -ne 'A001' -or $Action -ne 'paste' -or -not $AppendAtEnd -or -not $SubmitAnswer -or $ExpectedAnswerLength -ne 5 -or $ExpectedAnswerHash -notmatch '^[0-9a-f]{64}$') { throw 'Bootstrap binding failed' }
+[pscustomobject]@{success=$true;identity=$ExpectedIdentity;pasted=$true;submitted=$true} | ConvertTo-Json -Compress
+`);
+      return child;
+    };
+    const result = await runQuestionAutomation(
+      "A001",
+      {
+        action: "paste",
+        identity: IDENTITY,
+        appendAtEnd: true,
+        submitAnswer: true,
+        expectedAnswerText: "Alpha ",
+      },
+      spawn
+    );
+    assert.equal(result.success, true);
+    assert.equal(result.submitted, true);
+  }
+);
+
+test("the largest automatic native invocation stays below the Windows command-line limit", async () => {
+  let commandLength = 0;
+  const spawn = (command, args) => {
+    commandLength = [command, ...args].join(" ").length;
+    assert.ok(commandLength < 32000, `PowerShell command requires ${commandLength} characters`);
+    assert.ok(Buffer.from(args.at(-1), "base64").toString("utf16le").endsWith(" -AppendAtEnd"));
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    process.nextTick(() => {
+      child.stdout.emit("data", JSON.stringify({ success: true, identity: IDENTITY }));
+      child.emit("close", 0);
+    });
+    return child;
+  };
+  assert.equal(
+    (
+      await runQuestionAutomation(
+        "FFFFFFFFFFFFFFFF",
+        {
+          action: "paste",
+          identity: IDENTITY,
+          expectedQuestionText: "x".repeat(100000),
+          expectedForegroundWindow: "FFFFFFFFFFFFFFFF",
+          appendAtEnd: true,
+        },
+        spawn
+      )
+    ).success,
+    true
+  );
+  assert.ok(commandLength > 0);
+});
+
+test("automatic native focus sends only a normalized question hash, never prompt code", async () => {
+  const { createHash } = require("node:crypto");
+  const text = "Which cafe\u0301?\n  '$(private)'";
+  const hash = createHash("sha256")
+    .update(text.normalize("NFC").replace(/\s+/gu, " ").trim())
+    .digest("hex");
+  let script;
+  const spawn = (_command, args) => {
+    script = Buffer.from(args.at(-1), "base64").toString("utf16le");
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    process.nextTick(() => {
+      child.stdout.emit("data", JSON.stringify({ success: true, identity: IDENTITY }));
+      child.emit("close", 0);
+    });
+    return child;
+  };
+  assert.equal(
+    (await runQuestionAutomation("A001", { expectedQuestionText: text }, spawn)).success,
+    true
+  );
+  assert.ok(script.endsWith(`-ExpectedPromptHash '${hash}'`));
+  assert.equal(script.includes("$(private)"), false);
+  for (const expectedQuestionText of [null, "", " ", {}, "x".repeat(100001)])
+    assert.equal(
+      (
+        await runQuestionAutomation("A001", { expectedQuestionText }, () =>
+          assert.fail("invalid prompt spawned")
+        )
+      ).success,
+      false
+    );
+});
+
+test("native probe requires a validated actual foreground window and focus arguments reject invalid handles", async () => {
+  const spawn = (foregroundWindow) => () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    process.nextTick(() => {
+      child.stdout.emit(
+        "data",
+        JSON.stringify({ success: true, identity: IDENTITY, foregroundWindow })
+      );
+      child.emit("close", 0);
+    });
+    return child;
+  };
+  const options = { action: "probe", expectedQuestionText: "Which fixture?" };
+  assert.deepEqual(await runQuestionAutomation("A001", options, spawn("0000B002")), {
+    success: true,
+    identity: IDENTITY,
+    foregroundWindow: "b002",
+  });
+  for (const hwnd of [undefined, 0, "0", "00000000", "x'", "f".repeat(17)]) {
+    assert.equal((await runQuestionAutomation("A001", options, spawn(hwnd))).success, false);
+    if (hwnd !== undefined)
+      assert.equal(
+        (
+          await runQuestionAutomation(
+            "A001",
+            { expectedQuestionText: "Which fixture?", expectedForegroundWindow: hwnd },
+            () => assert.fail("invalid foreground spawned")
+          )
+        ).success,
+        false
+      );
+  }
+});
+
+test(
+  "automatic preparation resolves a sole Code window when the captured foreground belongs to another app",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    const calls = [];
+    manager._findWindowsTargetWindowsByExe = async () => ["B0BF6"];
+    manager._runWindowsCodexQuestion = async (hwnd, options) => {
+      calls.push([hwnd, options.action]);
+      return { success: true, identity: IDENTITY, foregroundWindow: "5066c" };
+    };
+    const result = await manager.prepareWindowsCodexQuestion("0005066C", {
+      expectedQuestionText: "Which fixture?",
+      validate: async () => true,
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.targetWindow, "B0BF6");
+    assert.deepEqual(calls, [["B0BF6", "probe"]]);
+    assert.equal(manager.codexQuestionRoute.automatic, true);
+    assert.equal(manager.codexQuestionRoute.blocked, true);
+  }
+);
+
+test(
+  "a failed eligible automatic preparation holds subsequent dictation instead of ordinary chat",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    manager._runWindowsCodexQuestion = async () => ({
+      success: false,
+      error: "question_prompt_mismatch",
+    });
+    assert.equal(
+      (
+        await manager.prepareWindowsCodexQuestion("A001", {
+          expectedQuestionText: "Which fixture?",
+          validate: async () => true,
+        })
+      ).success,
+      false
+    );
+    assert.equal(manager.codexQuestionRoute.automatic, true);
+    assert.equal(manager.codexQuestionRoute.blocked, true);
+    manager._runWindowsCodexQuestion = () =>
+      assert.fail("held dictation must not invoke native UI");
+    await assert.rejects(manager.pasteWindows(null), /selected again/);
+  }
+);
+
+test(
+  "automatic preparation does not install a held route for ineligible calls or replace a manual route",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    const options = { expectedQuestionText: "Which fixture?", validate: async () => false };
+    assert.equal((await manager.prepareWindowsCodexQuestion("A001", options)).success, false);
+    assert.equal(manager.codexQuestionRoute, undefined);
+    await manager.focusWindowsCodexQuestion("A001");
+    const manual = manager.codexQuestionRoute;
+    assert.equal(
+      (
+        await manager.prepareWindowsCodexQuestion("A001", {
+          ...options,
+          validate: async () => true,
+        })
+      ).success,
+      false
+    );
+    assert.equal(manager.codexQuestionRoute, manual);
+  }
+);
+
+test(
+  "automatic preparation uses matching captured Code windows but never guesses between different windows",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    const calls = [];
+    manager._findWindowsTargetWindowsByExe = async () => ["A001", "B002"];
+    manager._runWindowsCodexQuestion = async (hwnd) => {
+      calls.push(hwnd);
+      return { success: true, identity: IDENTITY, foregroundWindow: "5066c" };
+    };
+    const options = { expectedQuestionText: "Which fixture?", validate: async () => true };
+    assert.equal((await manager.prepareWindowsCodexQuestion("0005066C", options)).blocked, true);
+    assert.equal(calls.length, 0);
+    assert.equal(
+      (await manager.prepareWindowsCodexQuestion("0000B002", options)).targetWindow,
+      "B002"
+    );
+    assert.deepEqual(calls, ["B002"]);
+  }
+);
+
+test(
+  "a prepared sole Code window cannot fall back to a replacement Code window before focus",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    const calls = [];
+    manager._findWindowsTargetWindowsByExe = async () => ["B002"];
+    manager._runWindowsCodexQuestion = async (hwnd) => {
+      calls.push(hwnd);
+      return { success: true, identity: IDENTITY, foregroundWindow: "5066c" };
+    };
+    const options = { expectedQuestionText: "Which fixture?", validate: async () => true };
+    const prepared = await manager.prepareWindowsCodexQuestion("5066c", options);
+    manager._findWindowsTargetWindowsByExe = async () => ["C003"];
+    assert.equal(
+      (
+        await manager.focusWindowsCodexQuestion(prepared.targetWindow, {
+          ...options,
+          identity: prepared.identity,
+          expectedForegroundWindow: prepared.foregroundWindow,
+        })
+      ).blocked,
+      true
+    );
+    assert.deepEqual(calls, ["B002"]);
+  }
+);
+
+test(
+  "automatic focus binds its raw prompt, revalidates after awaits, and never guesses an uncaptured window",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    let options;
+    manager._runWindowsCodexQuestion = async (_hwnd, received) => {
+      options = received;
+      return { success: true, identity: IDENTITY };
+    };
+    assert.equal(
+      (
+        await manager.focusWindowsCodexQuestion("A001", {
+          expectedQuestionText: "Which fixture?",
+          identity: IDENTITY,
+          expectedForegroundWindow: "A001",
+          validate: async () => true,
+        })
+      ).success,
+      true
+    );
+    assert.equal(options.expectedQuestionText, "Which fixture?");
+    assert.equal(manager.codexQuestionRoute.automatic, true);
+    let validations = 0;
+    options = undefined;
+    assert.equal(
+      (
+        await manager.focusWindowsCodexQuestion("A001", {
+          expectedQuestionText: "Which fixture?",
+          identity: IDENTITY,
+          expectedForegroundWindow: "A001",
+          validate: async () => ++validations === 1,
+        })
+      ).blocked,
+      true
+    );
+    assert.equal(options, undefined);
+    assert.equal(manager.codexQuestionRoute.blocked, true);
+    manager._runWindowsCodexQuestion = () => assert.fail("must not focus an unrelated sole window");
+    assert.equal(
+      (
+        await manager.focusWindowsCodexQuestion(null, {
+          expectedQuestionText: "Which fixture?",
+          identity: IDENTITY,
+          expectedForegroundWindow: "A001",
+          validate: async () => true,
+        })
+      ).blocked,
+      true
+    );
+  }
+);
+
+test(
+  "opt-out while native automatic focus is in progress cannot rearm its old route",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    let enabled = true;
+    manager._runWindowsCodexQuestion = async () => {
+      enabled = false;
+      return { success: true, identity: IDENTITY };
+    };
+    assert.equal(
+      (
+        await manager.focusWindowsCodexQuestion("A001", {
+          expectedQuestionText: "Which fixture?",
+          identity: IDENTITY,
+          expectedForegroundWindow: "A001",
+          validate: async () => enabled,
+        })
+      ).blocked,
+      true
+    );
+    assert.equal(manager.codexQuestionRoute.blocked, true);
+  }
+);
+
+test(
+  "only an automatic question answer requests append and receipt-bound submission",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    const pasted = [];
+    manager._runWindowsCodexQuestion = async (_hwnd, options) => {
+      if (options?.action === "paste")
+        pasted.push({
+          append: options.appendAtEnd,
+          submit: options.submitAnswer,
+          text: options.expectedAnswerText,
+        });
+      return {
+        success: true,
+        identity: IDENTITY,
+        submitted: options?.submitAnswer === true,
+        pasted: true,
+      };
+    };
+    const automatic = await manager.focusWindowsCodexQuestion("A001", {
+      expectedQuestionText: "Which fixture?",
+      identity: IDENTITY,
+      expectedForegroundWindow: "A001",
+      validate: async () => true,
+    });
+    assert.equal(automatic.success, true);
+    assert.match(automatic.message, /will fill it and send it/);
+    await manager.pasteWindows(null, { expectedClipboardText: "Alpha " });
+    const manual = await manager.focusWindowsCodexQuestion("A001");
+    assert.equal(manual.success, true);
+    assert.match(manual.message, /will fill it without sending/);
+    await manager.pasteWindows(null);
+    assert.deepEqual(pasted, [
+      { append: true, submit: true, text: "Alpha " },
+      { append: false, submit: false, text: undefined },
+    ]);
+  }
+);
+
+test(
+  "uncertain automatic paste or submission stays held and never suggests repeating dictation",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    for (const failure of [
+      { success: false, error: "question_receipt_unavailable", pasteAttempted: true },
+      { success: false, error: "question_focus_lost", pasted: true },
+      { success: false, error: "question_submit_unconfirmed", pasted: true, submitAttempted: true },
+    ]) {
+      manager._runWindowsCodexQuestion = async () => ({ success: true, identity: IDENTITY });
+      await manager.focusWindowsCodexQuestion("A001", {
+        expectedQuestionText: "Which fixture?",
+        identity: IDENTITY,
+        expectedForegroundWindow: "A001",
+        validate: async () => true,
+      });
+      let calls = 0;
+      manager._runWindowsCodexQuestion = async () => {
+        calls++;
+        return failure;
+      };
+      await assert.rejects(
+        manager.pasteWindows(null, { expectedClipboardText: "Alpha " }),
+        (error) => {
+          assert.match(error.message, /review the question card/i);
+          assert.equal(error.message.includes("Repeat command"), false);
+          assert.equal(error.code, failure.error);
+          return true;
+        }
+      );
+      assert.equal(calls, 1);
+      assert.equal(manager.codexQuestionRoute.blocked, true);
+    }
+  }
+);
+
+test("the question-only paste IPC returns a spoken-error tag and never falls back to ordinary chat", async () => {
+  const source = fs.readFileSync(require.resolve("../../src/helpers/ipcHandlers"), "utf8");
+  const start = source.indexOf(
+    "      if (this.clipboardManager.hasWindowsCodexQuestionRoute?.()) {"
+  );
+  const end = source.indexOf("\n      // A pinned contact", start);
+  assert.ok(start >= 0 && end > start);
+  const run = vm.runInNewContext(
+    `(async function(event,text,options) { ${source.slice(start, end)}; throw new Error('Ordinary fallback reached'); })`,
+    {
+      applySmartSpacing: (text) => text,
+    }
+  );
+  const context = {
+    clipboardManager: {
+      hasWindowsCodexQuestionRoute: () => true,
+      pasteTextToWindowsCodexQuestion: async () => {
+        throw new Error("Your answer may be filled. Please review the question card.");
+      },
+    },
+  };
+  const result = await run.call(context, { sender: {} }, "Alpha", {});
+  assert.equal(result.code, "QUESTION_ANSWER_HELD");
+  assert.equal(result.success, false);
+  assert.equal(result.blocked, true);
+  assert.match(result.message, /review the question card/i);
+});
+
 test(
   "focus selects one captured window and exactly one answer paste never sends Enter",
   { skip: process.platform !== "win32" },

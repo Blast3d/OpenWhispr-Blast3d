@@ -4193,12 +4193,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           { reason: result.message || "target_unavailable" },
           "clipboard"
         );
-        this.onError?.({
+        await this.onError?.({
           title: result.duplicate ? "Duplicate send stopped" : "Paste Error",
           description:
             result.message ||
             "The text was not sent. Please check the selected target and try again.",
           ...(result.duplicate ? { variant: "default" } : {}),
+          ...(result.code === "QUESTION_ANSWER_HELD" ? { code: result.code } : {}),
         });
         return false;
       }
@@ -4208,7 +4209,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         error?.message ??
         (typeof error?.toString === "function" ? error.toString() : String(error));
       logger.warn("Paste failed", { error: message }, "clipboard");
-      this.onError?.({
+      await this.onError?.({
         title: "Paste Error",
         description:
           message || "The text was not sent. Please check the selected target and try again.",

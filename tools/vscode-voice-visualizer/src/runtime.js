@@ -7,6 +7,7 @@ const { FeedClient } = require("./feedClient");
 const { FeedState } = require("./feedState");
 const { BridgeHost } = require("./bridgeHost");
 const { buildWebviewHtml, buildErrorHtml } = require("./webviewHtml");
+const { createOpenVRLauncher, OPEN_VR_ERROR } = require("./openVR");
 const manifest = require("../api-manifest.json");
 
 const PANEL_VIEW_TYPE = "openwhispr.voiceVisualizer";
@@ -20,7 +21,7 @@ class Runtime {
   constructor(vscode, context, deps = {}) {
     this.vscode = vscode;
     this.context = context;
-    this.deps = { FeedClient, FeedState, BridgeHost, buildWebviewHtml, buildErrorHtml, ...deps };
+    this.deps = { FeedClient, FeedState, BridgeHost, buildWebviewHtml, buildErrorHtml, createOpenVRLauncher, ...deps };
     this.output = vscode.window.createOutputChannel("OpenWhispr Voice Visualizer");
     this.statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 50);
     this.statusBar.command = "openwhispr.voiceVisualizer.open";
@@ -38,6 +39,11 @@ class Runtime {
         `${new Date().toISOString()} ${level} ${message}${meta ? ` ${JSON.stringify(meta)}` : ""}`
       );
     this.logger = { info: write("info"), warn: write("warn"), debug: write("debug") };
+    this.vrLauncher = this.deps.createOpenVRLauncher({
+      extensionPath: context.extensionPath,
+      getConfiguration: () => ({ projectRoot: this.config().get("projectRoot"), pagePath: this.config().get("pagePath") }),
+      onError: () => { void this.vscode.window.showErrorMessage?.(OPEN_VR_ERROR); },
+    });
   }
 
   config() {
@@ -77,7 +83,7 @@ class Runtime {
     const { FeedClient: Client, FeedState: State, BridgeHost: Host } = this.deps;
     this.client = new Client({ linkFile: this.linkFile(), logger: this.logger });
     this.state = new State();
-    this.host = new Host({ client: this.client, state: this.state, manifest, logger: this.logger });
+    this.host = new Host({ client: this.client, state: this.state, manifest, logger: this.logger, openVR: () => this.openVR() });
     this.client.on("state", () => this.updateStatus());
     void this.client.start();
     return this.host;
@@ -186,6 +192,14 @@ class Runtime {
     await this.client.start();
   }
 
+  async openVR() {
+    try { return await this.vrLauncher.open(); }
+    catch {
+      void this.vscode.window.showErrorMessage?.(OPEN_VR_ERROR);
+      return { success: false, error: OPEN_VR_ERROR };
+    }
+  }
+
   configurationChanged(event) {
     if (event.affectsConfiguration(`${CONFIG_SECTION}.linkFile`)) void this.reconnect();
   }
@@ -235,6 +249,7 @@ class Runtime {
   }
 
   dispose() {
+    this.vrLauncher.dispose();
     void this.client?.stop();
     this.host?.dispose();
     this.statusBar.dispose();

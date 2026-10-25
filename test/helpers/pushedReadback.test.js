@@ -14,6 +14,8 @@ const source = fs.readFileSync(
   "utf8"
 );
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+const HELD_QUESTION_NOTICE =
+  "I couldn't select the question's answer box. Please open the question panel.";
 
 test("renderer carries helper voice role through FIFO without tagging the main reply", async () => {
   const requests = [];
@@ -194,6 +196,490 @@ function withRealRearm(h) {
       await callback();
     },
   };
+}
+
+function questionHarness() {
+  const events = [];
+  const focused = [];
+  const reports = [];
+  let allowed = true;
+  const entry = {
+    id: "question-1",
+    attempt: 1,
+    kind: "codex",
+    responseType: "question",
+    questionPrompt: "Which workspace should I use?",
+    questionCount: 1,
+    sourceEventId: "codex-question:session-1:call-1",
+    sessionId: "session-1",
+    text: "Which workspace should I use? One or two?",
+  };
+  const h = harness({}, {
+    window: {
+      electronAPI: {
+        canReadHandsFreeMessage: async () => allowed,
+        reportHandsFreeReadback: (ref, status) => {
+          events.push(status);
+          reports.push({ id: ref.id, status });
+        },
+        setAutoFocusQuestions: async () => ({ success: true }),
+        prepareReadbackQuestion: async () => {
+          events.push("prepare");
+          return { success: true };
+        },
+        focusReadbackQuestion: async (id) => {
+          focused.push(id);
+          events.push("focus");
+          return { success: true, questionFocused: true };
+        },
+      },
+    },
+    speakFeedback: async (text) => {
+      events.push("speech");
+      h.spoken.push(text);
+      return { success: true };
+    },
+    toast() {},
+  });
+  Object.assign(h.settings, { questionReadbackEnabled: true, autoFocusQuestions: true });
+  return {
+    ...h,
+    entry,
+    events,
+    focused,
+    reports,
+    setAllowed: (value) => { allowed = value; },
+    pushQuestion: () => h.push(entry.text, entry.kind, entry),
+  };
+}
+
+test("a fresh question focuses only after successful speech and before its read acknowledgement", async () => {
+  const h = questionHarness();
+  let finish;
+  h.context.speakFeedback = () => {
+    h.events.push("speech");
+    return new Promise((resolve) => { finish = resolve; });
+  };
+  h.pushQuestion();
+  await flush();
+  assert.deepEqual(h.events, ["queued", "reading", "prepare", "speech"]);
+  assert.deepEqual(h.focused, []);
+  finish({ success: true });
+  await flush();
+  assert.deepEqual(h.events, ["queued", "reading", "prepare", "speech", "focus", "read"]);
+  assert.deepEqual(h.focused, [h.entry.id]);
+  assert.equal(h.restarts.length, 1);
+});
+
+for (const preparation of ["missing", "denied", "unconfirmed", "throws"]) {
+  test(`question focus requires a confirmed pre-speech preparation: ${preparation}`, async () => {
+    const h = questionHarness();
+    if (preparation === "missing") delete h.context.window.electronAPI.prepareReadbackQuestion;
+    else h.context.window.electronAPI.prepareReadbackQuestion = async () => {
+      if (preparation === "throws") throw new Error("synthetic preparation failure");
+      return preparation === "denied" ? { success: false, blocked: true } : {};
+    };
+    h.pushQuestion();
+    await flush();
+    assert.deepEqual(h.spoken, [h.entry.text, HELD_QUESTION_NOTICE]);
+    assert.deepEqual(h.focused, []);
+    assert.ok(h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+  });
+}
+
+test("the normalized question cue is spoken once while the raw matching prompt stays unchanged", async () => {
+  const h = questionHarness();
+  const session = new HandsFreeSession();
+  const entry = session.receive("codex", h.entry);
+  assert.equal(entry.text, `Question for you. Please answer. ${h.entry.text}`);
+  assert.equal(entry.questionPrompt, h.entry.questionPrompt);
+  h.push(entry.text, entry.kind, entry);
+  await flush();
+  assert.deepEqual(h.spoken, [entry.text]);
+  assert.deepEqual(h.focused, [entry.id]);
+});
+
+test("a held-focus notice uses the serialized speech path without repeating the question", async () => {
+  const h = questionHarness();
+  const requests = [];
+  h.context.window.electronAPI.prepareReadbackQuestion = async () => ({ success: false });
+  h.context.speakFeedback = async (text, _settings, options) => {
+    requests.push({ text, options });
+    return { success: true };
+  };
+  h.pushQuestion();
+  await flush();
+  assert.deepEqual(requests.map((request) => request.text), [h.entry.text, HELD_QUESTION_NOTICE]);
+  for (const request of requests) {
+    assert.equal(request.options.queue, true);
+    assert.equal(request.options.interrupt, false);
+  }
+  assert.ok(h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+});
+
+for (const [reason, status] of [["pause", "pending"], ["barge-in", "skipped"]]) {
+  test(`${reason} during the held-focus notice preserves the question disposition`, async () => {
+    const h = questionHarness();
+    let finishNotice;
+    h.context.window.electronAPI.prepareReadbackQuestion = async () => ({ success: false });
+    h.context.speakFeedback = (text) => {
+      h.spoken.push(text);
+      return text === HELD_QUESTION_NOTICE
+        ? new Promise((resolve) => { finishNotice = resolve; })
+        : Promise.resolve({ success: true });
+    };
+    h.pushQuestion();
+    await flush();
+    assert.deepEqual(h.spoken, [h.entry.text, HELD_QUESTION_NOTICE]);
+    assert.equal(typeof finishNotice, "function");
+    if (reason === "pause") h.pause(true);
+    else h.interrupt();
+    finishNotice({ success: true });
+    await flush();
+    assert.deepEqual(h.focused, []);
+    assert.ok(h.reports.some((report) => report.id === h.entry.id && report.status === status));
+    assert.ok(!h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+    assert.equal(h.context.alwaysListeningOutputInFlightRef.current, false);
+  });
+}
+
+test("question readback opt-out stops an active held-focus notice and retains the question", async () => {
+  const h = questionHarness();
+  let finishNotice;
+  let stops = 0;
+  h.context.window.electronAPI.prepareReadbackQuestion = async () => ({ success: false });
+  h.context.speakFeedback = (text) => {
+    h.spoken.push(text);
+    return text === HELD_QUESTION_NOTICE
+      ? new Promise((resolve) => { finishNotice = resolve; })
+      : Promise.resolve({ success: true });
+  };
+  h.context.window.electronAPI.stopSpeech = async () => {
+    stops++;
+    finishNotice({ success: true, skipped: true });
+  };
+  h.pushQuestion();
+  await flush();
+  h.setSettings({ questionReadbackEnabled: false });
+  await flush();
+  assert.equal(stops, 1);
+  assert.deepEqual(h.focused, []);
+  assert.ok(h.reports.some((report) => report.id === h.entry.id && report.status === "pending"));
+  assert.ok(!h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+});
+
+for (const failure of ["unsuccessful", "throws"]) {
+  test(`notice speech that ${failure} does not repeat the question or strand later replies`, async () => {
+    const h = questionHarness();
+    h.context.window.electronAPI.prepareReadbackQuestion = async () => ({ success: false });
+    h.context.speakFeedback = async (text) => {
+      h.spoken.push(text);
+      if (text === HELD_QUESTION_NOTICE && failure === "throws")
+        throw new Error("synthetic notice speech failure");
+      return { success: text !== HELD_QUESTION_NOTICE };
+    };
+    h.pushQuestion();
+    h.push("The next reply.", "codex", { id: "final-after-notice", attempt: 1 });
+    await flush();
+    assert.deepEqual(h.spoken, [h.entry.text, HELD_QUESTION_NOTICE, "The next reply."]);
+    assert.ok(h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+    assert.equal(h.context.responseReadbackWaitingRef.current, false);
+    assert.equal(h.restarts.length, 1);
+  });
+}
+
+test("barge-in during question preparation suppresses both speech and focus", async () => {
+  const h = questionHarness();
+  let finishPreparation;
+  h.context.window.electronAPI.prepareReadbackQuestion = () =>
+    new Promise((resolve) => { finishPreparation = resolve; });
+  h.pushQuestion();
+  await flush();
+  assert.equal(typeof finishPreparation, "function");
+  assert.deepEqual(h.spoken, []);
+  h.interrupt();
+  finishPreparation({ success: true });
+  await flush();
+  assert.deepEqual(h.spoken, []);
+  assert.deepEqual(h.focused, []);
+  assert.ok(!h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+});
+
+test("an inbox question skipped or deselected during preparation never starts speech or focus", async () => {
+  const h = questionHarness();
+  let finishPreparation;
+  h.context.window.electronAPI.prepareReadbackQuestion = () =>
+    new Promise((resolve) => { finishPreparation = resolve; });
+  h.pushQuestion();
+  await flush();
+  assert.equal(typeof finishPreparation, "function");
+  assert.deepEqual(h.spoken, []);
+  h.setAllowed(false);
+  finishPreparation({ success: true });
+  await flush();
+  assert.deepEqual(h.spoken, [], "neither the canceled question nor a focus notice may speak");
+  assert.deepEqual(h.focused, []);
+  assert.ok(h.reports.some((report) => report.id === h.entry.id && report.status === "skipped"));
+  assert.ok(!h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+});
+
+test("manual capture starting during question preparation is preserved without speech or focus", async () => {
+  const h = questionHarness();
+  let finishPreparation;
+  h.context.window.electronAPI.prepareReadbackQuestion = () =>
+    new Promise((resolve) => { finishPreparation = resolve; });
+  h.pushQuestion();
+  await flush();
+  assert.equal(typeof finishPreparation, "function");
+  h.state.isRecording = true;
+  finishPreparation({ success: true });
+  await flush();
+  assert.deepEqual(h.spoken, []);
+  assert.deepEqual(h.focused, []);
+  assert.equal(h.cancelled(), 0);
+  assert.equal(h.state.isRecording, true);
+});
+
+test("question readback stays available when ordinary final-answer readback is disabled", async () => {
+  const h = questionHarness();
+  h.settings.responseReadbackEnabled = false;
+  h.pushQuestion();
+  h.push("An ordinary final reply.", "codex", { id: "final-1", attempt: 1 });
+  await flush();
+  assert.deepEqual(h.spoken, [h.entry.text]);
+  assert.deepEqual(h.focused, [h.entry.id]);
+});
+
+test("the Codex push subscriber admits questions independently and suppresses recovered or remote deliveries", async () => {
+  const h = questionHarness();
+  let receive;
+  h.context.window.electronAPI.onCodexResponseReady = (callback) => { receive = callback; };
+  const start = source.indexOf("    const disposeCodexReadback =");
+  const end = source.indexOf("    const disposeCursorReadback =", start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInNewContext(source.slice(start, end), h.context);
+  h.settings.responseReadbackEnabled = false;
+  receive({ ...h.entry, id: "recovered-question", recovered: true });
+  receive({ ...h.entry, id: "remote-question", remoteDelivery: true });
+  receive({ ...h.entry, id: "muted-final", responseType: "final" });
+  receive(h.entry);
+  await flush();
+  assert.deepEqual(h.spoken, [h.entry.text]);
+  assert.deepEqual(h.focused, [h.entry.id]);
+});
+
+for (const result of [{ success: false }, { success: true, skipped: true }, {}, undefined]) {
+  test(`question focus requires confirmed speech success: ${JSON.stringify(result)}`, async () => {
+    const h = questionHarness();
+    h.context.speakFeedback = async (text) => {
+      h.spoken.push(text);
+      return result;
+    };
+    h.pushQuestion();
+    await flush();
+    assert.deepEqual(h.focused, []);
+    assert.deepEqual(h.spoken, [h.entry.text], "failed speech must not trigger the focus notice");
+  });
+}
+
+for (const [name, changes] of [
+  ["final reply", { responseType: "final" }],
+  ["acknowledgment", { responseType: "acknowledgment" }],
+  ["failure", { responseType: "failure" }],
+  ["helper question", { speakerRole: "helper", speakerName: "Helper", helperSessionId: "child-1" }],
+  ["explicit replay", { attempt: 2 }],
+  ["recovered question", { recovered: true }],
+  ["remote delivery", { remoteDelivery: true }],
+  ["another provider", { kind: "claude-code" }],
+]) {
+  test(`automatic question focus excludes ${name}`, async () => {
+    const h = questionHarness();
+    Object.assign(h.entry, changes);
+    h.pushQuestion();
+    await flush();
+    assert.deepEqual(h.focused, []);
+    assert.ok(!h.spoken.includes(HELD_QUESTION_NOTICE));
+  });
+}
+
+test("question readback opt-out prevents speech and focus", async () => {
+  const h = questionHarness();
+  h.settings.questionReadbackEnabled = false;
+  h.pushQuestion();
+  await flush();
+  assert.deepEqual(h.spoken, []);
+  assert.deepEqual(h.focused, []);
+  assert.ok(!h.events.includes("read"));
+});
+
+test("focus opt-out keeps the question audible and leaves the existing composer alone", async () => {
+  const h = questionHarness();
+  h.settings.autoFocusQuestions = false;
+  h.pushQuestion();
+  await flush();
+  assert.deepEqual(h.spoken, [h.entry.text]);
+  assert.deepEqual(h.focused, []);
+  assert.ok(h.events.includes("read"));
+});
+
+test("turning focus off during question playback blocks the delayed focus", async () => {
+  const h = questionHarness();
+  let finish;
+  h.context.speakFeedback = () => new Promise((resolve) => { finish = resolve; });
+  h.pushQuestion();
+  await flush();
+  h.setSettings({ autoFocusQuestions: false });
+  finish({ success: true });
+  await flush();
+  assert.deepEqual(h.focused, []);
+  assert.ok(h.events.includes("read"));
+});
+
+test("focus opt-out is rechecked after the post-speech inbox validation awaits", async () => {
+  const h = questionHarness();
+  let validate;
+  h.context.window.electronAPI.canReadHandsFreeMessage = async () => {
+    if (!h.events.includes("speech")) return true;
+    return new Promise((resolve) => { validate = resolve; });
+  };
+  h.pushQuestion();
+  await flush();
+  assert.equal(typeof validate, "function", "completed speech must revalidate the current inbox item");
+  h.setSettings({ autoFocusQuestions: false });
+  validate(true);
+  await flush();
+  assert.deepEqual(h.focused, []);
+});
+
+test("turning question readback off during playback stops it without focusing", async () => {
+  const h = questionHarness();
+  let finish;
+  let stops = 0;
+  h.context.speakFeedback = () => new Promise((resolve) => { finish = resolve; });
+  h.context.window.electronAPI.stopSpeech = async () => {
+    stops++;
+    finish({ success: true, skipped: true });
+  };
+  h.pushQuestion();
+  await flush();
+  h.setSettings({ questionReadbackEnabled: false });
+  await flush();
+  assert.equal(stops, 1);
+  assert.deepEqual(h.focused, []);
+  assert.ok(!h.events.includes("read"));
+});
+
+for (const reason of ["conversation changed", "interrupted", "paused", "shutdown"]) {
+  test(`question focus is suppressed when playback completes after ${reason}`, async () => {
+    const h = questionHarness();
+    let finish;
+    h.context.speakFeedback = (text) => {
+      h.spoken.push(text);
+      return new Promise((resolve) => { finish = resolve; });
+    };
+    h.pushQuestion();
+    await flush();
+    if (reason === "conversation changed") h.setAllowed(false);
+    if (reason === "interrupted") h.interrupt();
+    if (reason === "paused") h.context.handsFreePausedRef.current = true;
+    if (reason === "shutdown") h.context.appServicesShuttingDownRef.current = true;
+    finish({ success: true });
+    await flush();
+    assert.deepEqual(h.focused, []);
+    assert.deepEqual(h.spoken, [h.entry.text]);
+  });
+}
+
+for (const [reason, status] of [["pause", "pending"], ["barge-in", "skipped"]]) {
+  test(`${reason} invalidates the main-process question lease while focus IPC is pending`, async () => {
+    const h = questionHarness();
+    let finishFocus;
+    h.context.window.electronAPI.focusReadbackQuestion = () =>
+      new Promise((resolve) => { finishFocus = resolve; });
+    h.pushQuestion();
+    await flush();
+    assert.equal(typeof finishFocus, "function");
+    if (reason === "pause") h.pause(true);
+    else h.interrupt();
+    assert.ok(
+      h.reports.some((report) => report.id === h.entry.id && report.status === status),
+      "the main-process reading lease must be invalidated before the native request finishes"
+    );
+    finishFocus({ success: false, blocked: true });
+    await flush();
+    assert.ok(!h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+    assert.equal(h.context.alwaysListeningOutputInFlightRef.current, false);
+  });
+}
+
+test("muting ordinary reply readback does not cancel an in-flight question focus lease", async () => {
+  const h = questionHarness();
+  let finishFocus;
+  h.context.window.electronAPI.focusReadbackQuestion = () =>
+    new Promise((resolve) => { finishFocus = resolve; });
+  h.pushQuestion();
+  await flush();
+  h.setSettings({ responseReadbackEnabled: false });
+  assert.ok(!h.reports.some((report) => report.id === h.entry.id && report.status === "pending"));
+  finishFocus({ success: true, questionFocused: true });
+  await flush();
+  assert.ok(h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+});
+
+test("a changed conversation while focus is pending suppresses the stale focus-failure notice", async () => {
+  const h = questionHarness();
+  let finishFocus;
+  h.context.window.electronAPI.focusReadbackQuestion = () =>
+    new Promise((resolve) => { finishFocus = resolve; });
+  h.pushQuestion();
+  await flush();
+  assert.equal(typeof finishFocus, "function");
+  h.setAllowed(false);
+  finishFocus({ success: false, blocked: true });
+  await flush();
+  assert.deepEqual(h.spoken, [h.entry.text]);
+});
+
+test("a priority call invalidates the question focus lease before waiting for native focus to finish", async () => {
+  const h = questionHarness();
+  let finishFocus;
+  h.context.window.electronAPI.focusReadbackQuestion = () =>
+    new Promise((resolve) => { finishFocus = resolve; });
+  h.context.window.electronAPI.stopSpeech = async () => {};
+  h.context.window.electronAPI.canSpeakCompletion = async () => true;
+  h.pushQuestion();
+  await flush();
+  assert.equal(typeof finishFocus, "function");
+  h.push("The priority call.", "completion", { completionSpeechId: "call-1" });
+  assert.ok(
+    h.reports.some((report) => report.id === h.entry.id && report.status === "pending"),
+    "priority takeover must release the native question focus lease immediately"
+  );
+  h.setAllowed(false);
+  finishFocus({ success: false, blocked: true });
+  await flush();
+  assert.deepEqual(h.spoken, [h.entry.text, "The priority call."]);
+  assert.equal(h.context.responseReadbackWaitingRef.current, false);
+});
+
+for (const rejection of ["missing", "blocked", "unconfirmed", "throws"]) {
+  test(`a focus operation that ${rejection} does not replay the already-spoken question or strand later replies`, async () => {
+    const h = questionHarness();
+    if (rejection === "missing") delete h.context.window.electronAPI.focusReadbackQuestion;
+    else h.context.window.electronAPI.focusReadbackQuestion = async () => {
+      if (rejection === "throws") throw new Error("synthetic focus failure");
+      return rejection === "unconfirmed" ? {} : { success: false, blocked: true };
+    };
+    h.pushQuestion();
+    h.push("The next reply.", "codex", { id: "final-2", attempt: 1 });
+    await flush();
+    assert.deepEqual(h.spoken, [h.entry.text, HELD_QUESTION_NOTICE, "The next reply."]);
+    assert.ok(h.reports.some((report) => report.id === h.entry.id && report.status === "read"));
+    assert.ok(!h.reports.some((report) => report.id === h.entry.id && report.status === "error"));
+    assert.equal(h.context.responseReadbackWaitingRef.current, false);
+    assert.equal(h.context.alwaysListeningOutputInFlightRef.current, false);
+    assert.equal(h.restarts.length, 1);
+  });
 }
 
 test("real rearm timer starts dictation once after two queued speech completions", async () => {

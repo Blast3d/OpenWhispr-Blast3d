@@ -64,32 +64,41 @@
   @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;}.activity-panel{min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
   .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;max-width:calc(100vw - 32px);border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
   .workspace-tabs button{border:0;border-radius:999px;padding:9px 18px;background:transparent;color:#9bb6c9;font:500 12px 'JetBrains Mono',Consolas,monospace;cursor:pointer;}
-  .workspace-tabs button[aria-selected="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
+  .workspace-tabs button[aria-pressed="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
   .workspace-tabs button:hover{color:#e7f5ff;}
   .workspace-tabs button:focus-visible,.dashboard-card:focus-visible{outline:2px solid #87cefa;outline-offset:3px;}
-  .workspace-inactive,.workspace-inactive *{visibility:hidden!important;pointer-events:none;}
-  .dashboards-workspace{position:fixed;z-index:6;top:82px;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(940px,calc(100vw - 36px));overflow-y:auto;padding:28px;border:1px solid #62b8f244;border-radius:20px;background:linear-gradient(145deg,#0a1b2cf5,#050d16f8);box-shadow:0 20px 70px #0007;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
+  .dashboards-workspace{position:fixed;z-index:6;inset:0;pointer-events:none;--dashboard-width:168px;}
   .dashboards-workspace[hidden]{display:none;}
-  .dashboard-heading h1{font:500 24px 'JetBrains Mono',Consolas,monospace;color:#d9efff;margin:0 0 10px;}
-  .dashboard-heading p{color:#91afc3;font:14px/1.6 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 24px;}
-  .dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
-  .dashboard-card{display:flex;flex-direction:column;align-items:flex-start;gap:9px;text-align:left;min-width:0;padding:20px;border:1px solid #62b8f22e;border-radius:14px;background:#0b1e30;color:#c4d8e5;cursor:pointer;transition:border-color .15s,background .15s;}
-  .dashboard-card:hover{border-color:#7ac9ff88;background:#10283e;}
+  .dashboard-heading{position:absolute;top:80px;left:18px;right:18px;text-align:center;}
+  .dashboard-heading h1{font:500 12px 'JetBrains Mono',Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:0 0 7px;}
+  .dashboard-heading p{color:#91afc3;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;}
+  .dashboard-grid{position:absolute;top:142px;bottom:190px;left:50%;transform:translateX(-50%);width:min(580px,calc(100% - 36px));overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:12px;padding:6px;pointer-events:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
+  .dashboard-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;text-align:left;min-width:0;min-height:58px;padding:11px 16px;border:1px solid color-mix(in srgb,var(--accent) 42%,#153044);border-radius:16px;background:linear-gradient(140deg,#102b32ed,#07151ef5);color:#c4d8e5;box-shadow:0 8px 25px #0005,inset 0 1px 0 #c6ffe01a,0 0 20px color-mix(in srgb,var(--accent) 8%,transparent);backdrop-filter:blur(12px);cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s;}
+  .dashboard-card::after{content:'↗';position:absolute;right:13px;top:11px;color:var(--accent);font:14px 'IBM Plex Sans',system-ui,sans-serif;opacity:.65;}
+  .dashboard-card:hover,.dashboard-card:focus-visible{border-color:var(--accent);background:linear-gradient(140deg,#193b3eed,#0b2130f5);box-shadow:0 10px 30px #0006,0 0 24px color-mix(in srgb,var(--accent) 18%,transparent),inset 0 1px 0 #c6ffe033;}
   .dashboard-card:disabled{opacity:.6;cursor:default;}
-  .dashboard-name{color:#d8edfb;font:500 15px 'JetBrains Mono',Consolas,monospace;}
-  .dashboard-description{font:13px/1.5 'IBM Plex Sans',system-ui,sans-serif;color:#91afc3;}
-  .dashboard-action{margin-top:auto;padding-top:4px;color:#87cefa;font:500 11px 'JetBrains Mono',Consolas,monospace;}
-  #dashboardStatus{position:sticky;top:0;z-index:1;color:#b7cfe0;background:#10283e;border:1px solid #62b8f244;border-radius:10px;padding:10px 12px;font:13px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 16px;}
+  .dashboard-name{color:#d8edfb;font:500 12px 'JetBrains Mono',Consolas,monospace;padding-right:12px;}
+  .dashboard-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .dashboard-action{color:#91afc3;font:500 10px 'JetBrains Mono',Consolas,monospace;}
+  .dashboard-orbit .dashboard-grid{inset:0;width:auto;transform:none;overflow:visible;display:block;padding:0;pointer-events:none;perspective:1000px;}
+  .dashboard-orbit .dashboard-card{position:absolute;left:0;top:0;width:var(--dashboard-width);pointer-events:none;will-change:transform,opacity;}
+  .dashboard-orbit[data-phase="open"] .dashboard-card{pointer-events:auto;will-change:auto;}
+  #dashboardStatus{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 36px);width:max-content;color:#b7cfe0;background:#07151ef2;border:1px solid #62b8f244;border-radius:10px;padding:9px 14px;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;text-align:center;}
   #dashboardStatus:empty{display:none;}
+  .dashboards-open .activity-panels,.dashboards-open .rail,.dashboards-open .controls-toggle{visibility:hidden;pointer-events:none;}
   .activity-panels{top:max(8vh,78px);}
   @media(max-width:979px){.activity-panels{top:82px;}}
-  @media(max-width:600px){.dashboards-workspace{padding:20px 16px;top:76px;bottom:12px;width:calc(100vw - 24px);border-radius:16px;}.dashboard-heading h1{font-size:20px;}.dashboard-grid{grid-template-columns:1fr;gap:10px;}.dashboard-card{padding:17px;}.workspace-tabs button{padding:8px 15px;}}
+  @media(max-width:600px){.dashboard-card{padding:10px 12px;}.dashboard-name{font-size:11px;}.dashboard-action{font-size:9px;}.dashboard-card::after{right:10px;font-size:12px;}.workspace-tabs button{padding:8px 15px;}}
+  @media(max-width:309px){.dashboard-grid{grid-template-columns:1fr;}}
+  @media(max-height:479px){.dashboard-heading{display:none;}.dashboard-grid{top:82px;bottom:70px;}}
 </style>
-<div class="workspace-tabs" id="workspaceTabs" role="tablist" aria-label="Workspace">
-  <button type="button" id="visualizerTab" role="tab" aria-selected="true" aria-controls="visualizerWorkspace" tabindex="0">Visualizer</button>
-  <button type="button" id="dashboardsTab" role="tab" aria-selected="false" aria-controls="dashboardsWorkspace" tabindex="-1">Dashboards</button>
+<div class="workspace-tabs" id="workspaceTabs" role="toolbar" aria-label="Visualizer view">
+  <button type="button" id="visualizerTab" aria-pressed="true" tabindex="0">Visualizer</button>
+  <button type="button" id="dashboardsTab" aria-pressed="false" aria-expanded="false" aria-controls="dashboardsWorkspace" tabindex="-1">Dashboards</button>
+  <button type="button" id="openVR" hidden>Open VR</button>
 </div>
-<div class="wrap" id="visualizerWorkspace" role="tabpanel" aria-labelledby="visualizerTab">
+<p id="vrLaunchStatus" role="status" hidden style="position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:8;padding:7px 12px;border-radius:8px;background:#071b12ee;color:#c4e8d5;font:13px sans-serif"></p>
+<div class="wrap" id="visualizerWorkspace">
   <header><span class="eyebrow">OpenWhispr · Voice in motion</span><h1>Liquid code</h1><p class="lede">Swirling characters. A shifting form. Every word sets it in motion.</p></header>
   <div class="studio">
     <div class="stage" id="stage">
@@ -136,8 +145,8 @@
   <button class="btn controls-toggle" id="claudeToggleActivity" type="button" aria-controls="claudeActivityPanel" aria-expanded="true">Claude</button>
   <footer class="notes"><p>Standalone preview · Play a sample or load your own audio. <a href="original/preview.html" target="_blank" rel="noopener">Original Vesper faces</a></p></footer>
 </div>
-<section class="dashboards-workspace" id="dashboardsWorkspace" role="tabpanel" aria-labelledby="dashboardsTab" tabindex="0" hidden>
-  <div class="dashboard-heading"><h1>Your workspace</h1><p>Open your dashboards here. Brain and Orchestrator start automatically when needed.</p></div>
+<section class="dashboards-workspace" id="dashboardsWorkspace" aria-labelledby="dashboardHeading" tabindex="-1" hidden inert>
+  <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboards</h1><p>Choose a dashboard · Esc to return</p></div>
   <p id="dashboardStatus" role="status" aria-live="polite"></p>
   <div class="dashboard-grid">
     <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in your browser"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in browser ↗</span></button>

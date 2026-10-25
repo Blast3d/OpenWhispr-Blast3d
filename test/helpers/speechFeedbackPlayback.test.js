@@ -33,6 +33,7 @@ function harness({ env = {}, existsSync = () => true } = {}) {
   const logs = [];
   let timerId = 0;
   const mocks = {
+    "node:crypto": require("node:crypto"),
     fs: {
       existsSync,
     },
@@ -387,7 +388,7 @@ test("playback metadata retains each queued speaker role across option changes a
   const h = harness({ env: voiceEnvironment() });
   const events = [];
   h.speech.onSpeechPlayback((event) => events.push(event));
-  const helperOptions = { speakerRole: "helper", queue: true };
+  const helperOptions = { speakerRole: "helper", speakerKind: "codex", helperSessionId: "worker-summary", speakerName: "Echo", queue: true };
   const pending = [
     h.speech.speakText("Main begins.", { queue: true }),
     h.speech.speakText("The helper summary continues. ".repeat(140), helperOptions),
@@ -410,11 +411,49 @@ test("playback metadata retains each queued speaker role across option changes a
   assert.ok(ready.length > 3, "Helper metadata must survive multiple chunks");
   assert.equal(ready[0].speakerRole, "main");
   assert.ok(ready.slice(1, -1).every((event) => event.speakerRole === "helper"));
+  assert.ok(ready.slice(1, -1).every((event) => event.speakerId === ready[1].speakerId));
+  assert.equal(ready[1].speakerName, "Echo");
   assert.equal(ready.at(-1).speakerRole, "main");
   assert.deepEqual(
     events.filter((event) => event.type === "playing").map((event) => event.id),
     ready.map((event) => event.id)
   );
+});
+
+test("helper identities remain stable across clips and FIFO waits without leaking raw session IDs", async () => {
+  const h = harness({ env: voiceEnvironment() });
+  const events = [];
+  h.speech.onSpeechPlayback((event) => events.push(event));
+  const options = { speakerRole: "helper", speakerKind: "codex", helperSessionId: "worker-a", speakerName: "Echo", queue: true };
+  const pending = [
+    h.speech.speakText("First report.", options),
+    h.speech.speakText("Other worker.", { ...options, helperSessionId: "worker-b", speakerName: "Coda" }),
+    h.speech.speakText("Same worker again.", { ...options, speakerName: "Renamed Echo" }),
+    h.speech.speakText("Main reply.", { ...options, speakerRole: "main" }),
+  ];
+  options.helperSessionId = "mutated-later";
+  options.speakerName = "Mutated";
+  options.speakerKind = "claude-code";
+  await flush();
+  for (let index = 0; index < h.children.length; index++) {
+    h.children[index].stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_READY:1000\nOPENWHISPR_PIPER_PLAYING\n"));
+    h.children[index].finish();
+    await flush();
+  }
+  assert.ok((await Promise.all(pending)).every((result) => result.success));
+  const ready = events.filter((event) => event.type === "ready");
+  assert.equal(ready.length, 4);
+  assert.match(ready[0].speakerId, /^helper:[a-f0-9]{64}$/);
+  assert.equal(ready[0].speakerId, ready[2].speakerId);
+  assert.notEqual(ready[0].speakerId, ready[1].speakerId);
+  assert.equal(ready[0].speakerName, "Echo");
+  assert.equal(ready[0].speakerKind, "codex");
+  assert.equal(ready[2].speakerName, "Renamed Echo");
+  assert.equal(ready[3].speakerRole, "main");
+  for (const key of ["speakerId", "speakerName", "helperSessionId", "speakerKind"])
+    assert.equal(Object.hasOwn(ready[3], key), false, key);
+  assert.doesNotMatch(JSON.stringify(ready), /worker-a|worker-b|mutated-later/);
+  assert.doesNotMatch(JSON.stringify(h.logs), /worker-a|worker-b|Echo|Coda|mutated-later/);
 });
 
 test("main, helper, main requests retain their own voice through the entire FIFO", async () => {

@@ -2,6 +2,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
+const { createHash } = require("node:crypto");
 const { killProcess } = require("../utils/process");
 const debugLogger = require("./debugLogger");
 const { toSpokenText } = require("./speechTextSanitizer");
@@ -19,6 +20,36 @@ const DEFAULT_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-lessac
 // is installed locally. RyanSpeech is CC BY-NC-SA 4.0: download it, never bundle it.
 const DEFAULT_CLAUDE_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-ryan-high.onnx");
 const SPEAKER_KIND = /^[a-z][a-z-]{0,31}$/;
+
+function normalizeSpeechSpeaker(options = {}) {
+  const speakerRole = options.speakerRole === "helper" ? "helper" : "main";
+  const speakerKind =
+    typeof options.speakerKind === "string" && SPEAKER_KIND.test(options.speakerKind)
+      ? options.speakerKind
+      : undefined;
+  const field = (value, max) =>
+    typeof value === "string" && value.length <= max && !/[\u0000-\u001f\u007f]/u.test(value)
+      ? value.trim() || undefined
+      : undefined;
+  const helperSessionId =
+    speakerRole === "helper" ? field(options.helperSessionId, 512) : undefined;
+  const speakerName = speakerRole === "helper" ? field(options.speakerName, 80) : undefined;
+  const speakerId =
+    speakerRole !== "helper"
+      ? undefined
+      : helperSessionId || speakerName
+        ? `helper:${createHash("sha256")
+            .update(
+              JSON.stringify([
+                speakerKind || "unknown",
+                helperSessionId ? "session" : "name",
+                helperSessionId || speakerName,
+              ])
+            )
+            .digest("hex")}`
+        : "helper:unknown";
+  return { speakerRole, speakerKind, helperSessionId, speakerId, speakerName };
+}
 
 const POWERSHELL_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const activeSpeechProcesses = new Set();
@@ -444,7 +475,15 @@ ${NAMED_WAVE_OUT_PLAYER_SOURCE}
 `;
 }
 
-function runPowerShellSpeech(script, message, timeoutMs, label, wavPath, speakerRole = "main") {
+function runPowerShellSpeech(
+  script,
+  message,
+  timeoutMs,
+  label,
+  wavPath,
+  speakerRole = "main",
+  speaker = {}
+) {
   return new Promise((resolve) => {
     let stderr = "";
     let stdout = "";
@@ -520,6 +559,13 @@ function runPowerShellSpeech(script, message, timeoutMs, label, wavPath, speaker
             durationMs,
             text: message,
             speakerRole,
+            ...(speakerRole === "helper"
+              ? {
+                  speakerId: speaker.speakerId,
+                  speakerName: speaker.speakerName,
+                  speakerKind: speaker.speakerKind,
+                }
+              : {}),
           });
           debugLogger.debug(
             "Piper playback ready",
@@ -594,7 +640,15 @@ function speakWithPiper(message, options, timeoutMs) {
     parentPid,
     outputDevice,
   });
-  return runPowerShellSpeech(script, message, timeoutMs, "piper", wavPath, options.speakerRole);
+  return runPowerShellSpeech(
+    script,
+    message,
+    timeoutMs,
+    "piper",
+    wavPath,
+    options.speakerRole,
+    options
+  );
 }
 
 async function speakTextNow(text, options = {}) {
@@ -657,14 +711,11 @@ function speakText(text, options = {}) {
   // Resolve once at request admission, before a FIFO wait or a chunk boundary.
   // Request-local snapshots keep helper/main voices and output endpoints stable
   // without ever swapping the process-wide environment to select a speaker.
-  const speakerRole = options.speakerRole === "helper" ? "helper" : "main";
-  const speakerKind = SPEAKER_KIND.test(options.speakerKind || "")
-    ? options.speakerKind
-    : undefined;
+  const speaker = normalizeSpeechSpeaker(options);
+  const { speakerRole, speakerKind } = speaker;
   const speechOptions = {
     ...options,
-    speakerRole,
-    speakerKind,
+    ...speaker,
     backend: selectedSpeechBackend(options),
     [SPEECH_PIPER_CONFIG]: Object.freeze({
       ...resolvePiperConfig({ ...options, speakerRole, speakerKind }),
@@ -707,4 +758,5 @@ module.exports = {
   buildPiperSpeechScript,
   isPiperAvailable,
   resolvePiperConfig,
+  normalizeSpeechSpeaker,
 };

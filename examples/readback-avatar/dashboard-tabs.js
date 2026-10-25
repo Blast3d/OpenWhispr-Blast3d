@@ -2,27 +2,44 @@
   "use strict";
   const element = (id) => document.getElementById(id);
   const tabs = [element("visualizerTab"), element("dashboardsTab")];
-  const visualizer = element("visualizerWorkspace");
   const dashboards = element("dashboardsWorkspace");
   const status = element("dashboardStatus");
   const bridge = window.openWhisprVisualizer;
   const opening = new Set();
   let latestRequest = 0;
+  let selected = 0;
+  let sceneMenu;
+  window.visualizerDashboardMenu = {
+    get open() {
+      return selected === 1;
+    },
+    attach(controller) {
+      sceneMenu = controller;
+      if (selected === 1) controller.setOpen(true);
+    },
+  };
 
   function select(index, focus = false) {
+    selected = index;
     tabs.forEach((tab, current) => {
-      tab.setAttribute("aria-selected", String(current === index));
+      tab.setAttribute("aria-pressed", String(current === index));
       tab.tabIndex = current === index ? 0 : -1;
     });
-    visualizer.classList.toggle("workspace-inactive", index !== 0);
-    visualizer.setAttribute("aria-hidden", String(index !== 0));
-    visualizer.inert = index !== 0;
-    dashboards.hidden = index !== 1;
+    const open = index === 1;
+    tabs[1].setAttribute("aria-expanded", String(open));
+    document.documentElement.classList.toggle("dashboards-open", open);
+    dashboards.inert = !open;
+    dashboards.setAttribute("aria-hidden", String(!open));
+    if (sceneMenu) sceneMenu.setOpen(open);
+    else dashboards.hidden = !open;
     if (focus) tabs[index].focus();
   }
 
-  tabs.forEach((tab, index) => tab.addEventListener("click", () => select(index)));
+  tabs.forEach((tab, index) =>
+    tab.addEventListener("click", () => select(index === 1 && selected === 1 ? 0 : index))
+  );
   element("workspaceTabs").addEventListener("keydown", (event) => {
+    if (event.key === "Tab" && selected === 1) sceneMenu?.settle();
     const index = tabs.indexOf(event.target);
     if (index < 0) return;
     const next =
@@ -39,11 +56,13 @@
     event.preventDefault();
     select(next, true);
   });
-  dashboards.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+  function escape(event) {
+    if (event.key !== "Escape" || selected !== 1) return;
     event.preventDefault();
     select(0, true);
-  });
+  }
+  dashboards.addEventListener("keydown", escape);
+  window.addEventListener("keydown", escape);
   select(0);
 
   if (!bridge) status.textContent = "Open this Visualizer from OpenWhispr to use these shortcuts.";

@@ -5,7 +5,15 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default [
-  { ignores: ["dist", "helpers/**", "utils/**", "public/readback-visualizer/three.min.js"] },
+  {
+    ignores: [
+      "dist",
+      "helpers/**",
+      "utils/**",
+      "public/readback-visualizer/three.min.js",
+      "public/readback-visualizer-vr/three.min.js",
+    ],
+  },
   // JS and JSX files (renderer - ES modules)
   {
     files: ["**/*.{js,jsx}"],

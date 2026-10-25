@@ -12,7 +12,12 @@ test("explicit Codex questions preserve choices for Discord", () => {
       arguments: JSON.stringify({ questions: [{ title: "Which one?", options: ["One", "Two"] }] }),
     },
   });
-  assert.deepEqual(result, { id: "call-1", text: "Which one?\n- One\n- Two" });
+  assert.deepEqual(result, {
+    id: "call-1",
+    text: "Which one?\n- One\n- Two",
+    prompt: "Which one?",
+    count: 1,
+  });
 });
 test("plan questions use question text and labels, not implementation metadata", () => {
   const result = completionQuestion({
@@ -59,4 +64,20 @@ test("malformed question members do not throw out of the transcript watcher", ()
     }),
     null
   );
+});
+
+test("multiple question requests retain the first raw prompt and the field count", () => {
+  const result = completionQuestion({
+    type: "response_item",
+    payload: {
+      type: "function_call", name: "request_user_input_async", call_id: "two-fields",
+      arguments: { questions: [
+        { title: "**Which panel?**", options: ["Left", "Right"] },
+        { title: "Which color?", options: ["Blue", "Green"] },
+      ] },
+    },
+  });
+  assert.equal(result.prompt, "**Which panel?**");
+  assert.equal(result.count, 2);
+  assert.match(result.text, /Which panel\?[\s\S]*Which color\?/);
 });

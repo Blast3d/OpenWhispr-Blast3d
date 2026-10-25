@@ -106,6 +106,29 @@ const results = (webview) => webview.messages.filter((m) => m.type === "result")
 const events = (webview, channel) =>
   webview.messages.filter((m) => m.type === "event" && (!channel || m.channel === channel));
 
+test("Open VR is local and works before the Electron feed connects", async () => {
+  let calls = 0;
+  const { client, webview, host } = setup({ openVR: async () => { calls++; return { success: true, state: "launch-requested" }; } });
+  client.state = "disconnected";
+  client.whenConnected = () => assert.fail("local Open VR must never wait for the feed");
+  webview.send({ type: "call", id: 1, method: "openVR", args: [] }); await flush();
+  assert.equal(calls, 1); assert.equal(results(webview)[0].ok, true);
+  assert.deepEqual(results(webview)[0].value, { success: true, state: "launch-requested" });
+  assert.equal(client.calls.length, 0); host.dispose();
+});
+
+test("Open VR rejects paths and arguments and never marks playback stale", async () => {
+  let calls = 0;
+  const { client, webview, host } = setup({ openVR: async () => { calls++; } });
+  for (const [index,args] of [["C:/arbitrary.exe"],{path:"private"},null,undefined].entries()) {
+    webview.send({ type: "call", id: index + 1, method: "openVR", args });
+  }
+  await flush();assert.equal(calls,0);assert.equal(results(webview).length,4);
+  assert.ok(results(webview).every(result=>result.ok===false));
+  client.emit("state","connected");assert.equal(webview.messages.some(message=>message.type==="reconnected"),false);
+  assert.equal(client.calls.length,0);host.dispose();
+});
+
 test("getPlayback waits for the first snapshot and answers an idle packet", async () => {
   const { client, webview, host } = setup();
   webview.send({ type: "call", id: 1, method: "getPlayback", args: [] });

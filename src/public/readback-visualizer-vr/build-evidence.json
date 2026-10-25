@@ -1,0 +1,9 @@
+{
+  "sharedShaders": {
+    "SHAPE": "bb946045965ec7ceeece53cf378bd2fff84c7b1435d0c9e94c3d19ed23f45517",
+    "VERT": "7f672305734c2869a75fc34d8c32ff174053324a0fd247f9d723e6d4b883df04",
+    "FRAG": "61461c5b1dc2eac6e64e4a663009248949203c4bfd906ddee91ed752603495d3"
+  },
+  "desktopSceneReused": true,
+  "separateEntry": true
+}

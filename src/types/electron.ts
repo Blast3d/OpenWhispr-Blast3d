@@ -1126,6 +1126,9 @@ declare global {
           timeoutMs?: number;
           piperOutputDevice?: string;
           speakerRole?: "helper";
+          speakerKind?: string;
+          helperSessionId?: string;
+          speakerName?: string;
         }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
@@ -1215,6 +1218,16 @@ declare global {
       // Pushed when Codex CLI's own session transcript records a finished
       // turn (see src/helpers/codexReadbackWatcher.js).
       onCodexResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
+      focusReadbackQuestion?: (id: string) => Promise<{
+        success: boolean;
+        blocked?: boolean;
+        questionFocused?: boolean;
+        message?: string;
+      }>;
+      prepareReadbackQuestion?: (
+        id: string
+      ) => Promise<{ success: boolean; blocked?: boolean; message?: string }>;
+      setAutoFocusQuestions?: (enabled: boolean) => Promise<unknown>;
       // Pushed by a Cursor `stop` hook when an agent turn finishes
       // (see scripts/cursor-stop-hook.js).
       onCursorResponseReady?: (callback: (payload: { text: string }) => void) => () => void;

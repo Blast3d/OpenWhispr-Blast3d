@@ -1,10 +1,13 @@
-  function createSpeakerState(paletteOptions, reducedMotion=false) {
-    const duration=1.1;
-    let progress=0,active=false,clipId='';
+  function createSpeakerState(paletteOptions, reducedMotion=false,clock=()=>performance.now()) {
+    const duration=1.1,idleDuration=60000;
+    let progress=0,present=false,workerId='',initialized=false,lastClock=0;
+    let idleUntil=null,recallStartedAt=null,recallProgress=0,recallDeferred=false;
+    function now() {const value=clock();if(Number.isFinite(value))lastClock=Math.max(lastClock,value);return lastClock;}
     const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
     const division={growth:0,stretch:0,waist:0,neck:0};
     function pose() {
       state.split=smooth(progress);
+      state.progress=progress;
       division.growth=smooth(progress/.68);
       division.stretch=Math.sin(Math.PI*state.split);
       division.waist=.28*smooth(progress/.32)*(1-smooth((progress-.43)/.48));
@@ -13,30 +16,53 @@
     function choosePalette(mainColor) {
       const choices=paletteOptions.filter(p=>p.color!==mainColor);
       let hash=2166136261;
-      for(const char of String(clipId))hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
+      for(const char of String(workerId))hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
       state.palette=choices[hash%choices.length]||paletteOptions[0];
     }
-    const state={role:'main',split:0,palette:paletteOptions[0],division,
+    function hide() {
+      progress=0;present=false;idleUntil=recallStartedAt=null;recallDeferred=false;state.recalling=false;state.wait=0;
+    }
+    const state={role:'main',split:0,progress:0,wait:0,palette:paletteOptions[0],division,recalling:false,
+      get present(){return present;},get idleUntil(){return idleUntil;},
       begin(role,id,mainColor,offset=0) {
-        active=role==='helper';state.role=active?'helper':'main';
+        const active=role==='helper';
         if(active) {
-          clipId=id;choosePalette(mainColor);
-          progress=Math.max(progress,Math.min(1,Math.max(0,offset)/duration));
-        }
-        if(reducedMotion)progress=active?1:0;
+          if(!initialized||workerId!==id) {workerId=id;choosePalette(mainColor);initialized=true;}
+          present=true;state.role='helper';idleUntil=recallStartedAt=null;recallDeferred=false;state.recalling=false;
+          now();
+          progress=Math.max(progress,Math.min(1,(Number.isFinite(offset)?Math.max(0,offset):0)/duration));
+        } else state.end();
+        if(reducedMotion&&present)progress=1;
         pose();
       },
       ensureContrast(mainColor) {
-        if(active&&state.palette.color===mainColor)choosePalette(mainColor);
+        if(present&&state.palette.color===mainColor)choosePalette(mainColor);
       },
       end() {
-        active=false;state.role='main';
-        if(reducedMotion){progress=0;pose();}
+        if(present&&state.role==='helper')idleUntil=now()+idleDuration;
+        state.role='main';
       },
-      update(dt) {
-        progress=Math.max(0,Math.min(1,progress+(active?1:-1)*Math.max(0,dt)/duration));
+      update(dt,{recall=true}={}) {
+        const time=now();
+        const elapsed=Number.isFinite(dt)?Math.max(0,dt):0;
+        const advance=Math.max(0,elapsed-state.wait);
+        state.wait=Math.max(0,state.wait-elapsed);
+        if(present) {
+          if(idleUntil!==null&&time>=idleUntil&&recallStartedAt===null) {
+            if(reducedMotion||progress===0)hide();
+            else if(!recall)recallDeferred=true;
+            else {
+              recallStartedAt=recallDeferred?time:idleUntil;recallProgress=progress;state.recalling=true;state.wait=0;
+            }
+          }
+          if(recallStartedAt!==null) {
+            progress=Math.max(0,recallProgress-(time-recallStartedAt)/(duration*1000));
+            if(progress<1e-9)hide();
+          } else if(present)progress=Math.min(1,progress+advance/duration);
+        }
         pose();
       },
+      reset() {hide();initialized=false;workerId='';state.role='main';state.palette=paletteOptions[0];pose();},
     };
     return state;
   }

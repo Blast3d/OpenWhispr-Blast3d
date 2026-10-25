@@ -2,3 +2,7 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Preserve the source bytes of generated and vendored VR assets.
+src/public/readback-visualizer-vr/index.html -whitespace
+tools/vr-visualizer/native/openvr.h -whitespace

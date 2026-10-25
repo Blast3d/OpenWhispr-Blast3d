@@ -116,14 +116,22 @@ function load({
   };
 }
 
-test("exposes exactly the manifest's members, frozen, and announces itself", () => {
+test("exposes the manifest and local Open VR members, frozen, and announces itself", () => {
   const { api, posted } = load();
   assert.deepEqual(
     Object.keys(api).sort(),
-    [...manifest.methods, ...Object.keys(manifest.subscriptions)].sort()
+    [...manifest.methods, ...Object.keys(manifest.subscriptions), "openVR"].sort()
   );
   assert.ok(Object.isFrozen(api));
   assert.deepEqual(posted, [{ type: "shim-ready" }]);
+});
+
+test("local Open VR posts no caller-supplied path, URL or arguments", async () => {
+  const {api,posted,deliver}=load({withAudio:false});
+  const request=api.openVR("C:/arbitrary.exe",{url:"https://private.invalid"});
+  assert.deepEqual(posted.at(-1),{type:"call",id:1,method:"openVR",args:[]});
+  deliver({type:"result",id:1,ok:true,value:{success:true,state:"launch-requested"}});
+  assert.deepEqual(await request,{success:true,state:"launch-requested"});
 });
 
 test("methods post a numbered call and settle from the matching result", async () => {

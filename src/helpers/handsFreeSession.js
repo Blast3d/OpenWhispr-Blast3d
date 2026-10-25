@@ -87,8 +87,14 @@ class HandsFreeSession extends EventEmitter {
   }
 
   receive(kind, payload = {}) {
-    const text = boundReadbackText(payload.text);
+    let text = boundReadbackText(payload.text);
     if (!Object.values(RESPONSE_CHANNELS).includes(kind) || !text) return null;
+    if (
+      ["codex", "orchestrator", "relay"].includes(kind) &&
+      payload.responseType === "question" &&
+      !text.startsWith("Question for you. Please answer.")
+    )
+      text = boundReadbackText(`Question for you. Please answer. ${text}`);
     const sourceEventId = clean(payload.sourceEventId, 256);
     if (
       sourceEventId &&
@@ -114,9 +120,23 @@ class HandsFreeSession extends EventEmitter {
       kind,
       text,
       sourceEventId,
+      ...(kind === "codex" && payload.responseType === "question"
+        ? {
+            questionPrompt: clean(payload.questionPrompt, 4096),
+            questionCount:
+              Number.isSafeInteger(payload.questionCount) &&
+              payload.questionCount > 0 &&
+              payload.questionCount <= 10
+                ? payload.questionCount
+                : 0,
+          }
+        : {}),
       // Restart recovery belongs in the inbox, not automatic speech. Preserve
       // this through normalization; explicit replay uses its own dispatch path.
-      ...(DURABLE_KINDS.has(kind) ? { recovered: payload.recovered === true } : {}),
+      ...(DURABLE_KINDS.has(kind) || payload.recovered === true
+        ? { recovered: payload.recovered === true }
+        : {}),
+      ...(payload.remoteDelivery === true ? { remoteDelivery: true } : {}),
       responseType:
         ["codex", "claude-code"].includes(kind) && payload.responseType === "acknowledgment"
           ? "acknowledgment"
