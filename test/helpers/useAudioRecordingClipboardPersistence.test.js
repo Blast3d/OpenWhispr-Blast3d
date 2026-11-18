@@ -30,6 +30,8 @@ export default class FakeAudioManager {
   shouldUseStreaming() {
     return false;
   }
+  async safePaste(text) { globalThis.__clipboardPersistencePastes.push(text); return true; }
+  cancelRecording() {}
   cleanup() {}
 }
 `;
@@ -79,6 +81,7 @@ async function mountCompletionHarness(
     pasteText = async () => ({ success: true }),
     replaceSelectedText = async () => ({ success: true }),
     saveTranscription = async () => true,
+    answerAvailability = async () => ({ consumed: false }),
   }
 ) {
   let root = null;
@@ -107,6 +110,10 @@ async function mountCompletionHarness(
 
   const bridgeWrites = [];
   const saves = [];
+  const toasts = [],
+    shownTranscripts = [],
+    pipeline = [];
+  let shutdown;
   const noopDispose = () => () => {};
   installBrowserGlobals(t, {
     window: {
@@ -118,6 +125,12 @@ async function mountCompletionHarness(
         onPrepareDictation: noopDispose,
         onCancelDictationPreparation: noopDispose,
         onStopDictation: noopDispose,
+        onAppServicesShutdown: (callback) => {
+          shutdown = callback;
+          return NOOP;
+        },
+        answerCompletionAvailability: answerAvailability,
+        reportHandsFreePipeline: (value) => pipeline.push(value),
         dictationLifecycleStateChanged: NOOP,
         completeDictationPreview: NOOP,
         hideDictationPreview: NOOP,
@@ -144,6 +157,7 @@ async function mountCompletionHarness(
     ...settings,
   };
   globalThis.__clipboardPersistenceLogs = [];
+  globalThis.__clipboardPersistencePastes = [];
   globalThis.__saveClipboardPersistenceTranscription = async (...args) => {
     saves.push(args);
     return saveTranscription(...args);
@@ -162,8 +176,12 @@ async function mountCompletionHarness(
   });
   const { useAudioRecording } = await vite.ssrLoadModule("/hooks/useAudioRecording.js");
 
+  const notify = (entry) => toasts.push(entry);
   function Harness() {
-    useAudioRecording(NOOP, { onDemoEvent: NOOP });
+    useAudioRecording(notify, {
+      onDemoEvent: NOOP,
+      onShowTranscript: (text) => shownTranscripts.push(text),
+    });
     return null;
   }
 
@@ -174,6 +192,15 @@ async function mountCompletionHarness(
 
   return {
     bridgeWrites,
+    toasts,
+    shownTranscripts,
+    pipeline,
+    pastes: globalThis.__clipboardPersistencePastes,
+    shutdown: () => shutdown(),
+    unmount: async () => {
+      await React.act(async () => root.unmount());
+      root = null;
+    },
     complete: async (result) => {
       await React.act(async () => {
         await globalThis.__clipboardPersistenceAudioManager.complete(result);
@@ -379,4 +406,91 @@ test("the Insights timestamp rides along on the persistence call", async (t) => 
       },
     ],
   ]);
+});
+
+for (const stop of ["shutdown", "unmount"]) {
+  test(`a transcription awaiting routing cannot deliver after ${stop}`, async (t) => {
+    let resolveAvailability, entered;
+    const waiting = new Promise((resolve) => {
+      entered = resolve;
+    });
+    const h = await mountCompletionHarness(t, {
+      settings: { autoPasteEnabled: true },
+      answerAvailability: () => {
+        entered();
+        return new Promise((resolve) => {
+          resolveAvailability = resolve;
+        });
+      },
+    });
+    const completing = h.complete({ success: true, text: "A late reply", source: "local" });
+    await waiting;
+    await h[stop]();
+    resolveAvailability({ consumed: false });
+    await completing;
+    assert.deepEqual(h.pastes, []);
+    assert.deepEqual(h.bridgeWrites, []);
+    assert.deepEqual(h.saves, []);
+  });
+}
+
+test("availability failure holds delivery and exposes recovery text", async (t) => {
+  const h = await mountCompletionHarness(t, {
+    settings: { autoPasteEnabled: true },
+    answerAvailability: async () => {
+      throw new Error("IPC unavailable");
+    },
+  });
+  await h.complete({ success: true, text: "yes", source: "local" });
+  assert.deepEqual(h.pastes, []);
+  assert.deepEqual(h.bridgeWrites, []);
+  assert.equal(h.saves.length, 1);
+  const notice = h.toasts.find((entry) => entry.presentation === "dictation-error");
+  assert.ok(notice);
+  notice.actions.find((action) => action.icon === "transcript").onClick();
+  assert.deepEqual(h.shownTranscripts, ["yes"]);
+});
+
+for (const failure of ["clipboard", "history"]) {
+  test(`${failure} failure reports an error and retains a transcript action`, async (t) => {
+    const h = await mountCompletionHarness(t, {
+      writeClipboard: async () => ({ success: failure !== "clipboard" }),
+      saveTranscription: async () => failure !== "history",
+    });
+    await h.complete({ success: true, text: "Recover me", source: "local" });
+    const notice = h.toasts.find((entry) => entry.presentation === "dictation-error");
+    assert.ok(notice);
+    notice.actions.find((action) => action.icon === "transcript").onClick();
+    assert.deepEqual(h.shownTranscripts, ["Recover me"]);
+    assert.equal(h.pipeline.at(-1).stage, "error");
+  });
+}
+
+test("cleanup during a failed selection replacement prevents clipboard fallback", async (t) => {
+  let finishReplacement, entered;
+  const waiting = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const h = await mountCompletionHarness(t, {
+    settings: { autoPasteEnabled: true, keepTranscriptionInClipboard: true },
+    replaceSelectedText: () => {
+      entered();
+      return new Promise((resolve) => {
+        finishReplacement = resolve;
+      });
+    },
+  });
+  const completing = h.complete({
+    success: true,
+    text: "Selection result",
+    source: "local",
+    selectionEdit: { sessionId: "selection" },
+  });
+  await waiting;
+  await h.unmount();
+  finishReplacement({ success: false, code: "paste_failed" });
+  await completing;
+  assert.deepEqual(h.bridgeWrites, []);
+  assert.deepEqual(h.toasts, []);
+  assert.equal(h.saves.length, 1, "already-started history persistence is independent of delivery");
 });

@@ -116,8 +116,8 @@ function summarizeHelperReply(text, nickname) {
   const fallback = `${prefix} The written reply has the details.`;
   const chosen = [];
   for (const paragraph of proseParagraphs(text)) {
-    // The shared speech cleaner can discard labeled prose such as "Status:
-    // not verified." Do not skip that caveat and select a later success claim.
+    // The shared cleaner still discards metadata such as "Risk: high." Do not
+    // skip an emptied paragraph and select a later success claim in its place.
     if (!paragraph) return fallback;
     for (const part of sentences.segment(paragraph)) {
       const sentence = part.segment.trim();

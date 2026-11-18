@@ -12,6 +12,9 @@ const { helperSpeakerName, summarizeHelperReply } = require("./helperReadbackSum
 const codexReadbackWatcher = require("./codexReadbackWatcher");
 const cursorReadbackWatcher = require("./cursorReadbackWatcher");
 const claudeActivityWatcher = require("./claudeActivityWatcher");
+const antigravityActivityWatcher = require("./antigravityActivityWatcher");
+const grokActivityWatcher = require("./grokActivityWatcher");
+const orchestratorActivityWatcher = require("./orchestratorActivityWatcher");
 
 const PORT_RANGE_START = 8200;
 const PORT_RANGE_END = 8219;
@@ -157,10 +160,16 @@ class CliBridge {
       codexReadbackWatcher.start();
       cursorReadbackWatcher.start();
       claudeActivityWatcher.start();
+      antigravityActivityWatcher.start();
+      grokActivityWatcher.start();
+      orchestratorActivityWatcher.start();
     } catch (error) {
       // main.js drops a failed bridge, so release every resource before rejecting.
       cursorReadbackWatcher.stop();
       claudeActivityWatcher.stop();
+      antigravityActivityWatcher.stop();
+      grokActivityWatcher.stop();
+      orchestratorActivityWatcher.stop();
       codexReadbackWatcher.stop();
       if (this.server) {
         const server = this.server;
@@ -175,6 +184,9 @@ class CliBridge {
   }
 
   async stop() {
+    orchestratorActivityWatcher.stop();
+    antigravityActivityWatcher.stop();
+    grokActivityWatcher.stop();
     claudeActivityWatcher.stop();
     cursorReadbackWatcher.stop();
     codexReadbackWatcher.stop();
@@ -412,6 +424,23 @@ class CliBridge {
       }
     };
 
+    const readbackEventId = (body) => {
+      if (body.sourceEventId === undefined || body.sourceEventId === "") return {};
+      if (
+        typeof body.sourceEventId !== "string" ||
+        body.sourceEventId.length > 256 ||
+        !body.sourceEventId.trim() ||
+        /[\u0000-\u001f\u007f]/.test(body.sourceEventId)
+      ) {
+        const error = new Error(
+          "'sourceEventId' must be a nonempty string of at most 256 characters"
+        );
+        error.code = "VALIDATION";
+        throw error;
+      }
+      return { sourceEventId: body.sourceEventId.trim() };
+    };
+
     return [
       exact("GET", "/v1/health", () => ({ data: { ok: true, version: 1 } })),
       exact("GET", "/v1/completion-notifications", () => ({
@@ -451,6 +480,7 @@ class CliBridge {
           broadcastToWindows("claude-code-response-ready", {
             text: truncateForSpeech(text),
             fullText: text,
+            ...readbackEventId(body),
             sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 512) : "",
             project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
           });
@@ -512,6 +542,7 @@ class CliBridge {
           broadcastToWindows("cursor-response-ready", {
             text: truncateForSpeech(text),
             fullText: text,
+            ...readbackEventId(body),
             sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 512) : "",
             project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
           });

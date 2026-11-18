@@ -30,6 +30,8 @@ test("all visualizer controls survive a separate process and a fresh store", (t)
     controlsOpen: true,
     activityOpen: false,
     claudeActivityOpen: false,
+    antigravityActivityOpen: false,
+    grokActivityOpen: false,
   };
   const store = new VisualizerSettings(file);
   assert.deepEqual(store.update(selected), selected);

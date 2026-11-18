@@ -187,8 +187,8 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
   .rail[hidden]{display:none!important;}
   .controls-toggle{position:fixed;z-index:6;right:18px;bottom:16px;background:rgba(5,12,18,.85);border-color:color-mix(in srgb,var(--accent) 35%,var(--rule));border-radius:999px;padding:9px 15px;color:var(--accent);}
-  .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:210px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;pointer-events:none;}
-  .activity-panel{position:relative;flex:1;min-height:140px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
+  .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:90px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
+  .activity-panel{position:relative;flex:1 0 150px;min-height:150px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
   .activity-panel[hidden]{display:none;}
   .activity-head{display:flex;align-items:center;justify-content:space-between;padding:15px 15px 10px;color:#b5def3;font:500 12px 'JetBrains Mono',monospace;}
   .activity-head span::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#76ccff;box-shadow:0 0 9px #58baff;margin-right:9px;}
@@ -205,7 +205,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .activity-follow{margin:0 12px 10px;padding:5px 9px;color:#b8e4ff;background:#12314a;border:1px solid #6ecaff55;border-radius:8px;font:11px 'JetBrains Mono',monospace;}
   .activity-follow[hidden]{display:none;}
   #toggleActivity{left:18px;right:auto;color:#87cefa;border-color:#4cafe755;}
-  #activityFlights,#claudeActivityFlights{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none;z-index:3;}
+  #activityFlights,#claudeActivityFlights,#antigravityActivityFlights,#grokActivityFlights{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none;z-index:3;}
   .claude-panel{border-color:#d9775799;background:linear-gradient(150deg,#22150fed,#110d0bed);box-shadow:0 0 22px #d9775728,inset 0 0 24px #d977570c;}
   .claude-panel .activity-head{color:#efc2af;}
   .claude-panel .activity-head>span{display:flex;align-items:center;gap:9px;}
@@ -220,8 +220,19 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .claude-panel .activity-empty{color:#ac8b7a;}
   .claude-panel .activity-follow{background:#392218;border-color:#d9775755;color:#efc2af;}
   #claudeToggleActivity{left:110px;right:auto;color:#e7a68b;border-color:#d9775766;}
+  .activity-toggles{position:fixed;z-index:6;left:18px;right:120px;bottom:16px;display:flex;flex-wrap:wrap;gap:9px;pointer-events:none;}
+  .activity-toggles .controls-toggle{position:static;pointer-events:auto;}
+  #antigravityToggleActivity{color:#c4acff;border-color:#a78bfa66;}
+  #grokToggleActivity{color:#d7e1eb;border-color:#a8bacb66;}
+  .antigravity-panel{--feed:#a78bfa;--feed-ink:#dfd3fc;--feed-bg:#160f25;}
+  .grok-panel{--feed:#a8bacb;--feed-ink:#d7e1eb;--feed-bg:#121820;}
+  :is(.antigravity-panel,.grok-panel){border-color:color-mix(in srgb,var(--feed) 60%,transparent);background:linear-gradient(150deg,var(--feed-bg),#0a0c12ed);box-shadow:none;}
+  :is(.antigravity-panel,.grok-panel) .activity-head,:is(.antigravity-panel,.grok-panel) .activity-log{color:var(--feed-ink);}
+  :is(.antigravity-panel,.grok-panel) .activity-head span::before{background:var(--feed);box-shadow:0 0 9px var(--feed);}
+  :is(.antigravity-panel,.grok-panel) :is(.activity-head small,.activity-meta,.activity-empty){color:var(--feed);}
+  :is(.antigravity-panel,.grok-panel) :is(select,button){background:var(--feed-bg);border-color:color-mix(in srgb,var(--feed) 30%,transparent);color:var(--feed-ink);}
   #settingsStatus{font-size:11px;color:#f3c887;margin:0;}
-  @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;}.activity-panel{min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
+  @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;overflow-x:auto;}.activity-panel{flex:1 0 240px;min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
   .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;max-width:calc(100vw - 32px);border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
   .workspace-tabs button{border:0;border-radius:999px;padding:9px 18px;background:transparent;color:#9bb6c9;font:500 12px 'JetBrains Mono',Consolas,monospace;cursor:pointer;}
   .workspace-tabs button[aria-pressed="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
@@ -273,6 +284,8 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
       <canvas id="subtitleFlights" aria-hidden="true"></canvas>
       <canvas id="activityFlights" aria-hidden="true"></canvas>
       <canvas id="claudeActivityFlights" aria-hidden="true"></canvas>
+      <canvas id="antigravityActivityFlights" aria-hidden="true"></canvas>
+      <canvas id="grokActivityFlights" aria-hidden="true"></canvas>
       <p class="hint">Drag to rotate</p>
     </div>
     <div class="activity-panels">
@@ -291,6 +304,18 @@ Claude Code</span><small>Silent</small></div>
       <div class="activity-log" id="claudeActivityLog" role="log" aria-live="off" aria-label="Public Claude Code progress and tool output" tabindex="0"><p class="activity-empty">Waiting for new Claude Code activity…</p></div>
       <button class="activity-follow" type="button" id="claudeFollowActivity" hidden>Back to live ↓</button>
     </section>
+    <section class="activity-panel antigravity-panel" id="antigravityActivityPanel" aria-label="Antigravity activity console">
+      <div class="activity-head"><span>Antigravity</span><small>Silent</small></div>
+      <div class="activity-tools"><select id="antigravityActivitySession" aria-label="Antigravity conversation"><option value="">Follow latest conversation</option></select><button type="button" id="antigravityClearActivity">Clear</button></div>
+      <div class="activity-log" id="antigravityActivityLog" role="log" aria-live="off" aria-label="Public Antigravity progress and tool output" tabindex="0"><p class="activity-empty">Waiting for new Antigravity activity…</p></div>
+      <button class="activity-follow" type="button" id="antigravityFollowActivity" hidden>Back to live ↓</button>
+    </section>
+    <section class="activity-panel grok-panel" id="grokActivityPanel" aria-label="Grok activity console">
+      <div class="activity-head"><span>Grok</span><small>Silent</small></div>
+      <div class="activity-tools"><select id="grokActivitySession" aria-label="Grok conversation"><option value="">Follow latest conversation</option></select><button type="button" id="grokClearActivity">Clear</button></div>
+      <div class="activity-log" id="grokActivityLog" role="log" aria-live="off" aria-label="Public Grok progress and tool output" tabindex="0"><p class="activity-empty">Waiting for new Grok activity…</p></div>
+      <button class="activity-follow" type="button" id="grokFollowActivity" hidden>Back to live ↓</button>
+    </section>
     </div>
     <aside class="rail" id="controlsPanel" aria-label="Visualizer controls" hidden>
       <section class="block"><h2 id="color-h">Color</h2><div class="faces" id="palettes" role="radiogroup" aria-labelledby="color-h"></div></section>
@@ -308,8 +333,12 @@ Claude Code</span><small>Silent</small></div>
     <button type="button" class="btn" id="openDashboard">Open dashboard</button><p class="err" id="err" hidden></p></aside>
   </div>
   <button class="btn controls-toggle" id="toggleControls" type="button" aria-controls="controlsPanel" aria-expanded="false">Controls</button>
+  <div class="activity-toggles">
   <button class="btn controls-toggle" id="toggleActivity" type="button" aria-controls="activityPanel" aria-expanded="true">Codex</button>
   <button class="btn controls-toggle" id="claudeToggleActivity" type="button" aria-controls="claudeActivityPanel" aria-expanded="true">Claude</button>
+  <button class="btn controls-toggle" id="antigravityToggleActivity" type="button" aria-controls="antigravityActivityPanel" aria-expanded="true">Antigravity</button>
+  <button class="btn controls-toggle" id="grokToggleActivity" type="button" aria-controls="grokActivityPanel" aria-expanded="true">Grok</button>
+  </div>
   
 </div>
 <section class="dashboards-workspace" id="dashboardsWorkspace" aria-labelledby="dashboardHeading" tabindex="-1" hidden inert>
@@ -826,9 +855,8 @@ Claude Code</span><small>Silent</small></div>
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(event,()=>{drag.active=false;canvas.classList.remove('dragging');});
 
-    // Four slots per radial band leave a clear passage around every settled body.
-  // All slots share one phase, so independently seeded drift cannot overtake a neighbor.
-  const WORKER_ORBIT={slots:4,helperRadius:.7,radialDrift:.08,depthDrift:.16,gap:.25};
+    // Independent 3D routes stay inside four separated angular domains per radial band.
+  const WORKER_ORBIT={slots:4,helperRadius:.7,radialDrift:.8,verticalDrift:2.1,angularDrift:.48,gap:.25};
   function workerSurfaceRadius({morph=1,response=1,spikes=1,size=1,spikeEnergy=1}={}) {
     const surface=(1.06*(1.27+.61*morph*(1+.45*response)+.07*response)+Math.hypot(.12*morph,.08*morph))*(1+.055*response);
     const energy=Math.max(0,Math.min(1,(spikeEnergy-.025)/.875));
@@ -836,25 +864,28 @@ Claude Code</span><small>Silent</small></div>
     return Math.max(surface+needle,1.6)+.12*size;
   }
   function workerOrbitMetrics(mainRadius=1.7) {
-    const {helperRadius,radialDrift,gap,slots}=WORKER_ORBIT;
+    const {helperRadius,radialDrift,angularDrift,gap,slots}=WORKER_ORBIT;
     const pair=2*helperRadius+gap;
     return {
-      radius:Math.max(mainRadius+helperRadius+gap+radialDrift,(pair+2*radialDrift)/(2*Math.sin(Math.PI/slots))),
+      radius:Math.max(mainRadius+helperRadius+gap+radialDrift,radialDrift+pair/(2*Math.sin(Math.PI/slots-angularDrift))),
       band:pair+2*radialDrift,
-      corridor:Math.max(mainRadius+helperRadius+gap,2*helperRadius+gap+WORKER_ORBIT.depthDrift),
+      corridor:Math.max(mainRadius+helperRadius+gap,2*helperRadius+gap+WORKER_ORBIT.verticalDrift),
     };
   }
   function workerOrbitPosition(index,time,progress=1,mainRadius=1.7,motion=true,birthRadius=mainRadius) {
     const m=workerOrbitMetrics(mainRadius),slot=index%WORKER_ORBIT.slots,band=Math.floor(index/WORKER_ORBIT.slots);
-    const seed=index*2.399963,clock=motion?time:0;
-    const angle=slot*Math.PI*2/WORKER_ORBIT.slots+clock*.075;
-    const radius=m.radius+band*m.band+WORKER_ORBIT.radialDrift*Math.sin(clock*.11+seed);
-    const depth=WORKER_ORBIT.depthDrift*Math.sin(clock*.09+seed);
+    const clock=motion?time:0;
+    const random=salt=>{const value=Math.sin((index+1)*127.1+salt*311.7)*43758.5453;return value-Math.floor(value);};
+    const wave=(salt,low,high)=>Math.sin(clock*(low+(high-low)*random(salt))+random(salt+10)*Math.PI*2);
+    const wander=.68*wave(1,.24,.42)+.32*wave(2,.13,.23);
+    const angle=slot*Math.PI*2/WORKER_ORBIT.slots+clock*.025+WORKER_ORBIT.angularDrift*wander;
+    const radius=m.radius+band*m.band+WORKER_ORBIT.radialDrift*(.65*wave(3,.24,.4)+.35*wave(4,.11,.21));
+    const heightRoam=WORKER_ORBIT.verticalDrift*(.72*wave(5,.28,.46)+.28*wave(6,.14,.24));
     const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
     const corridor=workerOrbitMetrics(birthRadius).corridor;
     let radial=0,height=corridor*smooth(progress/.3);
     if(progress>=.3) {radial=radius*smooth((progress-.3)/.5);height=corridor;}
-    if(progress>=.8) {radial=radius;height=corridor+(depth-corridor)*smooth((progress-.8)/.2);}
+    if(progress>=.8) {radial=radius;height=corridor+(heightRoam-corridor)*smooth((progress-.8)/.2);}
     return {x:Math.cos(angle)*radial,y:height,z:Math.sin(angle)*radial};
   }
 
@@ -1071,18 +1102,21 @@ Claude Code</span><small>Silent</small></div>
       helper.state.begin('helper',workerId,'#'+uniforms.uColor.value.getHexString(),offset);
       activeHelper=helper;
     }
-    let lastUpdate=performance.now();
+    let lastUpdate=performance.now(),framingDistance=camera.position.z,workerFraming=false,mainClearance=null;
     function update() {
       const now=performance.now(),elapsed=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
       if(!reduced&&$('motion').checked)orbitClock+=elapsed;
       const mainColor='#'+uniforms.uColor.value.getHexString();
       const envelope=workerSurfaceRadius({morph:uniforms.uMorph.value,response:$('response').value/100,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value});
-      const mainRadius=envelope*1.1;
       const birthRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,
         response:suppressMainSpeech?0:Math.max(uniforms.uPulse.value,uniforms.uFlow.value,uniforms.uSpark.value),
         spikeEnergy:suppressMainSpeech?0:uniforms.uSpikeEnergy.value,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value})*1.1;
+      // Clear growing speech immediately, then ease inward when the main body quiets.
+      mainClearance=mainClearance===null||reduced?birthRadius:
+        Math.max(birthRadius,mainClearance+(birthRadius-mainClearance)*(1-Math.exp(-elapsed*2.5)));
+      const mainRadius=mainClearance;
       let forming=null;
       const pendingBirth=helpers.find(helper=>helper.state.present&&helper.state.progress===0&&(helper.state.idleUntil===null||helper.state.idleUntil>now))||null;
       let transition=helpers.find(helper=>helper.state.recalling||helper.state.progress>0&&helper.state.progress<1)||pendingBirth;
@@ -1105,7 +1139,12 @@ Claude Code</span><small>Silent</small></div>
         if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
       }
       const division=forming?.state.division;
-      const consoleOffset=innerWidth>=980&&(!$('activityPanel').hidden||!$('claudeActivityPanel').hidden)?.85:0;
+      const consoleWidth=innerWidth>=980&&['activityPanel','claudeActivityPanel','antigravityActivityPanel','grokActivityPanel'].some(id=>$(id)&&!$(id).hidden)?Math.min(330,Math.max(260,innerWidth*.28))+36:0;
+      const halfHeight=Math.tan(THREE.MathUtils.degToRad(16));
+      const horizontal=halfHeight*camera.aspect*(1-consoleWidth/innerWidth);
+      const depthScale=1/(1-consoleWidth/innerWidth);
+      const centerOffset=z=>consoleWidth/innerWidth*z*halfHeight*camera.aspect;
+      const consoleOffset=centerOffset(camera.position.z);
       root.position.set(consoleOffset,0,0);
       const stretch=.10*(division?.stretch||0);
       root.scale.set(1-stretch*.45,1+stretch,1-stretch*.25);
@@ -1135,22 +1174,36 @@ Claude Code</span><small>Silent</small></div>
         neckUniforms.uDaughterHighlight.value.copy(forming.uniforms.uHighlight.value);
       }
       if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
+      const speechDistance=camera.position.z;
+      let frameRadius=mainRadius;
       if(lastVisibleIndex>=0) {
+        workerFraming=true;
         const metrics=workerOrbitMetrics(mainRadius),lastBand=Math.floor(lastVisibleIndex/WORKER_ORBIT.slots);
         const radius=metrics.radius+lastBand*metrics.band+WORKER_ORBIT.radialDrift,body=WORKER_ORBIT.helperRadius;
-        const halfHeight=Math.tan(THREE.MathUtils.degToRad(16)),horizontal=halfHeight*camera.aspect;
-        let fitted=Math.max(radius*Math.sqrt(1+1/(horizontal*horizontal))+body*(1+1/horizontal)+Math.abs(consoleOffset)/horizontal,
-          radius+body+(body+WORKER_ORBIT.depthDrift+.8)/halfHeight);
+        frameRadius=radius+body;
+        let fitted=Math.max(radius*Math.hypot(depthScale,1/horizontal)+body*(depthScale+1/horizontal),
+          radius+body+(body+WORKER_ORBIT.verticalDrift+.8)/halfHeight);
         for(const helper of helpers)if(helper.root.visible&&helper.state.progress<1) {
           const p=helper.root.position;
-          fitted=Math.max(fitted,p.z+body+Math.max((Math.abs(p.x)+body)/horizontal,(Math.abs(p.y)+body+.8)/halfHeight));
+          fitted=Math.max(fitted,p.z+body+Math.max((Math.abs(p.x-root.position.x)+body)/horizontal,(Math.abs(p.y)+body+.8)/halfHeight));
         }
         camera.position.z=Math.max(camera.position.z,fitted);
-        const far=Math.max(40,camera.position.z+radius+body+10);
-        if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
-        uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
-        for(const helper of helpers)helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value;
-      } else if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
+      }
+      // Keep the previous rendered distance: the speech frame resets camera.z before every update.
+      if(workerFraming&&!reduced) {
+        framingDistance+=(camera.position.z-framingDistance)*(1-Math.exp(-elapsed*6));
+        camera.position.z=Math.max(speechDistance,framingDistance);
+        if(lastVisibleIndex<0&&Math.abs(camera.position.z-speechDistance)<.001) {
+          camera.position.z=speechDistance;workerFraming=false;
+        }
+      } else if(lastVisibleIndex<0)workerFraming=false;
+      framingDistance=camera.position.z;
+      const far=Math.max(baseFar,camera.position.z+frameRadius+10);
+      if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
+      const shift=centerOffset(camera.position.z)-root.position.x;
+      root.position.x+=shift;
+      for(const helper of helpers)helper.root.position.x+=shift;
+      neckUniforms.uStart.value.x+=shift;neckUniforms.uEnd.value.x+=shift;
       scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
     }
     function depthPass(depth) {
@@ -1769,6 +1822,8 @@ function planSubtitle(text, buffer) {
   }
   function showActivity(open) {setActivityOpen('',open);}
   function showClaudeActivity(open) {setActivityOpen('claude',open);}
+  function showAntigravityActivity(open) {setActivityOpen('antigravity',open);}
+  function showGrokActivity(open) {setActivityOpen('grok',open);}
   function createActivityConsole({prefix='',name='Codex',color=null,api}) {
     const get=id=>$(prefix?prefix+id[0].toUpperCase()+id.slice(1):id);
     const panel=get('activityPanel'),log=get('activityLog'),menu=get('activitySession'),followButton=get('followActivity');
@@ -1800,6 +1855,7 @@ function planSubtitle(text, buffer) {
       meta.textContent=[time,entry.toolName||({commentary:name,final:'Reply',tool:'Tool'}[entry.kind]||name),entry.status].filter(Boolean).join(' · ');
       const body=document.createElement('span');body.className='activity-text';
       const text=String(entry.text||'').slice(0,12000);body.setAttribute('aria-label',text);
+      row.dataset.text=text;row.dataset.status=entry.status||'';
       row.append(meta,body);log.append(row);rows.set(entry.id,row);
       if(!animate||reduced||panel.hidden||!following||arrivals.length>96)body.textContent=text;
       else {
@@ -1832,7 +1888,19 @@ function planSubtitle(text, buffer) {
       for(const [id,row] of rows)if(!ids.has(id)){row.remove();rows.delete(id);}
       if(entries.length)log.querySelector('.activity-empty')?.remove();
       const scrollBefore=log.scrollTop,heightBefore=log.scrollHeight;
-      for(const entry of entries)if(!rows.has(entry.id))append(entry,!initial);
+      for(const entry of entries) {
+        const row=rows.get(entry.id),text=String(entry.text||'').slice(0,12000);
+        if(!row)append(entry,!initial);
+        else if(row.dataset.text!==text||row.dataset.status!==(entry.status||'')) {
+          settle();
+          const body=row.querySelector('.activity-text');
+          body.textContent=text;body.setAttribute('aria-label',text);
+          const meta=row.querySelector('.activity-meta');
+          const date=new Date(entry.timestamp),time=Number.isFinite(date.getTime())?date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+          meta.textContent=[time,entry.toolName||name,entry.status].filter(Boolean).join(' · ');
+          row.dataset.text=text;row.dataset.status=entry.status||'';
+        }
+      }
       if(!entries.length&&!log.querySelector('.activity-empty')){
         const empty=document.createElement('p');empty.className='activity-empty';empty.textContent=`Waiting for new ${name} activity…`;log.append(empty);
       }
@@ -1882,10 +1950,22 @@ function planSubtitle(text, buffer) {
     selectActivitySession:activityBridge.selectClaudeActivitySession,
     clearActivity:activityBridge.clearClaudeActivity,
   }});
+  const antigravityActivityConsole=createActivityConsole({prefix:'antigravity',name:'Antigravity',color:'#a78bfa',api:activityBridge&&{
+    getActivity:activityBridge.getAntigravityActivity,
+    onActivity:activityBridge.onAntigravityActivity,
+    selectActivitySession:activityBridge.selectAntigravityActivitySession,
+    clearActivity:activityBridge.clearAntigravityActivity,
+  }});
+  const grokActivityConsole=createActivityConsole({prefix:'grok',name:'Grok',color:'#d7e1eb',api:activityBridge&&{
+    getActivity:activityBridge.getGrokActivity,
+    onActivity:activityBridge.onGrokActivity,
+    selectActivitySession:activityBridge.selectGrokActivitySession,
+    clearActivity:activityBridge.clearGrokActivity,
+  }});
 
 
     const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,controlsOpen:false,activityOpen:true,claudeActivityOpen:true};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
     const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
@@ -1915,6 +1995,8 @@ function planSubtitle(text, buffer) {
       else if(key==='controlsOpen')showControls(value);
       else if(key==='activityOpen'&&typeof showActivity==='function')showActivity(value);
       else if(key==='claudeActivityOpen'&&typeof showClaudeActivity==='function')showClaudeActivity(value);
+      else if(key==='antigravityActivityOpen'&&typeof showAntigravityActivity==='function')showAntigravityActivity(value);
+      else if(key==='grokActivityOpen'&&typeof showGrokActivity==='function')showGrokActivity(value);
     }
     function hydrate(saved) {
       const loaded={...defaults,...validPatch(saved)};
@@ -1990,6 +2072,8 @@ function planSubtitle(text, buffer) {
       else if(id==='toggleControls')void save({controlsOpen:!$('controlsPanel').hidden});
       else if(id==='toggleActivity')void save({activityOpen:!$('activityPanel').hidden});
       else if(id==='claudeToggleActivity')void save({claudeActivityOpen:!$('claudeActivityPanel').hidden});
+      else if(id==='antigravityToggleActivity')void save({antigravityActivityOpen:!$('antigravityActivityPanel').hidden});
+      else if(id==='grokToggleActivity')void save({grokActivityOpen:!$('grokActivityPanel').hidden});
     });
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape')queueMicrotask(()=>void save({controlsOpen:!$('controlsPanel').hidden}));
@@ -3616,6 +3700,8 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
     if(speaking&&actx)subtitleFlight.update(actx.currentTime);
     activityConsole.update(performance.now()/1000);
     claudeActivityConsole.update(performance.now()/1000);
+    antigravityActivityConsole.update(performance.now()/1000);
+    grokActivityConsole.update(performance.now()/1000);
     if(++frameNumber%3===0)for(const [key] of METERS) {
       meterEls[key].bar.style.transform=`scaleX(${signal[key].toFixed(3)})`;
       meterEls[key].v.textContent=signal[key].toFixed(2);
@@ -3704,7 +3790,7 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
       showError('');
       void loadPlayback().catch(()=>{});
       void visualizerControls.reconnect();
-      for(const panel of [activityConsole,claudeActivityConsole])void panel.refresh();
+      for(const panel of [activityConsole,claudeActivityConsole,antigravityActivityConsole,grokActivityConsole])void panel.refresh();
     });
     $('openDashboard').addEventListener('click',()=>void bridge.openDashboard());
     addEventListener('beforeunload',()=>{++liveTicket;playbackState='idle';unsubscribe();stop(true);void actx?.close();});

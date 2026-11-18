@@ -171,11 +171,27 @@ export const useAudioRecording = (toast, options = {}) => {
       ) {
         return;
       }
+      const { onlyWhenIdle = false, ...playbackOptions } = speechOptions;
+      if (onlyWhenIdle) {
+        const state = audioManagerRef.current?.getState?.();
+        if (
+          state?.isRecording ||
+          state?.isProcessing ||
+          state?.isStreamingStartInProgress ||
+          state?.isFinalizingStreaming ||
+          startLockRef.current ||
+          stopLockRef.current ||
+          alwaysListeningOutputInFlightRef.current ||
+          responseReadbackWaitingRef.current
+        ) {
+          return { success: false, skipped: true };
+        }
+      }
       try {
         return await window.electronAPI?.speakText?.(message, {
           interrupt: true,
           piperOutputDevice: getProfilePiperOutputDevice(settings.audioProfile),
-          ...speechOptions,
+          ...playbackOptions,
         });
       } catch (error) {
         logger.warn("Spoken feedback failed", { error: error?.message }, "clipboard");
@@ -187,29 +203,44 @@ export const useAudioRecording = (toast, options = {}) => {
 
   useEffect(() => {
     let previousProfile = getSettings().audioProfile;
+    let requestGeneration = 0;
+    let disposed = false;
     const unsubscribe = useSettingsStore.subscribe((next) => {
       const profile = next.audioProfile;
       if (profile === previousProfile) return;
       previousProfile = profile;
+      const generation = ++requestGeneration;
       if (profile === "custom") return;
 
       void (async () => {
         const devices = await navigator.mediaDevices.enumerateDevices();
+        if (disposed || generation !== requestGeneration || getSettings().audioProfile !== profile)
+          return;
         const microphone = resolveProfileMicrophone(devices, profile);
         if (!microphone) {
           useSettingsStore.getState().setAudioProfile("custom");
-          await speakFeedback("That audio profile's microphone is unavailable.");
+          await speakFeedback("That audio profile's microphone is unavailable.", getSettings(), {
+            onlyWhenIdle: true,
+          });
           return;
         }
         const store = useSettingsStore.getState();
         store.setSelectedMicDevice(microphone.deviceId, microphone.label);
         store.setMicrophoneSelectionMode("specific");
-        await speakFeedback(profile === "away" ? "Away audio active." : "Home audio active.");
+        await speakFeedback(
+          profile === "away" ? "Away audio active." : "Home audio active.",
+          getSettings(),
+          { onlyWhenIdle: true }
+        );
       })().catch((error) =>
         logger.warn("Audio profile switch failed", { error: error?.message }, "audio")
       );
     });
-    return unsubscribe;
+    return () => {
+      disposed = true;
+      requestGeneration++;
+      unsubscribe();
+    };
   }, [speakFeedback]);
 
   // Announce the configured auto-send destination once the renderer is ready.
@@ -226,7 +257,11 @@ export const useAudioRecording = (toast, options = {}) => {
           if (cancelled || appServicesShuttingDownRef.current) return;
           const message = status?.spoken || "No auto-send target.";
           logger.info("Startup channel status spoken", status || {}, "clipboard");
-          await speakFeedback(message, settings, { interrupt: false, queue: true });
+          await speakFeedback(message, settings, {
+            interrupt: false,
+            queue: true,
+            onlyWhenIdle: true,
+          });
         } catch (error) {
           logger.warn("Startup channel status failed", { error: error?.message }, "clipboard");
         }
@@ -593,7 +628,7 @@ export const useAudioRecording = (toast, options = {}) => {
         // process already refused to touch the target or open anything, so
         // the dictated body must be discarded here too, not pasted into
         // whatever window happens to have focus.
-        if (result?.blocked) return { discard: true };
+        if (result?.blocked || result?.success !== true) return { discard: true };
         // A generic `command switch to dax` selects a contact only. The short
         // `command dax <message>` and legacy `command message dax <message>`
         // forms are the explicit, approved-contact send paths.
@@ -630,7 +665,11 @@ export const useAudioRecording = (toast, options = {}) => {
       translationRequested = false,
       automatic = false,
     } = {}) => {
-      if (appServicesShuttingDownRef.current || startLockRef.current) {
+      if (
+        appServicesShuttingDownRef.current ||
+        startLockRef.current ||
+        (automatic && handsFreePausedRef.current)
+      ) {
         return false;
       }
       lastStartOptionsRef.current = { voiceAgentRequested, translationRequested };
@@ -641,7 +680,8 @@ export const useAudioRecording = (toast, options = {}) => {
       const ownsStart = () =>
         preparationGeneration === preparationGenerationRef.current &&
         audioManagerRef.current === manager &&
-        !appServicesShuttingDownRef.current;
+        !appServicesShuttingDownRef.current &&
+        (!automatic || !handsFreePausedRef.current);
       stopRequestedDuringStartRef.current = false;
       previewCommandTextRef.current = "";
       pendingSpokenCommandRef.current = null;
@@ -873,7 +913,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const scheduleAlwaysListeningRestart = useCallback(
     (reason = "idle", attempt = 0) => {
       clearAlwaysListeningRestart();
-      if (appServicesShuttingDownRef.current) return;
+      if (appServicesShuttingDownRef.current || handsFreePausedRef.current) return;
       const settings = getSettings();
       if (!settings.alwaysListeningDictation || !settings.handsFreeSpokenCommands) return;
 
@@ -885,7 +925,7 @@ export const useAudioRecording = (toast, options = {}) => {
             : REARM_RETRY_DELAY_MS;
       alwaysListeningRestartTimerRef.current = setTimeout(async () => {
         alwaysListeningRestartTimerRef.current = null;
-        if (appServicesShuttingDownRef.current) return;
+        if (appServicesShuttingDownRef.current || handsFreePausedRef.current) return;
         const latestSettings = getSettings();
         if (!latestSettings.alwaysListeningDictation || !latestSettings.handsFreeSpokenCommands)
           return;
@@ -1183,13 +1223,7 @@ export const useAudioRecording = (toast, options = {}) => {
         if (cancellation.status) return cancellation.status;
         if (attempt.preempted) return "deferred";
         if (generation !== responseReadbackGenerationRef.current) return "skipped";
-        return kind === "completion"
-          ? result?.success === true
-            ? "read"
-            : "error"
-          : result?.success === false
-            ? "error"
-            : "read";
+        return result?.success === true ? "read" : "error";
       } finally {
         activeReadbackRef.current = null;
         alwaysListeningOutputInFlightRef.current = false;
@@ -1396,7 +1430,11 @@ export const useAudioRecording = (toast, options = {}) => {
   }, [clearHandsFreeAutoStop, clearAlwaysListeningRestart, performStopRecording]);
 
   useEffect(() => {
-    audioManagerRef.current = new AudioManager();
+    const manager = new AudioManager();
+    audioManagerRef.current = manager;
+    let disposed = false;
+    const isCurrentManager = () =>
+      !disposed && !appServicesShuttingDownRef.current && audioManagerRef.current === manager;
 
     // Resolve and pin the input device now, not on the first hotkey press, which
     // would otherwise wait on the device lookup before the mic can open.
@@ -1614,6 +1652,7 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       },
       onTranscriptionComplete: async (result) => {
+        if (!isCurrentManager()) return;
         alwaysListeningOutputInFlightRef.current = true;
         let outputFailed = result.success === false;
         window.electronAPI?.reportHandsFreePipeline?.({
@@ -1657,7 +1696,7 @@ export const useAudioRecording = (toast, options = {}) => {
             const persistTranscription = async (text, rawText) => {
               let saved = false;
               try {
-                saved = await audioManagerRef.current.saveTranscription(text, rawText, {
+                saved = await manager.saveTranscription(text, rawText, {
                   clientTranscriptionId: result.clientTranscriptionId,
                 });
               } catch (error) {
@@ -1704,9 +1743,32 @@ export const useAudioRecording = (toast, options = {}) => {
             // A safety-stopped capture must be preserved before a notification can
             // consume it or interpret it as permission to read/send a result.
             if (!result.assistantConversation && !result.selectionEdit?.sessionId) {
-              const availability = await window.electronAPI
-                ?.answerCompletionAvailability?.(result.rawText ?? result.text)
-                .catch(() => null);
+              let availability;
+              try {
+                availability = await window.electronAPI?.answerCompletionAvailability?.(
+                  result.rawText ?? result.text
+                );
+              } catch (error) {
+                if (!isCurrentManager()) return;
+                outputFailed = true;
+                const recoveryText = result.rawText ?? result.text;
+                await persistTranscription(recoveryText, recoveryText);
+                if (!isCurrentManager()) return;
+                logger.warn(
+                  "Availability answer outcome is unknown",
+                  { error: error?.message },
+                  "audio"
+                );
+                window.electronAPI?.hideDictationPreview?.();
+                showDictationError({
+                  title: "Answer delivery could not be confirmed",
+                  description:
+                    "Check the completion question before trying again. Your transcript is available below.",
+                  transcript: recoveryText,
+                });
+                return;
+              }
+              if (!isCurrentManager()) return;
               if (availability?.consumed) {
                 window.electronAPI?.hideDictationPreview?.();
                 return;
@@ -1727,6 +1789,7 @@ export const useAudioRecording = (toast, options = {}) => {
                 settingsAfterSnippets,
                 result.rawText ?? result.text
               );
+              if (!isCurrentManager()) return;
               if (spokenCommandResult?.discard) {
                 window.electronAPI?.hideDictationPreview?.();
                 return;
@@ -1797,7 +1860,8 @@ export const useAudioRecording = (toast, options = {}) => {
             const { autoPasteEnabled, keepTranscriptionInClipboard, pressEnterAfterTargetPaste } =
               getSettings();
 
-            const persistencePromise = audioManagerRef.current
+            if (!isCurrentManager()) return;
+            const persistencePromise = manager
               .saveTranscription(result.text, result.rawText ?? result.text, {
                 clientTranscriptionId: result.clientTranscriptionId,
                 // Spread rather than set: a result with no analytics timestamp
@@ -1865,6 +1929,7 @@ export const useAudioRecording = (toast, options = {}) => {
                     allowClipboardFallback: isAccessibilitySkipped(),
                   }
                 );
+                if (!isCurrentManager()) return;
                 pasteSucceeded = replacement?.success === true;
                 if (!pasteSucceeded) {
                   window.electronAPI?.hideDictationPreview?.();
@@ -1880,7 +1945,7 @@ export const useAudioRecording = (toast, options = {}) => {
                   });
                 }
               } else {
-                pasteSucceeded = await audioManagerRef.current.safePaste(result.text, {
+                pasteSucceeded = await manager.safePaste(result.text, {
                   ...(isStreaming ? { fromStreaming: true } : {}),
                   restoreClipboard: !keepTranscriptionInClipboard,
                   allowClipboardFallback: isAccessibilitySkipped(),
@@ -1888,6 +1953,7 @@ export const useAudioRecording = (toast, options = {}) => {
                   autoSubmitRequestId: dictationSubmissionIdRef.current || undefined,
                 });
               }
+              if (!isCurrentManager()) return;
               logger.info(
                 "Paste timing",
                 {
@@ -1912,7 +1978,17 @@ export const useAudioRecording = (toast, options = {}) => {
                 }
               }
             } else if (keepTranscriptionInClipboard && !result.assistantConversation) {
-              await keepInClipboard("clipboard-only");
+              const copied = await keepInClipboard("clipboard-only");
+              if (!isCurrentManager()) return;
+              if (!copied) {
+                outputFailed = true;
+                showDictationError({
+                  title: "Transcript could not be copied",
+                  description:
+                    "The clipboard was not updated. Open the transcript below to recover your text.",
+                  transcript: result.text,
+                });
+              }
             }
 
             if (result.source === "openai" && getSettings().useLocalWhisper) {
@@ -1935,15 +2011,27 @@ export const useAudioRecording = (toast, options = {}) => {
               });
             }
 
-            if (audioManagerRef.current.shouldUseStreaming()) {
-              audioManagerRef.current.warmupStreamingConnection();
+            const persisted = await persistencePromise;
+            if (!isCurrentManager()) return;
+            if (!persisted) {
+              outputFailed = true;
+              showDictationError({
+                title: "Transcript history could not be saved",
+                description:
+                  "History storage failed. Open the transcript below to recover your text; delivery will not be repeated.",
+                transcript: result.text,
+              });
             }
-            await persistencePromise;
+            if (manager.shouldUseStreaming()) manager.warmupStreamingConnection();
           }
         } finally {
-          alwaysListeningOutputInFlightRef.current = false;
-          window.electronAPI?.reportHandsFreePipeline?.({ stage: outputFailed ? "error" : "idle" });
-          scheduleAlwaysListeningRestart("output-complete");
+          if (isCurrentManager()) {
+            alwaysListeningOutputInFlightRef.current = false;
+            window.electronAPI?.reportHandsFreePipeline?.({
+              stage: outputFailed ? "error" : "idle",
+            });
+            scheduleAlwaysListeningRestart("output-complete");
+          }
         }
       },
       onTranslationFallback: ({ reason }) => {
@@ -2298,6 +2386,8 @@ export const useAudioRecording = (toast, options = {}) => {
             settings.alwaysListeningDictation &&
             !handsFreePausedRef.current &&
             !appServicesShuttingDownRef.current,
+          // The device speakFeedback will request, so a call can pre-arm it.
+          piperOutputDevice: getProfilePiperOutputDevice(settings.audioProfile),
         })
         .catch(() => {});
     };
@@ -2343,7 +2433,11 @@ export const useAudioRecording = (toast, options = {}) => {
     const disposeAppServicesShutdown = window.electronAPI.onAppServicesShutdown?.(() => {
       appServicesShuttingDownRef.current = true;
       preparationGenerationRef.current += 1;
-      invalidateResponseReadback();
+      // Shutdown is not a deliberate skip. Unread replies stay pending so a saved
+      // Orchestrator or Relay reply is still there after the restart; the
+      // generation bump keeps the eventual re-arm cancelled.
+      invalidateResponseReadback("pending");
+      responseReadbackGenerationRef.current += 1;
       void window.electronAPI?.stopDiscordContactReadback?.();
       clearAlwaysListeningRestart();
       clearHandsFreeAutoStop();
@@ -2358,6 +2452,8 @@ export const useAudioRecording = (toast, options = {}) => {
 
     // Cleanup
     return () => {
+      disposed = true;
+      alwaysListeningOutputInFlightRef.current = false;
       preparationGenerationRef.current += 1;
       startLockRef.current = false;
       clearInterval(completionContextTimer);
@@ -2369,7 +2465,9 @@ export const useAudioRecording = (toast, options = {}) => {
       void window.electronAPI
         ?.updateCompletionContext?.({ away: false, canSpeak: false })
         .catch(() => {});
-      invalidateResponseReadback();
+      // Same rule as shutdown: a remount must not acknowledge unread replies.
+      invalidateResponseReadback("pending");
+      responseReadbackGenerationRef.current += 1;
       handsFreePausedRef.current = false;
       reportLifecycle("idle");
       unsubscribePolicy();
@@ -2400,9 +2498,7 @@ export const useAudioRecording = (toast, options = {}) => {
       clearHandsFreeAutoStop();
       clearAlwaysListeningRestart();
 
-      if (audioManagerRef.current) {
-        audioManagerRef.current.cleanup();
-      }
+      manager.cleanup();
     };
   }, [
     toast,

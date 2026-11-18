@@ -4,9 +4,13 @@ const { app, BrowserWindow, ipcMain } = require("electron");
 const { onSpeechPlayback } = require("./speechFeedback");
 const debugLogger = require("./debugLogger");
 const VisualizerSettings = require("./visualizerSettings");
+const { VisualizerWindowState, fitBounds } = require("./visualizerWindowState");
 const { codexActivity } = require("./codexActivity");
 const { claudeActivity } = require("./claudeActivity");
+const { antigravityActivity } = require("./antigravityActivity");
+const { grokActivity } = require("./grokActivity");
 const WorkspaceDashboards = require("./workspaceDashboards");
+const TeamMixBridge = require("./teamMixBridge");
 
 const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
 
@@ -17,9 +21,14 @@ class ReadbackVisualizer {
     this.playback = null;
     this.sequence = 0;
     this.dashboards = new WorkspaceDashboards({ logger: debugLogger });
+    this.teamMix = new TeamMixBridge({ logger: debugLogger });
     this.settings = new VisualizerSettings(
       path.join(app.getPath("userData"), "visualizer-controls.json")
     );
+    this.windowState = new VisualizerWindowState(
+      path.join(app.getPath("userData"), "visualizer-window.json")
+    );
+    this.windowSaveTimer = null;
     this.activitySubscriptions = [];
     this.activityChannels = [];
     this.unsubscribe = onSpeechPlayback((event) => this.onPlayback(event));
@@ -46,6 +55,8 @@ class ReadbackVisualizer {
     });
     this.registerActivity("activity", codexActivity);
     this.registerActivity("claude-activity", claudeActivity);
+    this.registerActivity("antigravity-activity", antigravityActivity);
+    this.registerActivity("grok-activity", grokActivity);
     ipcMain.handle("readback-visualizer-dashboard", async (event) => {
       if (!this.isSender(event, this.window)) return { success: false };
       await this.windowManager.createControlPanelWindow();
@@ -54,6 +65,18 @@ class ReadbackVisualizer {
     ipcMain.handle("readback-visualizer-workspace-dashboard", (event, ...args) => {
       if (!this.isSender(event, this.window) || args.length !== 1) return { success: false };
       return this.openWorkspaceDashboard(args[0]);
+    });
+    ipcMain.handle("readback-visualizer-team-mix", (event, ...args) => {
+      if (!this.isSender(event, this.window) || args.length > 1) return { success: false };
+      return this.teamMix.get(args[0]);
+    });
+    ipcMain.handle("readback-visualizer-team-mix-runs", (event, ...args) => {
+      if (!this.isSender(event, this.window) || args.length !== 0) return { success: false };
+      return this.teamMix.runs();
+    });
+    ipcMain.handle("readback-visualizer-team-mix-save", (event, ...args) => {
+      if (!this.isSender(event, this.window) || args.length !== 1) return { success: false };
+      return this.teamMix.save(args[0]);
     });
     app.once("before-quit", () => this.dispose());
   }
@@ -114,9 +137,22 @@ class ReadbackVisualizer {
       } else this.window.showInactive();
       return { success: true };
     }
-    const window = new BrowserWindow({
+    const { screen } = require("electron");
+    const workAreas =
+      screen && typeof screen.getAllDisplays === "function"
+        ? screen.getAllDisplays().map((display) => display.workArea)
+        : [];
+    const defaults = {
       width: 1100,
       height: 820,
+      minWidth: 390,
+      minHeight: 520,
+    };
+    const bounds = fitBounds(this.windowState.load(), workAreas, defaults);
+    const window = new BrowserWindow({
+      ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+      width: bounds.width,
+      height: bounds.height,
       minWidth: 390,
       minHeight: 520,
       title: "OpenWhispr Voice Visualizer",
@@ -135,7 +171,48 @@ class ReadbackVisualizer {
     this.window = window;
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event) => event.preventDefault());
+
+    const saveState = () => {
+      if (!window || window.isDestroyed()) return;
+      const normalBounds =
+        typeof window.getNormalBounds === "function"
+          ? window.getNormalBounds()
+          : typeof window.getBounds === "function"
+            ? window.getBounds()
+            : {};
+      const maximized = typeof window.isMaximized === "function" ? window.isMaximized() : false;
+      this.windowState.save({
+        ...normalBounds,
+        maximized,
+      });
+    };
+
+    const scheduleSave = () => {
+      if (this.windowSaveTimer) {
+        clearTimeout(this.windowSaveTimer);
+      }
+      this.windowSaveTimer = setTimeout(() => {
+        this.windowSaveTimer = null;
+        saveState();
+      }, 500);
+    };
+
+    window.on("resize", scheduleSave);
+    window.on("move", scheduleSave);
+    window.on("maximize", scheduleSave);
+    window.on("unmaximize", scheduleSave);
+    window.on("close", () => {
+      if (this.windowSaveTimer) {
+        clearTimeout(this.windowSaveTimer);
+        this.windowSaveTimer = null;
+      }
+      saveState();
+    });
     window.once("closed", () => {
+      if (this.windowSaveTimer) {
+        clearTimeout(this.windowSaveTimer);
+        this.windowSaveTimer = null;
+      }
       if (this.window === window) this.window = null;
     });
     try {
@@ -147,6 +224,9 @@ class ReadbackVisualizer {
         )
       );
       if (!window.isDestroyed()) {
+        if (bounds.maximized) {
+          window.maximize();
+        }
         if (focus) window.show();
         else window.showInactive();
       }
@@ -252,6 +332,10 @@ class ReadbackVisualizer {
   }
 
   dispose() {
+    if (this.windowSaveTimer) {
+      clearTimeout(this.windowSaveTimer);
+      this.windowSaveTimer = null;
+    }
     this.unsubscribe();
     for (const unsubscribe of this.activitySubscriptions) unsubscribe();
     this.playback = null;
@@ -262,6 +346,9 @@ class ReadbackVisualizer {
       "readback-visualizer-workspace-dashboard",
       "readback-visualizer-settings",
       "readback-visualizer-save-settings",
+      "readback-visualizer-team-mix",
+      "readback-visualizer-team-mix-runs",
+      "readback-visualizer-team-mix-save",
       ...this.activityChannels,
     ])
       ipcMain.removeHandler(channel);

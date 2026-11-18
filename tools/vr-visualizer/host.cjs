@@ -193,7 +193,7 @@ function validateCall(value) {
       } else if (typeof item !== "boolean" && !(key === "motion" && item === null))
         throw fail("invalid_call");
     }
-  } else if (method === "selectActivitySession" || method === "selectClaudeActivitySession") {
+  } else if (["selectActivitySession", "selectClaudeActivitySession", "selectAntigravityActivitySession", "selectGrokActivitySession"].includes(method)) {
     if (
       args.length !== 1 ||
       (args[0] !== null &&
@@ -469,7 +469,7 @@ function createHost(options = {}) {
   }
   function payload() {
     const channels = {};
-    for (const channel of ["playback", "activity", "claude-activity"])
+    for (const channel of ["playback", "activity", "claude-activity", "antigravity-activity", "grok-activity"])
       if (feed.latest(channel)) channels[channel] = feed.latest(channel);
     return { revision, epoch, connected: client.state === "connected", channels };
   }
@@ -479,7 +479,7 @@ function createHost(options = {}) {
   }
   const onSnapshot = ({ channel, snapshot, instance: upstreamInstance }) => {
     if (
-      !["playback", "activity", "claude-activity"].includes(channel) ||
+      !["playback", "activity", "claude-activity", "antigravity-activity", "grok-activity"].includes(channel) ||
       !plain(snapshot) ||
       !Number.isSafeInteger(snapshot.sequence) ||
       snapshot.sequence < 0 ||
@@ -632,9 +632,13 @@ function createHost(options = {}) {
     if (rawPath === "/session/logout" && req.method === "POST") {
       await readBody(req);
       const current = session(req);
-      if (current && recordingOwner?.token === current.token) await stopOwnedRecording();
-      if (current && firefoxOwner?.token === current.token) await closeOwnedFirefox();
       if (current) sessions.delete(current.token);
+      const cleanup = [];
+      if (current && recordingOwner?.token === current.token) cleanup.push(stopOwnedRecording());
+      if (current && firefoxOwner?.token === current.token) cleanup.push(closeOwnedFirefox());
+      const results = await Promise.allSettled(cleanup);
+      if (results.some(result => result.status === "rejected"))
+        return error(res, 503, "cleanup_failed");
       requestDiagnostic(res, 200, "session_ended");
       return send(res, 200, { ok: true });
     }
@@ -804,11 +808,13 @@ function createHost(options = {}) {
             cause.code || "invalid_call"
           );
         }
+        if (!session(req, false)) return error(res, 401, "unauthorized", sessionFailures.get(req));
         if (method === "getPlayback")
           return send(res, 200, {
             result: feed.latest("playback") || { sequence: 0, state: "idle" },
           });
         await client.whenConnected(1000);
+        if (!session(req, false)) return error(res, 401, "unauthorized", sessionFailures.get(req));
         const activeEpoch = epoch,
           upstreamInstance = client.instance;
         const result = await client.call(method, args);

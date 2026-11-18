@@ -127,8 +127,8 @@ waits for valid tracking and cancels an unfinished slider drag.
 The controller ray draws over the menu with a small target dot just above the
 surface. The dot disappears when the ray misses the menu or tracking is lost.
 
-Each distinct helper identity emerges once, then stays visible in a separate
-orbit after speech. After60idle seconds it returns through the existing1.1second
+Each distinct helper identity emerges once, then stays visible, circling in its
+own lane after speech and holding still while it speaks. After60idle seconds it returns through the existing1.1second
 division animation; simultaneous returns share that corridor. Active speech never
 expires, and another invocation cancels recall. Reduced motion hides a worker at
 the deadline. Later clips reuse its body/palette/slot and can emerge again.
@@ -147,7 +147,7 @@ it does not add another audible readback stream.
 |---|---|
 | `examples/readback-avatar/build-vr.cjs` | Derives the separate VR page and checks desktop/VR shader fingerprints. |
 | `examples/readback-avatar/vr-runtime.js` | WebXR lifecycle, world scale, per-eye rendering and spatial menu. |
-| `examples/readback-avatar/worker-orbits.js` | Deformation bounds, orbital slots and clear emergence paths. |
+| `examples/readback-avatar/worker-orbits.js` | Deformation bounds, separated flight lanes and clear emergence paths. |
 | `examples/readback-avatar/vr-code-rain.js`, `vr-panels.js` | Fixed-pool environmental glyphs and independent read-only world panels. |
 | `tools/vr-visualizer/host.cjs` | Loopback host with fixed assets/methods and a separate browser session. |
 | `tools/vr-visualizer/browser-bridge.js` | Existing visualizer events, settings and actions through that session. |

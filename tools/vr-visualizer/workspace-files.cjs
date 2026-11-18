@@ -28,7 +28,7 @@ const plain = value => value !== null && typeof value === "object" && !Array.isA
 function deniedName(name) {
   const lower = name.toLowerCase();
   return hiddenDirectories.has(lower) || hiddenFiles.has(lower) || lower === ".env" || lower.startsWith(".env.") ||
-    hiddenExtensions.has(path.extname(lower)) || /^service[-_]account(?:[.-].*)?\.json$/u.test(lower);
+    /\.local(?:\.|$)/u.test(lower) || hiddenExtensions.has(path.extname(lower)) || /^service[-_]account(?:[.-].*)?\.json$/u.test(lower);
 }
 
 function relativePath(value) {

@@ -29,6 +29,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { createHash } = require("node:crypto");
 
 const REQUEST_TIMEOUT_MS = 4000;
 const TRANSCRIPT_STABILITY_INTERVAL_MS = 300;
@@ -132,6 +133,29 @@ function extractFinalAssistantText(transcriptPath) {
   return "";
 }
 
+function matchingFinalEventId(transcriptPath, text, sessionId) {
+  if (!transcriptPath || !sessionId) return "";
+  for (const entry of readTranscriptEntries(transcriptPath)) {
+    // The final text can reach the hook before its transcript record. Never
+    // borrow an earlier turn's identity while a newer user turn is pending.
+    if (entry?.type === "user") return "";
+    if (entry?.type !== "assistant" || !Array.isArray(entry.message?.content)) continue;
+    const candidate = entry.message.content
+      .filter((block) => block?.type === "text" && typeof block.text === "string")
+      .map((block) => block.text.trim())
+      .filter(Boolean)
+      .join("\n\n");
+    if (!candidate) continue;
+    if (candidate !== text) return "";
+    const messageId = trimmedString(entry.uuid) || trimmedString(entry.message.id);
+    if (!messageId || messageId.length > 512 || /[\u0000-\u001f\u007f]/.test(messageId)) return "";
+    return `claude-code-response:${createHash("sha256")
+      .update(JSON.stringify([sessionId, messageId]))
+      .digest("hex")}`;
+  }
+  return "";
+}
+
 function transcriptSnapshot(transcriptPath, extract) {
   let size = -1;
   try {
@@ -227,13 +251,16 @@ async function buildStopRequest(payload) {
     trimmedString(payload.last_assistant_message) ||
     (transcriptPath ? await extractStableFinalAssistantText(transcriptPath) : "");
   if (!text) return null;
+  const sessionId =
+    trimmedString(payload.session_id) ||
+    (transcriptPath ? path.basename(transcriptPath, ".jsonl") : "");
+  const sourceEventId = matchingFinalEventId(transcriptPath, text, sessionId);
   return {
     route: "/v1/readback/claude-code-response",
     body: {
       text,
-      sessionId:
-        trimmedString(payload.session_id) ||
-        (transcriptPath ? path.basename(transcriptPath, ".jsonl") : ""),
+      sessionId,
+      ...(sourceEventId ? { sourceEventId } : {}),
       project: trimmedString(payload.cwd),
     },
   };

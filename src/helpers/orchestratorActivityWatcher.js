@@ -1,0 +1,192 @@
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { createHash } = require("node:crypto");
+const { codexActivity } = require("./codexActivity");
+const { antigravityActivity } = require("./antigravityActivity");
+const { TASK_ID, projectWorkerActivity } = require("./orchestratorActivity");
+
+class OrchestratorActivityWatcher {
+  constructor(options = {}) {
+    this.fs = options.fs || fs;
+    this.root = path.resolve(
+      options.root || path.join(os.homedir(), "Documents", "Agent-Orchestrator")
+    );
+    this.activities = options.activities || { codex: codexActivity, gemini: antigravityActivity };
+    this.intervalMs = options.intervalMs || 1500;
+    this.now = options.now || Date.now;
+    this.seen = new Map();
+    this.records = new Map();
+    this.artifacts = new Map();
+    this.running = false;
+  }
+
+  read(file, limit) {
+    // Reject redirected descendants as well as oversized/partial writes.
+    if (this.fs.realpathSync(file).toLowerCase() !== path.resolve(file).toLowerCase()) return null;
+    const fd = this.fs.openSync(file, "r");
+    try {
+      const stat = this.fs.fstatSync(fd);
+      if (!stat.isFile() || stat.size > limit) return null;
+      const buffer = Buffer.alloc(limit + 1);
+      const length = this.fs.readSync(fd, buffer, 0, buffer.length, 0);
+      if (length > limit) return null;
+      return buffer.toString("utf8", 0, length);
+    } finally {
+      this.fs.closeSync(fd);
+    }
+  }
+
+  candidates() {
+    const directory = path.join(this.root, "runs", "tasks");
+    const handle = this.fs.opendirSync(directory);
+    const recent = [];
+    try {
+      for (let count = 0, entry; count < 4096 && (entry = handle.readSync()); count++) {
+        if (!entry.isDirectory() || !TASK_ID.test(entry.name)) continue;
+        const file = path.join(directory, entry.name, "record.json");
+        try {
+          const stat = this.fs.statSync(file);
+          recent.push({
+            id: entry.name,
+            file,
+            modified: stat.mtimeMs,
+            signature: this.signature(stat),
+          });
+        } catch {
+          /* Preparing. */
+        }
+      }
+    } finally {
+      handle.closeSync();
+    }
+    return recent.sort((a, b) => b.modified - a.modified).slice(0, 128);
+  }
+
+  start() {
+    if (this.running) return false;
+    this.startedAt = this.now();
+    this.running = true;
+    this.poll(true);
+    this.timer = setInterval(() => this.poll(), this.intervalMs);
+    this.timer.unref?.();
+    return true;
+  }
+
+  poll(baseline = false) {
+    if (!this.running) return;
+    let candidates;
+    try {
+      candidates = this.candidates();
+    } catch {
+      return;
+    }
+    for (const candidate of candidates) {
+      try {
+        this.readTask(candidate, baseline);
+      } catch {
+        /* Producer writes may still be incomplete. */
+      }
+    }
+  }
+
+  signature(stat) {
+    return [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(":");
+  }
+
+  readTask({ id, file, signature }, baseline) {
+    let cached = this.records.get(id);
+    if (!cached || cached.signature !== signature) {
+      const raw = JSON.parse(this.read(file, 65536));
+      const record = raw && {
+        job_id: raw.job_id,
+        worker: raw.worker,
+        created_at: raw.created_at,
+        execution_status: raw.execution_status,
+        execution_progress_path: raw.execution_progress_path,
+        partial_response_path: raw.partial_response_path,
+        orchestration_context: {
+          execution_requested: raw.orchestration_context?.execution_requested,
+        },
+      };
+      cached = { signature, record };
+      this.records.delete(id);
+      this.records.set(id, cached);
+      while (this.records.size > 256) {
+        const oldest = this.records.keys().next().value;
+        this.records.delete(oldest);
+        this.artifacts.delete(oldest);
+      }
+    }
+    const record = cached.record;
+    if (!record || !["codex", "gemini"].includes(record.worker) || record.job_id !== id) return;
+    const work = path.join(this.root, "runtime", "workspaces", "tasks", id);
+    const progressFile = path.join(work, "execution-progress.json");
+    const answerFile = path.join(work, "partial-response.txt");
+    if (
+      record.execution_progress_path !== progressFile ||
+      record.partial_response_path !== answerFile
+    )
+      return;
+    const created = Date.parse(record.created_at);
+    if (!Number.isFinite(created) || created > this.now()) return;
+    const previous = this.seen.get(id);
+    const identity = `${record.worker}:${created}`;
+    if (previous && previous.identity !== identity) return;
+    const progressStat = this.fs.statSync(progressFile);
+    const answerStat = this.fs.statSync(answerFile);
+    const artifactSignature = [
+      signature,
+      this.signature(progressStat),
+      this.signature(answerStat),
+    ].join("|");
+    if (this.artifacts.get(id) === artifactSignature) return;
+    const progressText = this.read(progressFile, 16384);
+    const answer = this.read(answerFile, 128 * 1024);
+    if (progressText === null || answer === null) return;
+    // Progress is atomic, answer is rewritten immediately after it; retry mismatched pairs.
+    if (answerStat.mtimeMs < progressStat.mtimeMs) return;
+    if (this.read(progressFile, 16384) !== progressText) return;
+    const progress = JSON.parse(progressText);
+    if (previous && progress.event_count < previous.eventCount) return;
+    const projected = projectWorkerActivity(
+      record,
+      progress,
+      answer,
+      id,
+      new Date(this.now()).toISOString()
+    );
+    if (!projected) return;
+    this.artifacts.set(id, artifactSignature);
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify(projected.entries.map(({ timestamp: _time, ...entry }) => entry)))
+      .digest("hex");
+    this.seen.delete(id);
+    this.seen.set(id, { fingerprint, identity, eventCount: progress.event_count });
+    while (this.seen.size > 512) this.seen.delete(this.seen.keys().next().value);
+    if (
+      baseline ||
+      previous?.fingerprint === fingerprint ||
+      (previous === undefined && created < this.startedAt)
+    )
+      return;
+    const activity = this.activities[projected.worker];
+    for (const entry of projected.entries) {
+      if (projected.worker === "codex")
+        activity.upsertWorker(projected.sessionId, entry, projected.project);
+      else activity.upsert(projected.sessionId, entry, projected.project);
+    }
+  }
+
+  stop() {
+    this.running = false;
+    clearInterval(this.timer);
+    this.timer = null;
+    this.seen.clear();
+    this.records.clear();
+    this.artifacts.clear();
+  }
+}
+
+module.exports = new OrchestratorActivityWatcher();
+module.exports.OrchestratorActivityWatcher = OrchestratorActivityWatcher;

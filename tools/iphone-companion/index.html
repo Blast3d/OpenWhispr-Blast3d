@@ -1,0 +1,70 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#080e12" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>OpenWhispr · Voice companion</title>
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <a class="wordmark" href="#"><span class="brand-symbol" aria-hidden="true">≋</span> OpenWhispr<span class="product">COMPANION</span></a>
+        <button class="connection-pill" id="open-pair" aria-label="Open PC connection settings"><span class="status-dot" id="connection-dot"></span><span id="connection-label">Pair PC</span></button>
+      </header>
+      <section class="stage" aria-labelledby="stage-title">
+        <div class="stage-heading"><span class="eyebrow" id="runtime">VOICE, WITH PRESENCE</span><span class="session-tag" id="upstream">On this device</span></div>
+        <div class="visualizer-frame">
+          <iframe id="visualizer" src="/visualizer/index.html" title="OpenWhispr voice visualizer" tabindex="-1" sandbox="allow-scripts allow-same-origin"></iframe>
+          <p id="visualizer-error" hidden>Visualizer unavailable. Audio controls are still available.</p>
+          <span class="orbit-label" aria-hidden="true">OPENWHISPR / LIVE AUDIO</span>
+        </div>
+        <div class="now-playing">
+          <span class="eyebrow" id="playback-state" role="status">READY WHEN YOU ARE</span>
+          <h1 id="stage-title">A little closer<br />to your voice.</h1>
+          <p id="caption">Listen to your PC’s replies, or let the visualizer follow your microphone.</p>
+          <p class="caption-note" id="caption-note" hidden>Phrase position follows playback; timing is approximate.</p>
+        </div>
+        <div class="timeline" aria-label="Playback progress"><div id="progress"></div></div>
+        <div class="playback-times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+        <div class="transport">
+          <button class="secondary" id="stop" disabled aria-label="Stop phone playback">■<span>Stop</span></button>
+          <button class="primary" id="play"><span id="play-icon" aria-hidden="true">▶</span><span id="play-label">Try the sound</span></button>
+          <button class="secondary" id="microphone" aria-pressed="false"><span aria-hidden="true">◉</span><span id="mic-label">Mic</span></button>
+        </div>
+        <p class="helper" id="audio-hint">A short local sound to explore the visualizer.</p>
+      </section>
+      <section class="replies-panel" aria-labelledby="replies-title">
+        <div class="section-heading"><div><span class="eyebrow">FROM YOUR PC</span><h2 id="replies-title">Recent replies</h2></div><label class="switch"><input id="live-audio" type="checkbox" /><span>Auto-play new</span></label></div>
+        <p class="empty" id="empty-replies">Pair your PC to bring its voice here.<br /><span>Replies stay on your private connection.</span></p>
+        <ol id="replies" class="reply-list"></ol>
+        <p class="helper" id="queue-status" role="status"></p>
+      </section>
+      <details class="draft-panel" id="draft-panel">
+        <summary><span>Voice draft</span><span class="muted">Kept on this device</span></summary>
+        <label for="draft">Your words</label>
+        <textarea id="draft" rows="4" maxlength="12000" placeholder="Capture a thought…" autocomplete="off"></textarea>
+        <div class="draft-actions"><span id="draft-status" class="helper" role="status">This draft is not sent to an assistant.</span><button id="copy-draft">Copy</button><button id="clear-draft">Clear</button></div>
+      </details>
+      <div class="notice" id="notice" role="status" hidden></div>
+      <footer><span class="status-dot"></span> Your voice. Your device.<span id="build-label">Foreground preview</span></footer>
+    </main>
+    <dialog id="pair-dialog" aria-labelledby="pair-title">
+      <div class="dialog-top"><span class="eyebrow">A PRIVATE CONNECTION</span><button id="close-pair" class="icon-button" aria-label="Close connection settings">×</button></div>
+      <h2 id="pair-title">Bring your PC along.</h2>
+      <p>Start the companion gateway on your PC, then enter its address and one-time pairing code.</p>
+      <form id="pair-form">
+        <label for="endpoint">PC gateway address</label><input id="endpoint" type="url" placeholder="https://your-pc.your-tailnet.ts.net" required autocomplete="off" spellcheck="false" />
+        <label for="pair-code">Pairing code</label><input id="pair-code" type="text" placeholder="Code shown on your PC" required maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <p class="helper" id="pair-storage">Browser pairing lasts for this tab. iPhone pairing is kept in Keychain.</p>
+        <button class="primary wide" id="pair-submit" type="submit">Pair this device <span aria-hidden="true">↗</span></button>
+      </form>
+      <p id="pair-status" role="status" class="helper"></p>
+      <div id="paired-actions" hidden><button id="disconnect" class="wide">Revoke pairing & disconnect</button><button id="forget" class="text-button">Forget on this device only</button></div>
+      <details class="setup-help"><summary>Setting up the PC gateway</summary><p>On the PC, run <code>npm run gateway</code> in the iPhone workspace. For this PC’s browser use <code>http://127.0.0.1:5188</code>. Your phone needs the private HTTPS address configured through Tailscale Serve.</p></details>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

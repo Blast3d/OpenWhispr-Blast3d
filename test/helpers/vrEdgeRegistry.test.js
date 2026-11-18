@@ -103,13 +103,31 @@ test('startup wx lock has one owner and a waiting launcher observes the first pu
   assert.equal(fs.existsSync(path.join(h.outputRoot,'startup.lock')),false);
 });
 
-test('only a proven dead PID permits stale-lock cleanup; live and unreadable locks remain intact',async t=>{
-  const h=await fixture(t,{registry:{pidExists:pid=>pid===process.pid,waitMs:20}}),file=path.join(h.outputRoot,'startup.lock');
+test('proven dead owners are reclaimed while live and freshly malformed locks remain intact',async t=>{
+  const h=await fixture(t,{registry:{pidExists:pid=>pid===process.pid,processStartedAt:()=>null,waitMs:20}}),file=path.join(h.outputRoot,'startup.lock');
   fs.writeFileSync(file,JSON.stringify({pid:2147483647,createdAt:1,nonce:'stale'}));
   const release=await h.registry.acquire();release.assertOwned();release();assert.equal(fs.existsSync(file),false);
   for(const contents of [JSON.stringify({pid:process.pid,createdAt:1,nonce:'live'}),'not JSON','x'.repeat(4097)]) {
     fs.writeFileSync(file,contents);await assert.rejects(h.registry.acquire(),{code:'vr_startup_busy'});assert.equal(fs.readFileSync(file,'utf8'),contents);fs.unlinkSync(file);
   }
+});
+
+test('abandoned malformed startup locks recover after a grace period',async t=>{
+  const h=await fixture(t),file=path.join(h.outputRoot,'startup.lock');
+  for(const contents of ['', '{torn', 'x'.repeat(4097)]) {
+    fs.writeFileSync(file,contents);
+    const past=new Date(Date.now()-60000);fs.utimesSync(file,past,past);
+    const release=await h.registry.acquire();release.assertOwned();release();
+    assert.equal(fs.existsSync(file),false);
+  }
+});
+
+test('a reused live PID cannot keep a previous process startup lock',async t=>{
+  const h=await fixture(t,{registry:{pidExists:()=>true,processStartedAt:()=>20000}});
+  const file=path.join(h.outputRoot,'startup.lock');
+  fs.writeFileSync(file,JSON.stringify({pid:12345,createdAt:1000,nonce:'old-owner'}));
+  const release=await h.registry.acquire();release.assertOwned();release();
+  assert.equal(fs.existsSync(file),false);
 });
 
 test('release cannot remove a replaced lock, and shutdown clears only its own current instance',async t=>{

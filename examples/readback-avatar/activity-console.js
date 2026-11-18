@@ -5,6 +5,8 @@
   }
   function showActivity(open) {setActivityOpen('',open);}
   function showClaudeActivity(open) {setActivityOpen('claude',open);}
+  function showAntigravityActivity(open) {setActivityOpen('antigravity',open);}
+  function showGrokActivity(open) {setActivityOpen('grok',open);}
   function createActivityConsole({prefix='',name='Codex',color=null,api}) {
     const get=id=>$(prefix?prefix+id[0].toUpperCase()+id.slice(1):id);
     const panel=get('activityPanel'),log=get('activityLog'),menu=get('activitySession'),followButton=get('followActivity');
@@ -36,6 +38,7 @@
       meta.textContent=[time,entry.toolName||({commentary:name,final:'Reply',tool:'Tool'}[entry.kind]||name),entry.status].filter(Boolean).join(' · ');
       const body=document.createElement('span');body.className='activity-text';
       const text=String(entry.text||'').slice(0,12000);body.setAttribute('aria-label',text);
+      row.dataset.text=text;row.dataset.status=entry.status||'';
       row.append(meta,body);log.append(row);rows.set(entry.id,row);
       if(!animate||reduced||panel.hidden||!following||arrivals.length>96)body.textContent=text;
       else {
@@ -68,7 +71,19 @@
       for(const [id,row] of rows)if(!ids.has(id)){row.remove();rows.delete(id);}
       if(entries.length)log.querySelector('.activity-empty')?.remove();
       const scrollBefore=log.scrollTop,heightBefore=log.scrollHeight;
-      for(const entry of entries)if(!rows.has(entry.id))append(entry,!initial);
+      for(const entry of entries) {
+        const row=rows.get(entry.id),text=String(entry.text||'').slice(0,12000);
+        if(!row)append(entry,!initial);
+        else if(row.dataset.text!==text||row.dataset.status!==(entry.status||'')) {
+          settle();
+          const body=row.querySelector('.activity-text');
+          body.textContent=text;body.setAttribute('aria-label',text);
+          const meta=row.querySelector('.activity-meta');
+          const date=new Date(entry.timestamp),time=Number.isFinite(date.getTime())?date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+          meta.textContent=[time,entry.toolName||name,entry.status].filter(Boolean).join(' · ');
+          row.dataset.text=text;row.dataset.status=entry.status||'';
+        }
+      }
       if(!entries.length&&!log.querySelector('.activity-empty')){
         const empty=document.createElement('p');empty.className='activity-empty';empty.textContent=`Waiting for new ${name} activity…`;log.append(empty);
       }
@@ -117,4 +132,16 @@
     onActivity:activityBridge.onClaudeActivity,
     selectActivitySession:activityBridge.selectClaudeActivitySession,
     clearActivity:activityBridge.clearClaudeActivity,
+  }});
+  const antigravityActivityConsole=createActivityConsole({prefix:'antigravity',name:'Antigravity',color:'#a78bfa',api:activityBridge&&{
+    getActivity:activityBridge.getAntigravityActivity,
+    onActivity:activityBridge.onAntigravityActivity,
+    selectActivitySession:activityBridge.selectAntigravityActivitySession,
+    clearActivity:activityBridge.clearAntigravityActivity,
+  }});
+  const grokActivityConsole=createActivityConsole({prefix:'grok',name:'Grok',color:'#d7e1eb',api:activityBridge&&{
+    getActivity:activityBridge.getGrokActivity,
+    onActivity:activityBridge.onGrokActivity,
+    selectActivitySession:activityBridge.selectGrokActivitySession,
+    clearActivity:activityBridge.clearGrokActivity,
   }});

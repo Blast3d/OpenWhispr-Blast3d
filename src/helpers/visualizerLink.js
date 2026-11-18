@@ -24,12 +24,20 @@ const REPLACE_RETRIES = 3;
 const REPLACE_RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
-const CHANNELS = ["playback", "activity", "claude-activity"];
-const ACTIVITY_CHANNELS = ["activity", "claude-activity"];
+const CHANNELS = [
+  "playback",
+  "activity",
+  "claude-activity",
+  "antigravity-activity",
+  "grok-activity",
+];
+const ACTIVITY_CHANNELS = ["activity", "claude-activity", "antigravity-activity", "grok-activity"];
 const SUBSCRIPTIONS = {
   onPlayback: "playback",
   onActivity: "activity",
   onClaudeActivity: "claude-activity",
+  onAntigravityActivity: "antigravity-activity",
+  onGrokActivity: "grok-activity",
 };
 const METHODS = [
   "getPlayback",
@@ -41,8 +49,17 @@ const METHODS = [
   "getClaudeActivity",
   "selectClaudeActivitySession",
   "clearClaudeActivity",
+  "getAntigravityActivity",
+  "selectAntigravityActivitySession",
+  "clearAntigravityActivity",
+  "getGrokActivity",
+  "selectGrokActivitySession",
+  "clearGrokActivity",
   "openDashboard",
   "openWorkspaceDashboard",
+  "getTeamMix",
+  "listTeamMixRuns",
+  "saveTeamMix",
 ];
 const SAVE_FAILED = "Could not save visualizer controls.";
 
@@ -254,9 +271,11 @@ class VisualizerLink {
 
   defaultFeed(name) {
     try {
-      return name === "activity"
-        ? require("./codexActivity").codexActivity
-        : require("./claudeActivity").claudeActivity;
+      if (name === "activity") return require("./codexActivity").codexActivity;
+      if (name === "claude-activity") return require("./claudeActivity").claudeActivity;
+      if (name === "antigravity-activity")
+        return require("./antigravityActivity").antigravityActivity;
+      return require("./grokActivity").grokActivity;
     } catch (error) {
       // The playback channel stays useful when an optional activity feed cannot load.
       this.logger.warn("Visualizer link activity feed unavailable", {
@@ -446,16 +465,34 @@ class VisualizerLink {
       return sendError(res, 429, "too_many_waiters", "Too many waiting requests");
     }
 
+    const finish = () => {
+      if (waiter.done) return false;
+      waiter.done = true;
+      clearTimeout(waiter.timer);
+      this.waiters.delete(waiter);
+      if (this.waiters.size === 0) this.stopPolling();
+      return true;
+    };
+    const fail = (error) => {
+      this.logger.warn("Visualizer link change check failed", { error: error.message });
+      if (!res.writableEnded && !res.destroyed) {
+        if (!res.headersSent) sendError(res, 500, "internal_error", "Internal server error");
+        else res.destroy();
+      }
+    };
     const waiter = {
       timer: null,
       done: false,
       settle: (override) => {
-        if (waiter.done) return;
-        waiter.done = true;
-        clearTimeout(waiter.timer);
-        this.waiters.delete(waiter);
-        if (this.waiters.size === 0) this.stopPolling();
-        respond(override ?? collect());
+        if (!finish()) return;
+        try {
+          respond(override ?? collect());
+        } catch (error) {
+          fail(error);
+        }
+      },
+      fail: (error) => {
+        if (finish()) fail(error);
       },
       check: (channels) => {
         if (waiter.done) return;
@@ -468,13 +505,7 @@ class VisualizerLink {
     };
     waiter.timer = setTimeout(() => waiter.settle(), wait);
     waiter.timer.unref?.();
-    res.once("close", () => {
-      if (waiter.done) return;
-      waiter.done = true;
-      clearTimeout(waiter.timer);
-      this.waiters.delete(waiter);
-      if (this.waiters.size === 0) this.stopPolling();
-    });
+    res.once("close", finish);
     this.waiters.add(waiter);
     this.startPolling();
   }
@@ -496,8 +527,7 @@ class VisualizerLink {
       try {
         waiter.check(channels);
       } catch (error) {
-        this.logger.warn("Visualizer link change check failed", { error: error.message });
-        waiter.settle();
+        waiter.fail(error);
       }
     }
   }
@@ -566,6 +596,18 @@ class VisualizerLink {
         if (args.length !== 1) throw validation("Choose one named dashboard.");
         return this.source.openWorkspaceDashboard(args[0]);
       },
+      getTeamMix: (args) => {
+        if (args.length > 1) throw validation("Provide at most one run id.");
+        return this.source.teamMix.get(args[0]);
+      },
+      listTeamMixRuns: (args) => {
+        if (args.length !== 0) throw validation("Listing runs takes no arguments.");
+        return this.source.teamMix.runs();
+      },
+      saveTeamMix: (args) => {
+        if (args.length !== 1) throw validation("Provide one team mix change.");
+        return this.source.teamMix.save(args[0]);
+      },
     };
     const feedMethods = {
       activity: ["getActivity", "selectActivitySession", "clearActivity"],
@@ -574,6 +616,12 @@ class VisualizerLink {
         "selectClaudeActivitySession",
         "clearClaudeActivity",
       ],
+      "antigravity-activity": [
+        "getAntigravityActivity",
+        "selectAntigravityActivitySession",
+        "clearAntigravityActivity",
+      ],
+      "grok-activity": ["getGrokActivity", "selectGrokActivitySession", "clearGrokActivity"],
     };
     for (const [channel, [get, select, clear]] of Object.entries(feedMethods)) {
       handlers[get] = () => this.wire(channel);

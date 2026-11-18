@@ -10,6 +10,8 @@ Create skills under `.agents/skills/<skill-name>/SKILL.md` so they are reviewabl
 ## Keep a skill worth loading
 
 - Include only facts that change an agent's decisions: a real failure pattern, an important boundary, a proven verification step, or a project convention.
+- Start from failures already observed in task attempts. Add the smallest instruction that addresses them, confirm the behavior changes with it, and cut what does not help.
+- A skill is warranted for expertise the model lacks or a method that must be followed exactly. Do not install skill packs by default. Retire a skill when it no longer helps; every loaded skill costs context.
 - Use a concise, discriminating description that says when the skill applies. Do not make a catch-all skill.
 - Keep one `SKILL.md` unless a script, reference, or asset will be reused and materially avoids rediscovery or repeated error.
 - Separate confirmed behavior from an open issue. For an open issue, record the observed cue and safe next diagnostic step; do not turn a theory into a rule.

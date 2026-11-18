@@ -39,7 +39,7 @@
         uniforms:Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)])),
         glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
         nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits),uniformCopies,objectCopies,
-        updatedAt:performance.now()};
+        updatedAt:performance.now(),orbitClock:0,orbitPace:{value:0,speed:0},view:'',reach:0};
       helpers.push(helper);workers.set(id,helper);return helper;
     }
     // One reusable sleeve joins the two code surfaces until its waist closes.
@@ -124,7 +124,12 @@
     for(const object of [neckMask,neckGlow,neckGlyphs]){object.frustumCulled=false;neckRoot.add(object);}
     const axis=new THREE.Vector3(),side=new THREE.Vector3(),up=new THREE.Vector3(),forward=new THREE.Vector3(0,0,1);
     const energyKeys=['uPulse','uFlow','uSpark','uSpikeEnergy','uNucleusPulse'];
-    let suppressMainSpeech=false,activeHelper=null,orbitClock=0;
+    let suppressMainSpeech=false,activeHelper=null;
+    // Critically damped easing: exact for any frame length, with no jump in speed.
+    function ease(state,target,stiffness,seconds) {
+      const offset=state.value-target,pull=(state.speed+stiffness*offset)*seconds,fade=Math.exp(-stiffness*seconds);
+      state.value=target+(offset+pull)*fade;state.speed=(state.speed-stiffness*pull)*fade;
+    }
     function begin(role,id,offset=0,identity) {
       offset=Number.isFinite(offset)?Math.max(0,offset):0;
       suppressMainSpeech=role==='helper';
@@ -142,17 +147,21 @@
       helper.state.begin('helper',workerId,'#'+uniforms.uColor.value.getHexString(),offset);
       activeHelper=helper;
     }
-    let lastUpdate=performance.now();
+    let lastUpdate=performance.now(),workerFit=null,shellClock=0;
+    const shellPace={value:1,speed:0};
     function update() {
-      const now=performance.now(),elapsed=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
-      if(!reduced&&$('motion').checked)orbitClock+=elapsed;
+      const now=performance.now(),frameSeconds=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
+      const orbitMotion=!reduced&&$('motion').checked;
+      // The lanes' shared rocking pauses with a speaking worker, so that worker holds truly still.
+      const rocking=shellPace.value;
+      ease(shellPace,activeHelper?0:1,activeHelper?9:3.5,frameSeconds);
+      if(activeHelper&&shellPace.value<.002){shellPace.value=0;shellPace.speed=0;}
+      if(orbitMotion)shellClock+=frameSeconds*(rocking+shellPace.value)/2;
       const mainColor='#'+uniforms.uColor.value.getHexString();
       const envelope=workerSurfaceRadius({morph:uniforms.uMorph.value,response:$('response').value/100,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value});
-      const mainRadius=envelope*1.1;
-      const birthRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,
-        response:suppressMainSpeech?0:Math.max(uniforms.uPulse.value,uniforms.uFlow.value,uniforms.uSpark.value),
-        spikeEnergy:suppressMainSpeech?0:uniforms.uSpikeEnergy.value,
+      // Lanes clear the resting body. Following live speech shoved every worker on each syllable.
+      const mainRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,response:0,spikeEnergy:0,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value})*1.1;
       let forming=null;
       const pendingBirth=helpers.find(helper=>helper.state.present&&helper.state.progress===0&&(helper.state.idleUntil===null||helper.state.idleUntil>now))||null;
@@ -166,6 +175,12 @@
         if(transition===helper&&!moving)transition=pendingBirth!==helper&&pendingBirth?.state.present?pendingBirth:null;
         if(!transition&&moving)transition=helper;
         helper.state.ensureContrast(mainColor);
+        // A speaking worker eases to a halt where it is, then eases back up to its flying pace.
+        // Frame time, not this body's own elapsed time: begin() restarts that mid-frame, which skipped a step.
+        const flying=helper!==activeHelper&&helper.state.present,pace=helper.orbitPace,before=pace.value;
+        ease(pace,flying?1:0,flying?3.5:9,frameSeconds);
+        if(!flying&&pace.value<.002){pace.value=0;pace.speed=0;}
+        if(orbitMotion)helper.orbitClock+=frameSeconds*(before+pace.value)/2;
         if(!forming&&helper.state.progress>0&&helper.state.progress<1)forming=helper;
         for(const [original,copy] of helper.uniformCopies) {
           if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
@@ -176,18 +191,58 @@
         if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
       }
       const division=forming?.state.division;
-      const consoleOffset=innerWidth>=980&&(!$('activityPanel').hidden||!$('claudeActivityPanel').hidden)?.85:0;
+      const consoleWidth=innerWidth>=980&&['activityPanel','claudeActivityPanel','antigravityActivityPanel','grokActivityPanel'].some(id=>$(id)&&!$(id).hidden)?Math.min(330,Math.max(260,innerWidth*.28))+36:0;
+      const halfHeight=Math.tan(THREE.MathUtils.degToRad(16));
+      const panelFraction=consoleWidth/innerWidth,viewHalfWidth=halfHeight*camera.aspect;
+      const horizontal=viewHalfWidth*(1-panelFraction);
+      const centerOffset=z=>panelFraction*z*viewHalfWidth;
+      const consoleOffset=centerOffset(camera.position.z);
       root.position.set(consoleOffset,0,0);
       const stretch=.10*(division?.stretch||0);
       root.scale.set(1-stretch*.45,1+stretch,1-stretch*.25);
-      let lastVisibleIndex=-1;
       for(const helper of helpers) {
-        const point=workerOrbitPosition(helper.index,orbitClock,helper.state.progress,mainRadius,true,birthRadius);
+        const point=workerOrbitPosition(helper.index,helper.orbitClock,helper.state.progress,mainRadius,true,shellClock);
         helper.root.position.set(root.position.x+point.x,root.position.y+point.y,root.position.z+point.z);
         const scale=Math.min(.45,WORKER_ORBIT.helperRadius/envelope)*(.04+.96*helper.state.division.growth);
         helper.root.scale.setScalar(scale);helper.root.visible=helper.state.progress>0;
-        if(helper.root.visible)lastVisibleIndex=Math.max(lastVisibleIndex,helper.index);
         helper.uniforms.uModelScale.value=scale;
+      }
+      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
+      const speechDistance=camera.position.z,body=WORKER_ORBIT.helperRadius;
+      // Camera distance at which a body at this point stays inside the view and clear of the activity column.
+      const distanceFor=(x,y,z)=>Math.max(z+(Math.abs(y)+body)/halfHeight,
+        (x+body+viewHalfWidth*z)/horizontal,
+        (body-x-(2*panelFraction-1)*viewHalfWidth*z)/horizontal,
+        z+body+camera.near);
+      // Frame whole lanes, not momentary positions: the present-position fit resized and shifted
+      // every worker whenever any one of them neared an edge. Present positions remain a floor.
+      const view=[mainRadius,viewHalfWidth,panelFraction].join();
+      let lanes=0,present=0;
+      for(const helper of helpers)if(helper.root.visible) {
+        if(helper.view!==view) {
+          helper.view=view;helper.reach=0;
+          workerOrbitReach(helper.index,mainRadius,(x,y,z)=>{helper.reach=Math.max(helper.reach,distanceFor(x,y,z));});
+        }
+        lanes=Math.max(lanes,helper.reach);
+        const p=helper.root.position;
+        present=Math.max(present,distanceFor(p.x-root.position.x,p.y,p.z));
+      }
+      const visible=lanes>0;
+      if(!visible)workerFit=null;
+      else if(workerFit===null||reduced)workerFit={value:lanes,speed:0};
+      else ease(workerFit,lanes,lanes>workerFit.value?7:3,frameSeconds);
+      let fitted=speechDistance;
+      if(visible)fitted=Math.max(fitted,workerFit.value,present)*1.04;
+      // Contract only the satellites into the current view. Moving them toward
+      // the camera by the same ratio preserves their projected orbit and size.
+      const foreground=.5,renderScale=foreground*speechDistance/fitted;
+      for(const helper of helpers)if(helper.root.visible) {
+        helper.root.position.x=root.position.x*foreground+(helper.root.position.x-root.position.x)*renderScale;
+        helper.root.position.y*=renderScale;
+        helper.root.position.z=speechDistance*(1-foreground)+helper.root.position.z*renderScale;
+        helper.root.scale.multiplyScalar(renderScale);
+        helper.uniforms.uModelScale.value=helper.root.scale.x;
+        helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value*renderScale;
       }
       neckRoot.visible=!!division&&division.neck>0;
       if(neckRoot.visible) {
@@ -205,23 +260,7 @@
         neckUniforms.uDaughterColor.value.copy(forming.uniforms.uColor.value);
         neckUniforms.uDaughterHighlight.value.copy(forming.uniforms.uHighlight.value);
       }
-      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
-      if(lastVisibleIndex>=0) {
-        const metrics=workerOrbitMetrics(mainRadius),lastBand=Math.floor(lastVisibleIndex/WORKER_ORBIT.slots);
-        const radius=metrics.radius+lastBand*metrics.band+WORKER_ORBIT.radialDrift,body=WORKER_ORBIT.helperRadius;
-        const halfHeight=Math.tan(THREE.MathUtils.degToRad(16)),horizontal=halfHeight*camera.aspect;
-        let fitted=Math.max(radius*Math.sqrt(1+1/(horizontal*horizontal))+body*(1+1/horizontal)+Math.abs(consoleOffset)/horizontal,
-          radius+body+(body+WORKER_ORBIT.depthDrift+.8)/halfHeight);
-        for(const helper of helpers)if(helper.root.visible&&helper.state.progress<1) {
-          const p=helper.root.position;
-          fitted=Math.max(fitted,p.z+body+Math.max((Math.abs(p.x)+body)/horizontal,(Math.abs(p.y)+body+.8)/halfHeight));
-        }
-        camera.position.z=Math.max(camera.position.z,fitted);
-        const far=Math.max(40,camera.position.z+radius+body+10);
-        if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
-        uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
-        for(const helper of helpers)helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value;
-      } else if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
+      if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
       scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
     }
     function depthPass(depth) {

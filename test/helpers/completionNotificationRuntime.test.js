@@ -63,6 +63,7 @@ function fixture(t, options = {}) {
   const frame = { sender: webContents, senderFrame: webContents.mainFrame };
   const runtime = registerCompletionNotifications({
     directory,
+    speech: options.speech,
     windowManager: { mainWindow: win },
     ipcMain: {
       handle: (key, fn) => handlers.set(key, fn),
@@ -91,6 +92,90 @@ function fixture(t, options = {}) {
   const invoke = (channel, value) => handlers.get(channel)(frame, value);
   invoke("completion-context", { away: true, canSpeak: true });
   return { directory, runtime, invoke, handlers, listeners, frame, emitted, messages, calls };
+}
+
+for (const scenario of ["matching", "other_id", "other_text", "helper", "finished", "cancelled"]) {
+  test(`greeting playback tracking: ${scenario}`, async (t) => {
+    let emit;
+    let unsubscribed = 0;
+    const f = fixture(t, {
+      speech: {
+        onPlayback(listener) {
+          emit = listener;
+          return () => {
+            unsubscribed++;
+          };
+        },
+      },
+    });
+    f.runtime.configure({ mode: "call", contactAlias: "self" });
+    f.runtime.submit({ id: `audio-${scenario}`, text: "The work is finished." });
+    await waitFor(() =>
+      f.emitted.some(
+        (entry) => entry.channel === "completion-speech" && entry.payload.phase === "greeting"
+      )
+    );
+    const greeting = f.emitted.find(
+      (entry) => entry.channel === "completion-speech" && entry.payload.phase === "greeting"
+    ).payload;
+    const audioEntries = () =>
+      f.runtime
+        .status()
+        .deliveries[0].callTimeline.filter((entry) => entry.phase === "greeting_audio");
+    const ready = {
+      type: "ready",
+      id: 41,
+      text:
+        scenario === "other_text"
+          ? "Unrelated speech"
+          : `  ${greeting.text.replace(/ /g, " \n ")}  `,
+      speakerRole: scenario === "helper" ? "helper" : "lead",
+    };
+
+    // A playing event without matching ready evidence is insufficient.
+    emit({ type: "playing", id: 41 });
+    assert.equal(audioEntries().length, 0);
+    emit(ready);
+    assert.equal(audioEntries().length, 0);
+
+    if (scenario === "finished") {
+      f.listeners.get("completion-speech-result")(f.frame, greeting.id, "read");
+      // Exercise cleanup while the controller may still be in greeting.
+      emit({ type: "playing", id: 41 });
+      emit(ready);
+    } else if (scenario === "cancelled") {
+      f.invoke("completion-context", { away: false, canSpeak: false });
+      emit({ type: "playing", id: 41 });
+      emit(ready);
+    }
+
+    emit({ type: "playing", id: scenario === "other_id" ? 42 : 41 });
+    assert.equal(audioEntries().length, scenario === "matching" ? 1 : 0);
+    if (scenario === "matching") {
+      const timeline = f.runtime.status().deliveries[0].callTimeline;
+      assert.ok(
+        timeline.findIndex((entry) => entry.phase === "greeting_audio") >
+          timeline.findIndex((entry) => entry.phase === "greeting")
+      );
+      emit(ready);
+      emit({ type: "playing", id: 41 });
+      assert.equal(audioEntries().length, 1);
+    }
+
+    f.runtime.stop();
+    assert.equal(unsubscribed, 1);
+    // Even a stale reference to the listener cannot record after shutdown.
+    emit(ready);
+    emit({ type: "playing", id: 41 });
+    assert.equal(audioEntries().length, scenario === "matching" ? 1 : 0);
+    f.runtime.stop();
+    assert.equal(unsubscribed, 1);
+    await waitFor(() =>
+      ["held", "messaged", "failed", "partial", "uncertain"].includes(
+        f.runtime.status().deliveries[0].status
+      )
+    );
+  });
 }
 
 test("real broadcast/inbox/notification composition sends the full original and suppresses automatic readback", async (t) => {
@@ -145,6 +230,51 @@ test("speech completion and spoken busy answer must come from the actual dictati
     f.emitted.filter((e) => e.channel === "completion-conversation").at(-1).payload.active,
     false
   );
+});
+
+test("calls prepare the exact greeting text and output device the renderer will request", async (t) => {
+  const prepared = [];
+  let discarded = 0;
+  const f = fixture(t, {
+    speech: {
+      prepare: (text, options) => prepared.push({ text, options }),
+      discard: () => discarded++,
+    },
+  });
+  f.invoke("completion-context", {
+    away: true,
+    canSpeak: true,
+    piperOutputDevice: "Voicemeeter Input",
+  });
+  f.runtime.configure({ mode: "call", contactAlias: "self" });
+  f.runtime.submit({ id: "prepared", text: "Complete result" });
+  await waitFor(() => f.emitted.some((e) => e.channel === "completion-speech"));
+  const greeting = f.emitted.find((e) => e.channel === "completion-speech").payload;
+  assert.deepEqual(prepared, [
+    { text: greeting.text, options: { piperOutputDevice: "Voicemeeter Input" } },
+  ]);
+  assert.equal(discarded, 0, "the prepared greeting is kept until the call flow ends");
+  f.listeners.get("completion-speech-result")(f.frame, greeting.id, "read");
+  await waitFor(() => f.runtime.status().awaitingAvailability);
+  f.invoke("completion-transcript", "message me");
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  assert.equal(discarded, 1);
+  f.runtime.stop();
+  assert.equal(discarded, 2, "stopping the runtime also discards prepared speech");
+});
+
+test("an unsafe output device is never forwarded to prepared speech", async (t) => {
+  const prepared = [];
+  const f = fixture(t, { speech: { prepare: (_text, options) => prepared.push(options) } });
+  f.invoke("completion-context", {
+    away: true,
+    canSpeak: true,
+    piperOutputDevice: "Speakers\r\nInjected",
+  });
+  f.runtime.configure({ mode: "call", contactAlias: "self" });
+  f.runtime.submit({ id: "unsafe-device", text: "Complete result" });
+  await waitFor(() => prepared.length === 1);
+  assert.deepEqual(prepared, [{ piperOutputDevice: "" }]);
 });
 
 test("mode change cancels pending speech by ID and falls back to DM", async (t) => {

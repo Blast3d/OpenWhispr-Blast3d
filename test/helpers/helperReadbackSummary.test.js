@@ -72,11 +72,22 @@ test("a leading Markdown link, quotation or blockquote cannot hide a negative fi
   }
 });
 
-test("discarded labeled cautions cause fallback instead of selecting later optimistic prose", () => {
+test("labeled cautions survive before later optimistic prose", () => {
   for (const caution of [
     "Status: not verified for live use.",
     "Risk: the fix is not ready.",
     "Risk remains significant.",
+  ]) {
+    const result = summarizeHelperReply(`${caution}\n\nAutomated checks passed.`, "Echo");
+    assert.equal(result, `Helper Echo. ${caution} Automated checks passed.`);
+  }
+});
+
+test("discarded metadata cautions cause fallback instead of selecting later optimistic prose", () => {
+  for (const caution of [
+    "Risk: high.",
+    "Security level high. The fix is not ready.",
+    "Safety level critical. Manual review is required.",
   ]) {
     const result = summarizeHelperReply(`${caution}\n\nAutomated checks passed.`, "Echo");
     assert.equal(result, "Helper Echo. The written reply has the details.");

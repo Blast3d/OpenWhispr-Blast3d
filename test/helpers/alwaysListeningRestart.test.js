@@ -20,6 +20,7 @@ function harness(start = async () => false) {
     alwaysListeningRestartTimerRef: { current: null },
     alwaysListeningRestartGenerationRef: { current: 0 },
     appServicesShuttingDownRef: ref(),
+    handsFreePausedRef: ref(),
     alwaysListeningOutputInFlightRef: ref(),
     responseReadbackWaitingRef: ref(),
     startLockRef: ref(),
@@ -175,4 +176,16 @@ test("a safety-paused capture cannot automatically rearm", async () => {
   await h.tick();
   assert.equal(h.attempts(), 0);
   assert.equal(h.timers.size, 0);
+});
+
+test("soft pause blocks new and already scheduled automatic restarts", async () => {
+  for (const pending of [false, true]) {
+    const h = harness(async () => true);
+    if (pending) h.context.schedule("idle");
+    h.context.handsFreePausedRef.current = true;
+    if (pending) await h.tick();
+    else h.context.schedule("idle");
+    assert.equal(h.attempts(), 0);
+    assert.equal(h.timers.size, 0);
+  }
 });

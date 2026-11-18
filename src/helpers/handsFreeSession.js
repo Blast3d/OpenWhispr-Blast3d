@@ -333,7 +333,11 @@ class HandsFreeSession extends EventEmitter {
     }
     this.selectedConversation = id;
     for (const item of this.items.filter(active)) {
-      if (item.kind !== "discord" && id !== "all" && item.conversationId !== id) this.skip(item.id);
+      if (item.kind !== "discord" && id !== "all" && item.conversationId !== id) {
+        const ref = { ...item };
+        item.status = "filtered";
+        this.emit("cancel", ref);
+      }
     }
     this.changed();
   }

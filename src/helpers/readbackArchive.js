@@ -53,6 +53,8 @@ class ReadbackArchive {
   constructor(directory) {
     this.directory = directory;
     this.count = 0;
+    this.damagedReceipts = 0;
+    this.damagedReceiptTokens = new Set();
     fs.mkdirSync(directory, { recursive: true });
     const seen = new Set();
     this.scan((key) => {
@@ -65,18 +67,24 @@ class ReadbackArchive {
 
   eventAcknowledged(token) {
     const file = path.join(this.directory, "event-receipts", `${token}.json`);
+    let st;
     try {
-      const st = fs.lstatSync(file);
-      if (st.isSymbolicLink() || !st.isFile() || st.size > 1024)
-        throw new Error("Invalid saved event receipt.");
+      st = fs.lstatSync(file);
+    } catch {
+      return false;
+    }
+    if (st.isSymbolicLink() || !st.isFile() || st.size > 1024) return false;
+    try {
       const receipt = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (receipt.event !== token || receipt.acknowledged !== true)
-        throw new Error("Invalid saved event receipt.");
-      return true;
+      if (receipt?.event === token && receipt?.acknowledged === true) return true;
     } catch (error) {
       if (error.code === "ENOENT") return false;
-      throw error;
     }
+    if (!this.damagedReceiptTokens.has(token)) {
+      this.damagedReceiptTokens.add(token);
+      this.damagedReceipts++;
+    }
+    return true;
   }
 
   acknowledgeEvent(token) {
@@ -376,10 +384,25 @@ class ReadbackArchive {
       receivedAt: item.receivedAt,
       archiveKey: key,
       ...(TYPED_KINDS.has(item.kind) ? { recovered: item.recovered === true } : {}),
-      ...(TYPED_KINDS.has(item.kind) && ["question", "final", "failure"].includes(item.responseType)
-        ? { responseType: item.responseType }
+      responseType:
+        ["codex", "claude-code"].includes(item.kind) && item.responseType === "acknowledgment"
+          ? "acknowledgment"
+          : ["orchestrator", "codex", "relay"].includes(item.kind) &&
+              ["question", "failure"].includes(item.responseType)
+            ? item.responseType
+            : "final",
+      ...(item.kind === "codex" && item.responseType === "question"
+        ? {
+            questionPrompt: boundedString(item.questionPrompt, 4096) || "",
+            questionCount:
+              Number.isSafeInteger(item.questionCount) &&
+              item.questionCount > 0 &&
+              item.questionCount <= 10
+                ? item.questionCount
+                : 0,
+          }
         : {}),
-      ...(TYPED_KINDS.has(item.kind) && boundedString(item.sourceEventId, 256)
+      ...(boundedString(item.sourceEventId, 256)
         ? { sourceEventId: boundedString(item.sourceEventId, 256) }
         : {}),
     };

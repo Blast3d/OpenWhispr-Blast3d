@@ -5,6 +5,8 @@
     ["playback", new Set()],
     ["activity", new Set()],
     ["claude-activity", new Set()],
+    ["antigravity-activity", new Set()],
+    ["grok-activity", new Set()],
   ]);
   const sequences = new Map();
   const storageKey = "openwhispr.vr.session.v2";
@@ -247,6 +249,12 @@
     getClaudeActivity: () => call("getClaudeActivity", []),
     selectClaudeActivitySession: (id) => call("selectClaudeActivitySession", [id]),
     clearClaudeActivity: () => call("clearClaudeActivity", []),
+    getAntigravityActivity: () => call("getAntigravityActivity", []),
+    selectAntigravityActivitySession: (id) => call("selectAntigravityActivitySession", [id]),
+    clearAntigravityActivity: () => call("clearAntigravityActivity", []),
+    getGrokActivity: () => call("getGrokActivity", []),
+    selectGrokActivitySession: (id) => call("selectGrokActivitySession", [id]),
+    clearGrokActivity: () => call("clearGrokActivity", []),
     openDashboard: () => call("openDashboard", []),
     openWorkspaceDashboard: (id) => call("openWorkspaceDashboard", [id]),
     listWorkspaceFiles: (options) => workspace("list", options),
@@ -271,6 +279,8 @@
     onPlayback: (callback) => subscribe("playback", callback),
     onActivity: (callback) => subscribe("activity", callback),
     onClaudeActivity: (callback) => subscribe("claude-activity", callback),
+    onAntigravityActivity: (callback) => subscribe("antigravity-activity", callback),
+    onGrokActivity: (callback) => subscribe("grok-activity", callback),
     get readbackDiagnostics() {
       return Object.freeze({ state: transportState, connected });
     },

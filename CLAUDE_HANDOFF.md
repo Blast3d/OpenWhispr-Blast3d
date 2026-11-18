@@ -1,5 +1,119 @@
 # OpenWhispr fork handoff
 
+## Away call greeting latency, November 14, 2026 Mountain
+
+The request was to reduce the greeting delay after the phone answer is detected.
+Two October 4 calls showed fresh `confirm_answer` reads taking 0.97-1.12 seconds,
+then playback-gate reads adding 0.99-1.12 seconds. Cold Piper startup added about
+0.85-0.90 seconds to READY and about 0.12 seconds to compile the WaveOut player.
+Ring polls also waited 750 ms between roughly one-second reads.
+
+A read-only `observe` PowerShell process now starts while the DM opens and serves
+fresh observations throughout the call. Ring polls use 250 ms spacing while it
+is alive, otherwise 750 ms; observer failures fall back to one-shot reads.
+Classification uses one indexing pass, with account and voice-region subtrees
+read once per observation. Piper prepares "Hey, are you busy?" and the player
+while ringing, but plays only on the matching gated request. `greeting_audio`
+records the matching Piper `playing` event in `callTimeline`. Approved-participant
+proof, `confirm_answer`, the fresh playback gate, monitoring, token pinning and
+sender/channel checks remain intact. There is no Disconnect or automatic redial;
+hangup remains user-controlled.
+
+Live read-only measurements on the same Discord tree were 725-1,156 ms per
+one-shot read (median 750 ms), versus 28-100 ms per observer read (median 30 ms),
+with about 0.76 seconds of observer startup off the critical path. All 16
+desktop-tree cases and token stability were unchanged. Windows PowerShell 5.1
+stdin timeouts also needed a shared `StreamReader`: `ReadLineAsync()` on
+`Console.In` blocked synchronously, defeating the existing 2-second `Authorize`
+timeout. Real-PowerShell regressions cover the helper and armed Piper script.
+Validation: full suite 6,434 tests, 0 failures, 267 skipped and 1 todo as before;
+focused call/speech suites 277/277; typecheck, scoped ESLint with 0 errors,
+Prettier and renderer build passed. Two independent safety reviews found no
+defects. Codex and Grok implementations were accepted with lead corrections to
+the stdin reader, error handlers and safety comments.
+
+The canonical staging app relaunched on the new code at 10:25. The requested
+10:27 test refused at `verify_sender`: Discord exposed only 26 accessibility
+elements, without the account panel, DM list or composer. The HEAD helper failed
+identically, identifying Discord's state rather than this change. No call was
+placed and no DM was sent; live audibility and timing remain unverified.
+The estimate, not a live measurement, is roughly 4-5 seconds down to about
+1 second from detected answer to first sample, assuming 100-200 ms reads in the
+larger call view and before Discord's audio transport. Active dictation still
+finishes before the greeting; saying "hello?" can therefore delay it. Changing
+that behavior needs the user's decision. The next safe check is one approved
+live call once Discord shows its normal view. Separately, the development
+instance stopped at 10:11:42 without a shutdown or crash record; its cause is
+unknown.
+
+## Worker flight smoothing, November 12, 2026 Mountain
+
+Jacob asked for the small worker blobs to move smoothly, fly faster around the
+main blob, and stop while they talk before moving again. Measurement of the
+previous page found three causes: the per-frame present-position fit resized and
+shifted every worker (on-screen size varied up to 2.1 times within six seconds,
+with sudden velocity changes), main speech pushed every route on each syllable,
+and workers barely circled (about 0.1 turn in 45 seconds).
+
+Each worker now circles in its own latitude lane of one tilted shell: inner
+lanes take about 6.5 to 7 seconds per circuit, outer lanes about 5, and
+neighboring lanes fly opposite ways. Lanes stay separated for any mix of orbit
+clocks, so a speaking worker eases to a halt where it is while the others fly
+on, then eases back into flight. Framing covers whole lanes and eases only when
+the set of visible workers changes. Lane radius follows the resting main body.
+The lanes share a slow rocking that pauses during worker speech. A worker is
+born straight out along its own lane; outer shells leave through the pole and
+the clear gap beneath their shell. The source is `worker-orbits.js` and
+`speaker-visuals.js`; pace and shape are the `turn`, `tilt`, `roll` and `rock`
+values of `WORKER_ORBIT`.
+
+`persistentWorkerOrbits.test.js` has 32 checks; nine of them fail against the
+earlier sources. A 371-check visualizer run passed 370 with the existing
+Windows symlink skip. ESLint reports no errors. `node
+examples/readback-avatar/build.cjs` passed its syntax, analyser and
+resting-geometry checks, and the rebuilt desktop page differs from the previous
+build only in those two sources. An isolated, muted, offscreen Electron render
+of that page with synthetic clips measured mean worker speed of 170 to 212
+pixels per second (98 to 134 before), peak acceleration of 449 to 642 pixels
+per second squared (1,929 to 8,657 before), unchanged flight during main
+speech, and a speaking worker at rest for its whole clip. Workers average 8 to
+11 percent smaller on screen, because framing now reserves each lane's full
+extent; their size no longer swings. Path plots, measurements and the check
+scripts are in `output/playwright/worker-flight/`.
+
+The VR page was not rebuilt; `npm.cmd run vr` rebuilds it at launch. The app
+was not running and was not started. Real worker speech, the VS Code tab and
+the headset are unchecked. Next safe check: reopen the visualizer and have a
+helper speak. Changes are local and uncommitted. Automatic orchestration was
+On; this was handled directly as a small edit and no run was started.
+
+## Audit repairs applied, November 9, 2026 Mountain
+
+The interrupted Fable audit was reviewed and continued in the exact existing run.
+Jacob explicitly authorized applying verified fixes. The checkout now preserves
+unread replies through conversation changes/remounts, isolates damaged archive
+receipts, retains speech cautions, cleans up Piper output and recovers transcript
+watchers. Dictation callbacks enforce their current lifecycle owner, soft pause
+is respected, and failed delivery/history paths retain transcript recovery.
+Additional repairs cover speech IPC options, VR session/file/launch boundaries,
+visualizer transport and window persistence, and stable completion identity when
+source metadata is available. Legacy metadata-free completions retain their
+documented identity limitation.
+
+Better Auth and SSO are paired at 1.7.19; a scoped minimatch override keeps older
+API generations intact. Generated companion assets no longer enter root lint.
+The audit, rejected findings, regression evidence, preservation snapshot and
+integrated patch are in
+`.orchestration/openwhispr-audit-20261109T232842Z-da5a751b/`.
+Use `deliverables/audit.md` for final validation results and `closeout.json` for
+the separate orchestration disposition. The earlier uncertain Gemini job is
+preserved without retry or completed-work credit.
+
+Changes remain local and uncommitted. The running app was not restarted, and no
+live dictation, message send, account login, headset or iPhone acceptance was
+performed. Windows source/build checks do not establish native iPhone readiness.
+Activation and live acceptance remain outstanding when Jacob is ready.
+
 ## Claude Code switch mishearing, October 24, 2026 Mountain
 
 Jacob confirmed that `command switch tod code` is the recognizer's rendering of

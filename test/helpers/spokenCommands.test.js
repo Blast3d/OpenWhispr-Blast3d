@@ -560,6 +560,39 @@ test("misheard Notepad, Codex and Claude Code names reach their targets", async 
   }
 });
 
+test("the confirmed todex mishearing selects Codex only with a command prefix", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const spokenCommandPrefixRequired of [false, true]) {
+    for (const text of [
+      "Command switch todex",
+      "Command: switch  todex.",
+      "command switch todex, thank you",
+    ]) {
+      const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired });
+      assert.equal(command?.type, "autoSubmit", text);
+      assert.equal(command.commandText, "switch to codex", text);
+      assert.equal(command.contactMessage, undefined, text);
+      assert.equal(shouldStopForSpokenPreviewCommand(command), true, text);
+    }
+    for (const text of [
+      "switch todex",
+      "We should switch todex",
+      "Explain the command switch todex",
+    ]) {
+      assert.equal(
+        resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired }),
+        null,
+        text
+      );
+    }
+    const message = resolveSpokenTranscriptCommand("command message dax command switch todex", {
+      spokenCommandPrefixRequired,
+    });
+    assert.equal(message.commandText, "message dax");
+    assert.equal(message.body, "command switch todex");
+  }
+});
+
 test("the confirmed tod code mishearing selects Claude Code only with a command prefix", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const spokenCommandPrefixRequired of [false, true]) {

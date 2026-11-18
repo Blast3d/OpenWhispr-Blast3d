@@ -6,7 +6,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const jsonl = (entry) => JSON.stringify(entry) + "\n";
 
-test("Cursor reads appended replies across writes without reading old turns or whole files", (t) => {
+test("Cursor reads appended replies across writes without reading old turns or whole files", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-cursor-watch-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "session.jsonl");
@@ -52,9 +52,36 @@ test("Cursor reads appended replies across writes without reading old turns or w
   append(assistant("Failed turn") + jsonl({ type: "turn_ended", status: "error" }));
   append(success);
   assert.equal(events.length, 1);
+  const { buildReadbackRequest } = require("../../scripts/cursor-stop-hook");
+  const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+  const session = new HandsFreeSession();
+  for (const messageId of ["message-one", "message-two"]) {
+    append(
+      jsonl({ role: "user", content: "Continue" }) +
+        jsonl({ role: "assistant", id: messageId, content: "Done." }) +
+        success
+    );
+    const watched = events.at(-1);
+    const hooked = await buildReadbackRequest({
+      conversation_id: "session",
+      generation_id: `generation-${messageId}`,
+      transcript_path: file,
+      status: "completed",
+      text: "Done.",
+    });
+    assert.match(watched.sourceEventId, /^cursor-response:[a-f0-9]{64}$/);
+    assert.equal(hooked.sourceEventId, watched.sourceEventId);
+    assert.ok(session.receive("cursor", watched), "a later identical final remains distinct");
+    assert.equal(
+      session.receive("cursor", hooked),
+      null,
+      "hook plus watcher deliver the same event once"
+    );
+  }
+  assert.notEqual(events[1].sourceEventId, events[2].sourceEventId);
   watcher.stop();
   append(assistant("Historical after stop") + success);
-  assert.equal(events.length, 1);
+  assert.equal(events.length, 3);
 });
 
 test("Cursor baselines existing sessions and reads the first complete turn in a new session", (t) => {

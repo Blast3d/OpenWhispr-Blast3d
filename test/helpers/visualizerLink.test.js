@@ -17,15 +17,32 @@ const METHODS = [
   "getClaudeActivity",
   "selectClaudeActivitySession",
   "clearClaudeActivity",
+  "getAntigravityActivity",
+  "selectAntigravityActivitySession",
+  "clearAntigravityActivity",
+  "getGrokActivity",
+  "selectGrokActivitySession",
+  "clearGrokActivity",
   "openDashboard",
   "openWorkspaceDashboard",
+  "getTeamMix",
+  "listTeamMixRuns",
+  "saveTeamMix",
 ];
 const SUBSCRIPTIONS = {
   onPlayback: "playback",
   onActivity: "activity",
   onClaudeActivity: "claude-activity",
+  onAntigravityActivity: "antigravity-activity",
+  onGrokActivity: "grok-activity",
 };
-const CHANNELS = ["playback", "activity", "claude-activity"];
+const CHANNELS = [
+  "playback",
+  "activity",
+  "claude-activity",
+  "antigravity-activity",
+  "grok-activity",
+];
 
 class FakeFeed extends EventEmitter {
   constructor() {
@@ -137,6 +154,8 @@ async function fixture(t, options = {}) {
   const feeds = {
     activity: new FakeFeed(),
     "claude-activity": new FakeFeed(),
+    "antigravity-activity": new FakeFeed(),
+    "grok-activity": new FakeFeed(),
   };
   const link = new VisualizerLink(source, {
     ...options,
@@ -278,6 +297,8 @@ function changesPath(context, wait, instance = context.link.instance) {
     playback: String(context.source.sequence),
     activity: String(context.feeds.activity.sequence),
     "claude-activity": String(context.feeds["claude-activity"].sequence),
+    "antigravity-activity": String(context.feeds["antigravity-activity"].sequence),
+    "grok-activity": String(context.feeds["grok-activity"].sequence),
   });
   if (wait !== undefined) {
     query.set("wait", String(wait));
@@ -472,6 +493,8 @@ test("initial changes include all channels with bounded entries and audio metada
     playback: wirePlayback(source),
     activity: wireFeed(feeds.activity),
     "claude-activity": wireFeed(feeds["claude-activity"]),
+    "antigravity-activity": wireFeed(feeds["antigravity-activity"]),
+    "grok-activity": wireFeed(feeds["grok-activity"]),
   };
   const response = await request(link, { path: "/v1/changes" });
   assertChanges(response, link, expected);
@@ -526,7 +549,7 @@ test("absent, invalid, negative, and zero waits return empty channels promptly",
   }
 });
 
-for (const channel of ["activity", "claude-activity"]) {
+for (const channel of ["activity", "claude-activity", "antigravity-activity", "grok-activity"]) {
   test(`${channel} changes wake a matching waiter`, async (t) => {
     const context = await fixture(t);
     const { pending } = await beginWait(context);
@@ -609,6 +632,47 @@ test("a completed waiter frees its slot, whether it ended by change or by timeou
   });
 });
 
+for (const trigger of ["notification", "timeout"]) {
+  test(`a failed snapshot during ${trigger} ends the long poll without throwing`, async (t) => {
+    const context = await fixture(t, { maxWaiters: 1 });
+    const { link, source } = context;
+    const response = new EventEmitter();
+    response.writeHead = (status) => {
+      response.status = status;
+      response.headersSent = true;
+    };
+    response.end = (body) => {
+      response.body = JSON.parse(body);
+      response.writableEnded = true;
+    };
+    const query = new URL(changesPath(context, 300), "http://localhost").searchParams;
+    link.changes({}, response, query);
+    assert.equal(link.waiters.size, 1);
+    const waiter = [...link.waiters][0];
+    const snapshot = source.snapshot;
+    let attempts = 0;
+    source.snapshot = () => {
+      attempts++;
+      throw new Error("Synthetic snapshot failure");
+    };
+    try {
+      assert.doesNotThrow(() => {
+        if (trigger === "notification") link.notify(["playback"]);
+        else waiter.settle();
+      });
+      assert.equal(attempts, 1, "failure handling must not collect the broken snapshot again");
+      assert.equal(response.status, 500);
+      assert.equal(response.body.error.code, "internal_error");
+      assert.equal(link.waiters.size, 0);
+      assert.equal(link.pollTimer, null);
+    } finally {
+      source.snapshot = snapshot;
+    }
+    assert.equal((await request(link)).status, 200);
+    assertChanges(await request(link, { path: changesPath(context, 0) }), link, {});
+  });
+}
+
 test("stop completes pending requests and removes feed listeners", async (t) => {
   const context = await fixture(t);
   const { pending } = await beginWait(context);
@@ -675,6 +739,13 @@ test("playback and settings calls return snapshots and update settings", async (
 for (const [channel, getMethod, selectMethod, clearMethod] of [
   ["activity", "getActivity", "selectActivitySession", "clearActivity"],
   ["claude-activity", "getClaudeActivity", "selectClaudeActivitySession", "clearClaudeActivity"],
+  [
+    "antigravity-activity",
+    "getAntigravityActivity",
+    "selectAntigravityActivitySession",
+    "clearAntigravityActivity",
+  ],
+  ["grok-activity", "getGrokActivity", "selectGrokActivitySession", "clearGrokActivity"],
 ]) {
   test(`${channel} calls use the correct feed and return wire snapshots`, async (t) => {
     const { link, feeds } = await fixture(t);

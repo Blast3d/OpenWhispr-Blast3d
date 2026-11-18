@@ -309,7 +309,15 @@ const { i18nMain, changeLanguage } = require("./src/helpers/i18nMain");
 const { ensureYdotool } = require("./src/helpers/ensureYdotool");
 const sidecarRegistry = require("./src/helpers/sidecarRegistry");
 const { reapStaleSidecars } = require("./src/helpers/sidecarReaper");
-const { stopSpeech } = require("./src/helpers/speechFeedback");
+const {
+  stopSpeech,
+  sweepStalePiperWavs,
+  preparePiperSpeech,
+  discardPreparedSpeech,
+  onSpeechPlayback,
+} = require("./src/helpers/speechFeedback");
+// Clips left in the temp folder by readbacks that were interrupted in earlier sessions.
+setTimeout(() => sweepStalePiperWavs(), 15000).unref?.();
 const ReadbackVisualizer = require("./src/helpers/readbackVisualizer");
 const VisualizerLink = require("./src/helpers/visualizerLink");
 
@@ -1016,6 +1024,11 @@ async function startApp() {
         windowManager,
         clipboardManager,
         openExternal: (url) => shell.openExternal(url),
+        speech: {
+          prepare: preparePiperSpeech,
+          discard: discardPreparedSpeech,
+          onPlayback: onSpeechPlayback,
+        },
       });
   } catch {
     debugLogger.error("Completion notifications unavailable; private delivery state needs review.");

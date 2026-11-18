@@ -138,6 +138,8 @@ class CodexActivity extends EventEmitter {
     this.sessions = new Map();
     this.pendingCalls = new Map();
     this.seen = new Set();
+    this.workerEntries = new Map();
+    this.workerSeen = new Map();
     this.selectedSessionId = null;
     this.autoSelect = true;
   }
@@ -146,7 +148,10 @@ class CodexActivity extends EventEmitter {
     // Every change resends the snapshot: the newest long replies keep their full text until
     // MAX_SNAPSHOT_TEXT characters are spent, and older ones fall back to the tool-output cap.
     let budget = MAX_SNAPSHOT_TEXT;
-    const entries = this.entries.map((entry) => ({ ...entry }));
+    const selectedEntries = this.workerEntries.get(this.selectedSessionId);
+    const entries = (selectedEntries ? [...selectedEntries.values()] : this.entries).map(
+      (entry) => ({ ...entry })
+    );
     for (let index = entries.length - 1; index >= 0; index--) {
       const entry = entries[index];
       if (entry.text.length <= MAX_TEXT) continue;
@@ -176,6 +181,7 @@ class CodexActivity extends EventEmitter {
 
   clear() {
     this.entries = [];
+    this.workerEntries.get(this.selectedSessionId)?.clear();
     this.publish();
   }
 
@@ -184,6 +190,8 @@ class CodexActivity extends EventEmitter {
     this.sessions.clear();
     this.pendingCalls.clear();
     this.seen.clear();
+    this.workerEntries.clear();
+    this.workerSeen.clear();
     this.selectedSessionId = null;
     this.autoSelect = true;
     this.publish();
@@ -192,6 +200,66 @@ class CodexActivity extends EventEmitter {
   publish() {
     this.sequence += 1;
     this.emit("changed", this.snapshot());
+  }
+
+  upsertWorker(sessionId, record, project = "") {
+    if (
+      !/^orchestrator\.[a-f\d]{32}$/.test(sessionId || "") ||
+      !["worker-status", "worker-answer"].includes(record?.id) ||
+      !["commentary", "final"].includes(record.kind) ||
+      !["in_progress", "finished", "failed"].includes(record.status) ||
+      !Number.isFinite(Date.parse(record.timestamp))
+    )
+      return false;
+    const text = cleanText(record.text, MAX_MESSAGE_TEXT);
+    if (!text) return false;
+    const key = `${sessionId}:${record.id}`;
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([text, record.kind, record.status]))
+      .digest("hex");
+    if (this.workerSeen.get(key) === fingerprint) return false;
+    this.workerSeen.delete(key);
+    this.workerSeen.set(key, fingerprint);
+    while (this.workerSeen.size > MAX_SEEN)
+      this.workerSeen.delete(this.workerSeen.keys().next().value);
+    const location = cleanText(project, 512);
+    this.sessions.delete(sessionId);
+    this.sessions.set(sessionId, {
+      id: sessionId,
+      label: `Codex · ${location}`,
+      project: location,
+      updatedAt: record.timestamp,
+    });
+    const entries = this.workerEntries.get(sessionId) || new Map();
+    entries.set(record.id, {
+      id: createHash("sha256").update(key).digest("hex").slice(0, 24),
+      sessionId,
+      kind: record.kind,
+      text,
+      status: record.status,
+      timestamp: record.timestamp,
+    });
+    this.workerEntries.set(sessionId, entries);
+    this.trimSessions();
+    if (this.autoSelect && this.selectedSessionId !== sessionId) {
+      this.selectedSessionId = sessionId;
+      this.entries = [];
+    }
+    this.publish();
+    return true;
+  }
+
+  trimSessions() {
+    while (this.sessions.size > MAX_SESSIONS) {
+      const oldest = [...this.sessions.keys()].find(
+        (id) => this.autoSelect || id !== this.selectedSessionId
+      );
+      this.sessions.delete(oldest);
+      this.workerEntries.delete(oldest);
+      for (const [key, call] of this.pendingCalls) {
+        if (call.sessionId === oldest) this.pendingCalls.delete(key);
+      }
+    }
   }
 
   observe(entry, metadata) {
@@ -263,15 +331,7 @@ class CodexActivity extends EventEmitter {
     const label = `${path.win32.basename(project) || "Codex"} · ${sessionId.slice(0, 8)}`;
     this.sessions.delete(sessionId);
     this.sessions.set(sessionId, { id: sessionId, label, project, updatedAt: timestamp });
-    while (this.sessions.size > MAX_SESSIONS) {
-      const oldest = [...this.sessions.keys()].find(
-        (id) => this.autoSelect || id !== this.selectedSessionId
-      );
-      this.sessions.delete(oldest);
-      for (const [key, call] of this.pendingCalls) {
-        if (call.sessionId === oldest) this.pendingCalls.delete(key);
-      }
-    }
+    this.trimSessions();
     if (this.autoSelect && this.selectedSessionId !== sessionId) {
       this.selectedSessionId = sessionId;
       this.entries = [];
@@ -291,4 +351,4 @@ class CodexActivity extends EventEmitter {
   }
 }
 
-module.exports = { CodexActivity, codexActivity: new CodexActivity() };
+module.exports = { CodexActivity, codexActivity: new CodexActivity(), cleanText };

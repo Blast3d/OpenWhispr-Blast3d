@@ -187,8 +187,8 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
   .rail[hidden]{display:none!important;}
   .controls-toggle{position:fixed;z-index:6;right:18px;bottom:16px;background:rgba(5,12,18,.85);border-color:color-mix(in srgb,var(--accent) 35%,var(--rule));border-radius:999px;padding:9px 15px;color:var(--accent);}
-  .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:210px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;pointer-events:none;}
-  .activity-panel{position:relative;flex:1;min-height:140px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
+  .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:90px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
+  .activity-panel{position:relative;flex:1 0 150px;min-height:150px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
   .activity-panel[hidden]{display:none;}
   .activity-head{display:flex;align-items:center;justify-content:space-between;padding:15px 15px 10px;color:#b5def3;font:500 12px 'JetBrains Mono',monospace;}
   .activity-head span::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#76ccff;box-shadow:0 0 9px #58baff;margin-right:9px;}
@@ -205,7 +205,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .activity-follow{margin:0 12px 10px;padding:5px 9px;color:#b8e4ff;background:#12314a;border:1px solid #6ecaff55;border-radius:8px;font:11px 'JetBrains Mono',monospace;}
   .activity-follow[hidden]{display:none;}
   #toggleActivity{left:18px;right:auto;color:#87cefa;border-color:#4cafe755;}
-  #activityFlights,#claudeActivityFlights{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none;z-index:3;}
+  #activityFlights,#claudeActivityFlights,#antigravityActivityFlights,#grokActivityFlights{position:fixed;inset:0;width:100vw;height:100dvh;pointer-events:none;z-index:3;}
   .claude-panel{border-color:#d9775799;background:linear-gradient(150deg,#22150fed,#110d0bed);box-shadow:0 0 22px #d9775728,inset 0 0 24px #d977570c;}
   .claude-panel .activity-head{color:#efc2af;}
   .claude-panel .activity-head>span{display:flex;align-items:center;gap:9px;}
@@ -220,8 +220,19 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .claude-panel .activity-empty{color:#ac8b7a;}
   .claude-panel .activity-follow{background:#392218;border-color:#d9775755;color:#efc2af;}
   #claudeToggleActivity{left:110px;right:auto;color:#e7a68b;border-color:#d9775766;}
+  .activity-toggles{position:fixed;z-index:6;left:18px;right:120px;bottom:16px;display:flex;flex-wrap:wrap;gap:9px;pointer-events:none;}
+  .activity-toggles .controls-toggle{position:static;pointer-events:auto;}
+  #antigravityToggleActivity{color:#c4acff;border-color:#a78bfa66;}
+  #grokToggleActivity{color:#d7e1eb;border-color:#a8bacb66;}
+  .antigravity-panel{--feed:#a78bfa;--feed-ink:#dfd3fc;--feed-bg:#160f25;}
+  .grok-panel{--feed:#a8bacb;--feed-ink:#d7e1eb;--feed-bg:#121820;}
+  :is(.antigravity-panel,.grok-panel){border-color:color-mix(in srgb,var(--feed) 60%,transparent);background:linear-gradient(150deg,var(--feed-bg),#0a0c12ed);box-shadow:none;}
+  :is(.antigravity-panel,.grok-panel) .activity-head,:is(.antigravity-panel,.grok-panel) .activity-log{color:var(--feed-ink);}
+  :is(.antigravity-panel,.grok-panel) .activity-head span::before{background:var(--feed);box-shadow:0 0 9px var(--feed);}
+  :is(.antigravity-panel,.grok-panel) :is(.activity-head small,.activity-meta,.activity-empty){color:var(--feed);}
+  :is(.antigravity-panel,.grok-panel) :is(select,button){background:var(--feed-bg);border-color:color-mix(in srgb,var(--feed) 30%,transparent);color:var(--feed-ink);}
   #settingsStatus{font-size:11px;color:#f3c887;margin:0;}
-  @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;}.activity-panel{min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
+  @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;overflow-x:auto;}.activity-panel{flex:1 0 240px;min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
   .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;max-width:calc(100vw - 32px);border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
   .workspace-tabs button{border:0;border-radius:999px;padding:9px 18px;background:transparent;color:#9bb6c9;font:500 12px 'JetBrains Mono',Consolas,monospace;cursor:pointer;}
   .workspace-tabs button[aria-pressed="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
@@ -251,6 +262,31 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   @media(max-width:600px){.dashboard-card{padding:10px 12px;}.dashboard-name{font-size:11px;}.dashboard-action{font-size:9px;}.dashboard-card::after{right:10px;font-size:12px;}.workspace-tabs button{padding:8px 15px;}}
   @media(max-width:309px){.dashboard-grid{grid-template-columns:1fr;}}
   @media(max-height:479px){.dashboard-heading{display:none;}.dashboard-grid{top:82px;bottom:70px;}}
+  .team-mix-panel{position:absolute;z-index:8;inset:72px 12px 64px;margin:auto;box-sizing:border-box;width:min(640px,calc(100% - 24px));max-height:calc(100% - 136px);overflow:auto;padding:16px 16px 18px;border:1px solid #62b8f244;border-radius:16px;background:linear-gradient(140deg,#102b32ed,#07151ef5);color:#c4d8e5;box-shadow:0 12px 36px #0007,inset 0 1px 0 #c6ffe01a;backdrop-filter:blur(14px);pointer-events:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
+  .team-mix-panel[hidden]{display:none;}
+  .team-mix-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;}
+  .team-mix-header h2{margin:0;font:500 12px 'JetBrains Mono',Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);}
+  .team-mix-close,.team-mix-actions button,.team-mix-presets button{border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;color:#d9efff;font:500 11px 'JetBrains Mono',Consolas,monospace;padding:7px 12px;cursor:pointer;}
+  .team-mix-close:hover,.team-mix-actions button:hover,.team-mix-presets button:hover{border-color:var(--accent);color:#e7f5ff;}
+  .team-mix-close:focus-visible,.team-mix-actions button:focus-visible,.team-mix-presets button:focus-visible,.team-mix-panel input:focus-visible,.team-mix-panel select:focus-visible{outline:2px solid #87cefa;outline-offset:3px;}
+  .team-mix-hint,.team-mix-total,.team-mix-status{color:#91afc3;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 10px;}
+  .team-mix-scope,.team-mix-tolerance,.team-mix-tier{display:flex;flex-direction:column;gap:6px;margin:0 0 12px;font:11px 'JetBrains Mono',Consolas,monospace;color:#9bb6c9;}
+  .team-mix-scope select,.team-mix-tier select{border:1px solid #62b8f244;border-radius:10px;background:#07151ef2;color:#d8edfb;padding:8px 10px;font:12px 'IBM Plex Sans',system-ui,sans-serif;}
+  .team-mix-presets{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;}
+  .team-mix-presets button[aria-pressed="true"]{background:#17334a;box-shadow:inset 0 0 0 1px #71c5ff44;}
+  .team-mix-presets button[disabled]{opacity:.7;cursor:default;}
+  .team-mix-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.1fr) minmax(170px,1.3fr);gap:10px;align-items:center;margin:0 0 10px;padding:10px 12px;border:1px solid #62b8f233;border-radius:12px;background:#07151ecc;}
+  .team-mix-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+  .team-mix-family{color:#d8edfb;font:500 12px 'JetBrains Mono',Consolas,monospace;}
+  .team-mix-worker{color:#91afc3;font:11px 'IBM Plex Sans',system-ui,sans-serif;}
+  .team-mix-lead{border-radius:999px;padding:2px 8px;border:1px solid var(--accent);color:var(--accent);font:500 10px 'JetBrains Mono',Consolas,monospace;}
+  .team-mix-slider{display:flex;align-items:center;gap:8px;min-width:0;}
+  .team-mix-percent{min-width:2.6em;color:#d8edfb;font:500 12px 'JetBrains Mono',Consolas,monospace;}
+  .team-mix-slider input,.team-mix-tolerance input{width:100%;accent-color:var(--accent);}
+  .team-mix-actions{display:flex;gap:8px;margin:4px 0 10px;}
+  .team-mix-actions button:disabled{opacity:.55;cursor:default;}
+  @media(max-width:360px){.team-mix-panel{inset:64px 8px 56px;width:calc(100% - 16px);padding:12px;}.team-mix-row{grid-template-columns:1fr;}}
+  @media(prefers-reduced-motion:reduce){.team-mix-panel,.team-mix-row,.dashboard-card[data-workspace-dashboard="team-mix"]{transition:none;}}
 
   @font-face{font-family:'JetBrains Mono';src:url('./JetBrainsMono.woff2') format('woff2');font-weight:500;font-display:swap;}
   .rail .block:nth-child(2){display:none;}
@@ -273,6 +309,8 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
       <canvas id="subtitleFlights" aria-hidden="true"></canvas>
       <canvas id="activityFlights" aria-hidden="true"></canvas>
       <canvas id="claudeActivityFlights" aria-hidden="true"></canvas>
+      <canvas id="antigravityActivityFlights" aria-hidden="true"></canvas>
+      <canvas id="grokActivityFlights" aria-hidden="true"></canvas>
       <p class="hint">Drag to rotate</p>
     </div>
     <div class="activity-panels">
@@ -291,6 +329,18 @@ Claude Code</span><small>Silent</small></div>
       <div class="activity-log" id="claudeActivityLog" role="log" aria-live="off" aria-label="Public Claude Code progress and tool output" tabindex="0"><p class="activity-empty">Waiting for new Claude Code activity…</p></div>
       <button class="activity-follow" type="button" id="claudeFollowActivity" hidden>Back to live ↓</button>
     </section>
+    <section class="activity-panel antigravity-panel" id="antigravityActivityPanel" aria-label="Antigravity activity console">
+      <div class="activity-head"><span>Antigravity</span><small>Silent</small></div>
+      <div class="activity-tools"><select id="antigravityActivitySession" aria-label="Antigravity conversation"><option value="">Follow latest conversation</option></select><button type="button" id="antigravityClearActivity">Clear</button></div>
+      <div class="activity-log" id="antigravityActivityLog" role="log" aria-live="off" aria-label="Public Antigravity progress and tool output" tabindex="0"><p class="activity-empty">Waiting for new Antigravity activity…</p></div>
+      <button class="activity-follow" type="button" id="antigravityFollowActivity" hidden>Back to live ↓</button>
+    </section>
+    <section class="activity-panel grok-panel" id="grokActivityPanel" aria-label="Grok activity console">
+      <div class="activity-head"><span>Grok</span><small>Silent</small></div>
+      <div class="activity-tools"><select id="grokActivitySession" aria-label="Grok conversation"><option value="">Follow latest conversation</option></select><button type="button" id="grokClearActivity">Clear</button></div>
+      <div class="activity-log" id="grokActivityLog" role="log" aria-live="off" aria-label="Public Grok progress and tool output" tabindex="0"><p class="activity-empty">Waiting for new Grok activity…</p></div>
+      <button class="activity-follow" type="button" id="grokFollowActivity" hidden>Back to live ↓</button>
+    </section>
     </div>
     <aside class="rail" id="controlsPanel" aria-label="Visualizer controls" hidden>
       <section class="block"><h2 id="color-h">Color</h2><div class="faces" id="palettes" role="radiogroup" aria-labelledby="color-h"></div></section>
@@ -308,8 +358,12 @@ Claude Code</span><small>Silent</small></div>
     <button type="button" class="btn" id="openDashboard">Open dashboard</button><p class="err" id="err" hidden></p></aside>
   </div>
   <button class="btn controls-toggle" id="toggleControls" type="button" aria-controls="controlsPanel" aria-expanded="false">Controls</button>
+  <div class="activity-toggles">
   <button class="btn controls-toggle" id="toggleActivity" type="button" aria-controls="activityPanel" aria-expanded="true">Codex</button>
   <button class="btn controls-toggle" id="claudeToggleActivity" type="button" aria-controls="claudeActivityPanel" aria-expanded="true">Claude</button>
+  <button class="btn controls-toggle" id="antigravityToggleActivity" type="button" aria-controls="antigravityActivityPanel" aria-expanded="true">Antigravity</button>
+  <button class="btn controls-toggle" id="grokToggleActivity" type="button" aria-controls="grokActivityPanel" aria-expanded="true">Grok</button>
+  </div>
   
 </div>
 <section class="dashboards-workspace" id="dashboardsWorkspace" aria-labelledby="dashboardHeading" tabindex="-1" hidden inert>
@@ -324,6 +378,38 @@ Claude Code</span><small>Silent</small></div>
     <button type="button" class="dashboard-card" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in your browser"><span class="dashboard-name">Experiments</span><span class="dashboard-description">Saved experiment results and comparisons.</span><span class="dashboard-action">Open in browser ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in your browser"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in browser ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description">Voice controls, readback, and app settings.</span><span class="dashboard-action">Open dashboard ↗</span></button>
+    <button type="button" class="dashboard-card" id="teamMixCard" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix panel" aria-expanded="false" aria-controls="teamMixPanel"><span class="dashboard-name">Team mix</span><span class="dashboard-description">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Open panel</span></button>
+  </div>
+  <div class="team-mix-panel" id="teamMixPanel" role="dialog" aria-labelledby="teamMixHeading" tabindex="-1" hidden aria-hidden="true">
+    <header class="team-mix-header">
+      <h2 id="teamMixHeading">Team mix</h2>
+      <button type="button" class="team-mix-close" id="teamMixClose">Close</button>
+    </header>
+    <p class="team-mix-hint">Shares always total 100%. Esc returns to dashboards.</p>
+    <label class="team-mix-scope">
+      <span>Scope</span>
+      <select id="teamMixScope" aria-label="Team mix scope">
+        <option value="">New runs (default)</option>
+      </select>
+    </label>
+    <div class="team-mix-presets" id="teamMixPresets" role="group" aria-label="Presets">
+      <button type="button" data-preset="balanced">balanced</button>
+      <button type="button" data-preset="code">code</button>
+      <button type="button" data-preset="visual">visual</button>
+      <button type="button" data-preset="research">research</button>
+      <button type="button" data-preset="custom" disabled>Custom</button>
+    </div>
+    <p class="team-mix-total">Total <span id="teamMixTotal">100%</span></p>
+    <div class="team-mix-families" id="teamMixFamilies"></div>
+    <label class="team-mix-tolerance">
+      <span>Tolerance (percentage points)</span>
+      <input id="teamMixTolerance" type="range" min="5" max="25" step="1" value="10" aria-label="Tolerance">
+    </label>
+    <div class="team-mix-actions">
+      <button type="button" id="teamMixSave" disabled>Save</button>
+      <button type="button" id="teamMixRevert" disabled>Revert</button>
+    </div>
+    <p class="team-mix-status" id="teamMixStatus" role="status" aria-live="polite"></p>
   </div>
 </section>
 <script src="./three.min.js"></script>
@@ -403,6 +489,8 @@ Claude Code</span><small>Silent</small></div>
   for (const button of document.querySelectorAll("[data-workspace-dashboard]")) {
     const id = button.dataset.workspaceDashboard;
     const title = button.dataset.dashboardTitle;
+    // The Team mix card opens an in-page panel (team-mix-panel.js), not a browser tab.
+    if (id === "team-mix") continue;
     const method = id === "openwhispr" ? "openDashboard" : "openWorkspaceDashboard";
     const action = button.querySelector(".dashboard-action");
     const label = action.textContent;
@@ -434,6 +522,438 @@ Claude Code</span><small>Silent</small></div>
         action.textContent = label;
       }
     });
+  }
+})();
+
+(() => {
+  "use strict";
+
+  const FAMILIES = ["OpenAI", "Anthropic", "xAI", "Google"];
+  const WORKERS = { OpenAI: "Codex", Anthropic: "Claude", xAI: "Grok", Google: "Gemini" };
+  const PRESETS = {
+    balanced: { OpenAI: 25, Anthropic: 25, xAI: 25, Google: 25 },
+    code: { OpenAI: 30, Anthropic: 40, xAI: 15, Google: 15 },
+    visual: { OpenAI: 40, Anthropic: 20, xAI: 15, Google: 25 },
+    research: { OpenAI: 25, Anthropic: 20, xAI: 20, Google: 35 },
+  };
+  const PRESET_NAMES = ["balanced", "code", "visual", "research"];
+  const TIERS = ["best", "balanced", "economy"];
+  const MIN_SHARE = 5;
+  const MAX_SHARE = 85;
+  const MIN_TOLERANCE = 5;
+  const MAX_TOLERANCE = 25;
+
+  function clampInt(value, lo, hi) {
+    const n = Math.floor(Number(value) + 0.5);
+    if (!Number.isFinite(n)) return lo;
+    return Math.min(hi, Math.max(lo, n));
+  }
+
+  function copyShares(shares) {
+    const out = {};
+    for (const family of FAMILIES) out[family] = shares[family];
+    return out;
+  }
+
+  function teamMixRebalance(shares, family, value) {
+    const next = copyShares(shares);
+    const clamped = clampInt(value, MIN_SHARE, MAX_SHARE);
+    next[family] = clamped;
+    const others = FAMILIES.filter((name) => name !== family);
+    const extra = 100 - clamped - 15;
+    let weights = others.map((name) => shares[name] - 5);
+    if (weights.every((w) => w === 0)) weights = others.map(() => 1);
+    const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+    const floors = weights.map((w) => Math.floor((extra * w) / totalWeight));
+    const remainders = weights.map((w, i) => extra * w - floors[i] * totalWeight);
+    let leftover = extra - floors.reduce((sum, n) => sum + n, 0);
+    const order = remainders
+      .map((rem, i) => i)
+      .sort((a, b) => remainders[b] - remainders[a] || a - b);
+    for (let i = 0; i < leftover; i += 1) floors[order[i]] += 1;
+    others.forEach((name, i) => {
+      next[name] = 5 + floors[i];
+    });
+    return next;
+  }
+
+  window.visualizerTeamMix = { rebalance: teamMixRebalance };
+
+  const element = (id) => document.getElementById(id);
+  const card = element("teamMixCard");
+  const panel = element("teamMixPanel");
+  const status = element("dashboardStatus");
+  const mixStatus = element("teamMixStatus");
+  const scopeSelect = element("teamMixScope");
+  const saveButton = element("teamMixSave");
+  const revertButton = element("teamMixRevert");
+  const closeButton = element("teamMixClose");
+  const presetRow = element("teamMixPresets");
+  const toleranceInput = element("teamMixTolerance");
+  const familiesRoot = element("teamMixFamilies");
+  const bridge = window.openWhisprVisualizer;
+
+  if (!card || !panel || !familiesRoot) return;
+
+  const hasBridge =
+    typeof bridge?.getTeamMix === "function" &&
+    typeof bridge?.saveTeamMix === "function";
+  const missingBridgeMessage =
+    typeof bridge?.openVR === "function"
+      ? "Update and reload the VS Code visualizer extension to change the team mix."
+      : "Restart OpenWhispr to change the team mix.";
+
+  let latestRequest = 0;
+  let loaded = null;
+  let draft = null;
+  let dirty = false;
+  let selectedRunId = null;
+  let lastFocus = null;
+
+  function sharesEqual(a, b) {
+    return FAMILIES.every((family) => a[family] === b[family]);
+  }
+
+  function presetForShares(shares) {
+    for (const name of PRESET_NAMES) {
+      if (sharesEqual(shares, PRESETS[name])) return name;
+    }
+    return null;
+  }
+
+  function defaultMix() {
+    return {
+      schema_version: 1,
+      shares: copyShares(PRESETS.balanced),
+      tolerance: 10,
+      tiers: { OpenAI: "best", Anthropic: "best", xAI: "best", Google: "best" },
+      preset: "balanced",
+      updated_at: null,
+      source: "default",
+    };
+  }
+
+  function mixFromDescribe(describe) {
+    const mix = describe?.mix;
+    if (mix && mix.shares && mix.tiers) return mix;
+    return defaultMix();
+  }
+
+  function snapshot() {
+    return {
+      shares: copyShares(draft.shares),
+      tolerance: draft.tolerance,
+      tiers: { ...draft.tiers },
+      preset: draft.preset,
+    };
+  }
+
+  function markDirty() {
+    if (!loaded) {
+      dirty = false;
+      saveButton.disabled = true;
+      revertButton.disabled = true;
+      return;
+    }
+    dirty =
+      !sharesEqual(draft.shares, loaded.shares) ||
+      draft.tolerance !== loaded.tolerance ||
+      FAMILIES.some((family) => draft.tiers[family] !== loaded.tiers[family]);
+    saveButton.disabled = !dirty || !hasBridge;
+    revertButton.disabled = !dirty;
+  }
+
+  function setMessage(text) {
+    if (mixStatus) mixStatus.textContent = text;
+    // The workspace status bubble would sit under an open panel; use it only while closed.
+    if (status && text && panel.hidden) status.textContent = text;
+  }
+
+  function renderPresets() {
+    for (const chip of presetRow.querySelectorAll("[data-preset]")) {
+      const name = chip.dataset.preset;
+      const active = name === "custom" ? draft.preset === null : draft.preset === name;
+      chip.setAttribute("aria-pressed", String(active));
+    }
+  }
+
+  function renderFamilies(describe) {
+    const lead = describe?.lead_family || null;
+    const labels = describe?.tier_models || {};
+    for (const family of FAMILIES) {
+      const row = familiesRoot.querySelector(`[data-family="${family}"]`);
+      if (!row) continue;
+      const slider = row.querySelector('input[type="range"]');
+      const percent = row.querySelector(".team-mix-percent");
+      const leadBadge = row.querySelector(".team-mix-lead");
+      const tier = row.querySelector("select");
+      slider.value = String(draft.shares[family]);
+      percent.textContent = `${draft.shares[family]}%`;
+      if (leadBadge) leadBadge.hidden = lead !== family;
+      if (tier) {
+        // Labels come from local model configuration: set them as text, never markup.
+        tier.replaceChildren(...TIERS.map((name) => {
+          const option = document.createElement("option");
+          const label = labels[family]?.[name];
+          option.value = name;
+          option.textContent = label ? `${name} · ${label}` : name;
+          return option;
+        }));
+        tier.value = draft.tiers[family];
+      }
+    }
+  }
+
+  function showTolerance() {
+    const text = `Tolerance ±${draft.tolerance} points`;
+    const label = toleranceInput.previousElementSibling;
+    if (label) label.textContent = text;
+    toleranceInput.setAttribute("aria-valuetext", text);
+  }
+
+  function render(describe) {
+    if (!draft) return;
+    toleranceInput.value = String(draft.tolerance);
+    showTolerance();
+    renderPresets();
+    renderFamilies(describe);
+    markDirty();
+    const total = FAMILIES.reduce((sum, family) => sum + draft.shares[family], 0);
+    const totalEl = element("teamMixTotal");
+    if (totalEl) totalEl.textContent = `${total}%`;
+  }
+
+  function applyPreset(name) {
+    draft.shares = copyShares(PRESETS[name]);
+    draft.preset = name;
+    render(loaded?.describe);
+  }
+
+  function onSlider(family, value) {
+    draft.shares = teamMixRebalance(draft.shares, family, value);
+    draft.preset = presetForShares(draft.shares);
+    render(loaded?.describe);
+  }
+
+  function openPanel() {
+    lastFocus = document.activeElement;
+    panel.hidden = false;
+    panel.setAttribute("aria-hidden", "false");
+    card.setAttribute("aria-expanded", "true");
+    const focusTarget = hasBridge ? closeButton : panel;
+    focusTarget?.focus();
+  }
+
+  function closePanel() {
+    panel.hidden = true;
+    panel.setAttribute("aria-hidden", "true");
+    card.setAttribute("aria-expanded", "false");
+    (lastFocus && lastFocus.focus ? lastFocus : card).focus();
+  }
+
+  async function loadScope(runId) {
+    const ticket = ++latestRequest;
+    selectedRunId = runId;
+    if (!hasBridge) {
+      draft = defaultMix();
+      loaded = { shares: copyShares(draft.shares), tolerance: draft.tolerance, tiers: { ...draft.tiers }, describe: null };
+      render(null);
+      setMessage(missingBridgeMessage);
+      saveButton.disabled = true;
+      revertButton.disabled = true;
+      return;
+    }
+    setMessage("Loading team mix…");
+    try {
+      const result = await bridge.getTeamMix(runId);
+      if (ticket !== latestRequest) return;
+      if (!result?.success) {
+        setMessage(result?.error || "Could not load the team mix.");
+        return;
+      }
+      const mix = mixFromDescribe(result.mix);
+      draft = {
+        shares: copyShares(mix.shares),
+        tolerance: mix.tolerance,
+        tiers: { ...mix.tiers },
+        preset: mix.preset ?? presetForShares(mix.shares),
+      };
+      loaded = {
+        shares: copyShares(mix.shares),
+        tolerance: mix.tolerance,
+        tiers: { ...mix.tiers },
+        describe: result.mix,
+      };
+      render(result.mix);
+      setMessage(runId ? `Editing mix for run ${runId}.` : "Editing the default mix for new runs.");
+    } catch {
+      if (ticket === latestRequest) setMessage("Could not load the team mix.");
+    }
+  }
+
+  async function fillRuns() {
+    scopeSelect.innerHTML = '<option value="">New runs (default)</option>';
+    if (typeof bridge?.listTeamMixRuns !== "function") return;
+    try {
+      const result = await bridge.listTeamMixRuns();
+      if (!result?.success || !Array.isArray(result.runs)) return;
+      for (const run of result.runs) {
+        const option = document.createElement("option");
+        option.value = run.run_id;
+        const lead = run.lead_family ? ` · ${run.lead_family}` : "";
+        // Runs started before team mixes keep their recorded policy and cannot be retuned.
+        option.disabled = run.retunable === false;
+        const note = option.disabled ? ", earlier policy" : "";
+        option.textContent = `${run.title || run.run_id} (${run.status}${lead}${note})`;
+        scopeSelect.appendChild(option);
+      }
+    } catch {
+      /* list is optional */
+    }
+  }
+
+  async function save() {
+    if (!hasBridge || !dirty) return;
+    const ticket = ++latestRequest;
+    saveButton.disabled = true;
+    setMessage("Saving team mix…");
+    const patch = {
+      runId: selectedRunId,
+      shares: copyShares(draft.shares),
+      preset: draft.preset,
+      tolerance: draft.tolerance,
+      tiers: { ...draft.tiers },
+    };
+    try {
+      const result = await bridge.saveTeamMix(patch);
+      if (ticket !== latestRequest) return;
+      if (!result?.success) {
+        setMessage(result?.error || "Could not save the team mix.");
+        markDirty();
+        return;
+      }
+      const mix = mixFromDescribe(result.mix);
+      draft = {
+        shares: copyShares(mix.shares),
+        tolerance: mix.tolerance,
+        tiers: { ...mix.tiers },
+        preset: mix.preset ?? presetForShares(mix.shares),
+      };
+      loaded = {
+        shares: copyShares(mix.shares),
+        tolerance: mix.tolerance,
+        tiers: { ...mix.tiers },
+        describe: result.mix,
+      };
+      render(result.mix);
+      setMessage("Saved team mix.");
+      if (!panel.contains(document.activeElement) || document.activeElement.disabled) panel.focus();
+    } catch {
+      if (ticket === latestRequest) {
+        setMessage("Could not save the team mix.");
+        markDirty();
+      }
+    }
+  }
+
+  function revert() {
+    if (!loaded) return;
+    draft = {
+      shares: copyShares(loaded.shares),
+      tolerance: loaded.tolerance,
+      tiers: { ...loaded.tiers },
+      preset: presetForShares(loaded.shares),
+    };
+    render(loaded.describe);
+    setMessage("Reverted unsaved changes.");
+  }
+
+  familiesRoot.innerHTML = FAMILIES.map(
+    (family) => `
+    <div class="team-mix-row" data-family="${family}">
+      <div class="team-mix-meta">
+        <span class="team-mix-family">${family}</span>
+        <span class="team-mix-worker">${WORKERS[family]}</span>
+        <span class="team-mix-lead" hidden>Lead</span>
+      </div>
+      <label class="team-mix-slider">
+        <span class="team-mix-percent">25%</span>
+        <input type="range" min="5" max="85" step="1" value="25" aria-label="${family} share">
+      </label>
+      <label class="team-mix-tier">
+        <span class="team-mix-tier-label">Tier</span>
+        <select aria-label="${family} tier"></select>
+      </label>
+    </div>`
+  ).join("");
+
+  card.addEventListener("click", async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!panel.hidden) {
+      closePanel();
+      return;
+    }
+    openPanel();
+    await fillRuns();
+    await loadScope(scopeSelect.value || null);
+  });
+
+  closeButton.addEventListener("click", () => closePanel());
+
+  // Escape closes this panel first, even after Save disabled the focused button,
+  // so the Dashboards workspace stays open behind it.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || panel.hidden) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePanel();
+    },
+    true
+  );
+
+  presetRow.addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-preset]");
+    if (!chip || chip.dataset.preset === "custom") return;
+    applyPreset(chip.dataset.preset);
+  });
+
+  familiesRoot.addEventListener("input", (event) => {
+    const row = event.target.closest("[data-family]");
+    if (!row) return;
+    if (event.target.type === "range") onSlider(row.dataset.family, event.target.value);
+    if (event.target.tagName === "SELECT") {
+      draft.tiers[row.dataset.family] = event.target.value;
+      markDirty();
+    }
+  });
+
+  toleranceInput.addEventListener("input", () => {
+    draft.tolerance = clampInt(toleranceInput.value, MIN_TOLERANCE, MAX_TOLERANCE);
+    toleranceInput.value = String(draft.tolerance);
+    showTolerance();
+    markDirty();
+  });
+
+  scopeSelect.addEventListener("change", () => {
+    loadScope(scopeSelect.value || null);
+  });
+
+  saveButton.addEventListener("click", () => save());
+  revertButton.addEventListener("click", () => revert());
+
+  card.setAttribute("aria-expanded", "false");
+  card.setAttribute("aria-controls", "teamMixPanel");
+  panel.hidden = true;
+  panel.setAttribute("aria-hidden", "true");
+  saveButton.disabled = true;
+  revertButton.disabled = true;
+
+  if (!hasBridge) {
+    card.disabled = false;
+    setMessage(missingBridgeMessage);
   }
 })();
 </script>
@@ -826,9 +1346,10 @@ Claude Code</span><small>Silent</small></div>
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(event,()=>{drag.active=false;canvas.classList.remove('dragging');});
 
-    // Four slots per radial band leave a clear passage around every settled body.
-  // All slots share one phase, so independently seeded drift cannot overtake a neighbor.
-  const WORKER_ORBIT={slots:4,helperRadius:.7,radialDrift:.08,depthDrift:.16,gap:.25};
+    // Every worker circles the main body inside its own latitude lane of one tilted shell.
+  // Lanes stay apart for any mix of orbit clocks, so a speaking worker can stop while the rest fly on.
+  const WORKER_ORBIT={slots:4,helperRadius:.7,gap:.25,radialDrift:.12,latitudeDrift:.05,
+    latitudes:[.3,-.3,.92,-.92],entries:[.5,2.7,3.9,5.6],turn:[.95,.9,1.2,1.15],surge:.5,tilt:.5,roll:0,rock:[.12,.16]};
   function workerSurfaceRadius({morph=1,response=1,spikes=1,size=1,spikeEnergy=1}={}) {
     const surface=(1.06*(1.27+.61*morph*(1+.45*response)+.07*response)+Math.hypot(.12*morph,.08*morph))*(1+.055*response);
     const energy=Math.max(0,Math.min(1,(spikeEnergy-.025)/.875));
@@ -836,26 +1357,58 @@ Claude Code</span><small>Silent</small></div>
     return Math.max(surface+needle,1.6)+.12*size;
   }
   function workerOrbitMetrics(mainRadius=1.7) {
-    const {helperRadius,radialDrift,gap,slots}=WORKER_ORBIT;
+    const {helperRadius,radialDrift,latitudeDrift,gap,latitudes}=WORKER_ORBIT;
     const pair=2*helperRadius+gap;
+    // Neighboring lanes clear a body emerging along either one; the highest lane leaves the pole open.
+    const spacing=Math.min(latitudes[0]-latitudes[1],latitudes[2]-latitudes[0])-2*latitudeDrift;
     return {
-      radius:Math.max(mainRadius+helperRadius+gap+radialDrift,(pair+2*radialDrift)/(2*Math.sin(Math.PI/slots))),
-      band:pair+2*radialDrift,
-      corridor:Math.max(mainRadius+helperRadius+gap,2*helperRadius+gap+WORKER_ORBIT.depthDrift),
+      radius:Math.max(mainRadius+helperRadius+gap,pair/Math.sin(spacing),pair/Math.cos(latitudes[2]+latitudeDrift)),
+      band:2*pair+2*radialDrift,
+      pair,
     };
   }
-  function workerOrbitPosition(index,time,progress=1,mainRadius=1.7,motion=true,birthRadius=mainRadius) {
-    const m=workerOrbitMetrics(mainRadius),slot=index%WORKER_ORBIT.slots,band=Math.floor(index/WORKER_ORBIT.slots);
-    const seed=index*2.399963,clock=motion?time:0;
-    const angle=slot*Math.PI*2/WORKER_ORBIT.slots+clock*.075;
-    const radius=m.radius+band*m.band+WORKER_ORBIT.radialDrift*Math.sin(clock*.11+seed);
-    const depth=WORKER_ORBIT.depthDrift*Math.sin(clock*.09+seed);
+  // Shell coordinates: distance from the main body, latitude from the tilted equator, angle around it.
+  // The whole shell rocks as one rigid frame (nod, lean), which leaves every spacing unchanged.
+  function workerOrbitPoint(radius,latitude,angle,nod=0,lean=0) {
+    const tilt=WORKER_ORBIT.tilt+nod,roll=WORKER_ORBIT.roll+lean,flat=radius*Math.cos(latitude),height=radius*Math.sin(latitude);
+    const x=flat*Math.cos(angle),depth=flat*Math.sin(angle),y=height*Math.cos(tilt)-depth*Math.sin(tilt);
+    return {x:x*Math.cos(roll)-y*Math.sin(roll),y:x*Math.sin(roll)+y*Math.cos(roll),z:height*Math.sin(tilt)+depth*Math.cos(tilt)};
+  }
+  // `time` is this worker's own orbit clock; `shellTime` is the rocking clock shared by every worker.
+  function workerOrbitPosition(index,time,progress=1,mainRadius=1.7,motion=true,shellTime=0) {
+    const {slots,radialDrift,latitudeDrift,latitudes,entries,turn,surge,rock}=WORKER_ORBIT;
+    const m=workerOrbitMetrics(mainRadius),lane=index%slots,band=Math.floor(index/slots);
+    const clock=motion?time:0,shell=motion?shellTime:0;
+    const nod=rock[0]*Math.sin(shell*.21),lean=rock[1]*Math.sin(shell*.13);
+    const random=salt=>{const value=Math.sin((index+1)*127.1+salt*311.7)*43758.5453;return value-Math.floor(value);};
+    const wave=(salt,low,high)=>Math.sin(clock*(low+(high-low)*random(salt))+random(salt+10)*Math.PI*2);
+    // Neighboring lanes and shells fly opposite ways, each at its own pace with slow surges.
+    const direction=(lane===0||lane===3)===(band%2===0)?1:-1;
+    const phase=random(2)*Math.PI*2,surgeRate=.27+.14*random(3);
+    const angle=entries[lane]+band*2.399963+direction*(turn[lane]*(.92+.16*random(1))*clock
+      +surge*(Math.sin(clock*surgeRate+phase)-Math.sin(phase)));
+    const latitude=latitudes[lane]+latitudeDrift*(.6*wave(4,.5,.8)+.4*wave(5,.23,.37));
+    const radius=m.radius+band*m.band+radialDrift*(1+.6*wave(6,.4,.7)+.4*wave(7,.17,.29));
     const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
-    const corridor=workerOrbitMetrics(birthRadius).corridor;
-    let radial=0,height=corridor*smooth(progress/.3);
-    if(progress>=.3) {radial=radius*smooth((progress-.3)/.5);height=corridor;}
-    if(progress>=.8) {radial=radius;height=corridor+(depth-corridor)*smooth((progress-.8)/.2);}
-    return {x:Math.cos(angle)*radial,y:height,z:Math.sin(angle)*radial};
+    const point=(distance,elevation)=>workerOrbitPoint(distance,elevation,angle,nod,lean);
+    // The inner shell is born straight out along its own lane, which no other lane crosses.
+    if(band===0)return point(radius*smooth(progress/.8),latitude);
+    // Outer shells leave through the open pole, then follow the clear gap beneath their shell.
+    const pole=Math.sign(latitudes[lane])*Math.PI/2,passage=m.radius+band*m.band-m.pair;
+    if(progress<.3)return point(passage*smooth(progress/.3),pole);
+    if(progress<.8)return point(passage,pole+(latitude-pole)*smooth((progress-.3)/.5));
+    return point(passage+(radius-passage)*smooth((progress-.8)/.2),latitude);
+  }
+  // Outer boundary of a worker's whole lane across the shell's rocking, so framing need not
+  // follow momentary positions.
+  function workerOrbitReach(index,mainRadius,visit) {
+    const {slots,radialDrift,latitudeDrift,latitudes,rock}=WORKER_ORBIT,m=workerOrbitMetrics(mainRadius);
+    const radius=m.radius+Math.floor(index/slots)*m.band+2*radialDrift;
+    for(const nod of [-rock[0],0,rock[0]])for(const lean of [-rock[1],0,rock[1]])
+      for(const drift of [-latitudeDrift,latitudeDrift])for(let step=0;step<48;step++) {
+        const point=workerOrbitPoint(radius,latitudes[index%slots]+drift,step*Math.PI/24,nod,lean);
+        visit(point.x,point.y,point.z);
+      }
   }
 
   function createSpeakerState(paletteOptions, reducedMotion=false,clock=()=>performance.now()) {
@@ -968,7 +1521,7 @@ Claude Code</span><small>Silent</small></div>
         uniforms:Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)])),
         glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
         nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits),uniformCopies,objectCopies,
-        updatedAt:performance.now()};
+        updatedAt:performance.now(),orbitClock:0,orbitPace:{value:0,speed:0},view:'',reach:0};
       helpers.push(helper);workers.set(id,helper);return helper;
     }
     // One reusable sleeve joins the two code surfaces until its waist closes.
@@ -1053,7 +1606,12 @@ Claude Code</span><small>Silent</small></div>
     for(const object of [neckMask,neckGlow,neckGlyphs]){object.frustumCulled=false;neckRoot.add(object);}
     const axis=new THREE.Vector3(),side=new THREE.Vector3(),up=new THREE.Vector3(),forward=new THREE.Vector3(0,0,1);
     const energyKeys=['uPulse','uFlow','uSpark','uSpikeEnergy','uNucleusPulse'];
-    let suppressMainSpeech=false,activeHelper=null,orbitClock=0;
+    let suppressMainSpeech=false,activeHelper=null;
+    // Critically damped easing: exact for any frame length, with no jump in speed.
+    function ease(state,target,stiffness,seconds) {
+      const offset=state.value-target,pull=(state.speed+stiffness*offset)*seconds,fade=Math.exp(-stiffness*seconds);
+      state.value=target+(offset+pull)*fade;state.speed=(state.speed-stiffness*pull)*fade;
+    }
     function begin(role,id,offset=0,identity) {
       offset=Number.isFinite(offset)?Math.max(0,offset):0;
       suppressMainSpeech=role==='helper';
@@ -1071,17 +1629,21 @@ Claude Code</span><small>Silent</small></div>
       helper.state.begin('helper',workerId,'#'+uniforms.uColor.value.getHexString(),offset);
       activeHelper=helper;
     }
-    let lastUpdate=performance.now();
+    let lastUpdate=performance.now(),workerFit=null,shellClock=0;
+    const shellPace={value:1,speed:0};
     function update() {
-      const now=performance.now(),elapsed=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
-      if(!reduced&&$('motion').checked)orbitClock+=elapsed;
+      const now=performance.now(),frameSeconds=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
+      const orbitMotion=!reduced&&$('motion').checked;
+      // The lanes' shared rocking pauses with a speaking worker, so that worker holds truly still.
+      const rocking=shellPace.value;
+      ease(shellPace,activeHelper?0:1,activeHelper?9:3.5,frameSeconds);
+      if(activeHelper&&shellPace.value<.002){shellPace.value=0;shellPace.speed=0;}
+      if(orbitMotion)shellClock+=frameSeconds*(rocking+shellPace.value)/2;
       const mainColor='#'+uniforms.uColor.value.getHexString();
       const envelope=workerSurfaceRadius({morph:uniforms.uMorph.value,response:$('response').value/100,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value});
-      const mainRadius=envelope*1.1;
-      const birthRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,
-        response:suppressMainSpeech?0:Math.max(uniforms.uPulse.value,uniforms.uFlow.value,uniforms.uSpark.value),
-        spikeEnergy:suppressMainSpeech?0:uniforms.uSpikeEnergy.value,
+      // Lanes clear the resting body. Following live speech shoved every worker on each syllable.
+      const mainRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,response:0,spikeEnergy:0,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value})*1.1;
       let forming=null;
       const pendingBirth=helpers.find(helper=>helper.state.present&&helper.state.progress===0&&(helper.state.idleUntil===null||helper.state.idleUntil>now))||null;
@@ -1095,6 +1657,12 @@ Claude Code</span><small>Silent</small></div>
         if(transition===helper&&!moving)transition=pendingBirth!==helper&&pendingBirth?.state.present?pendingBirth:null;
         if(!transition&&moving)transition=helper;
         helper.state.ensureContrast(mainColor);
+        // A speaking worker eases to a halt where it is, then eases back up to its flying pace.
+        // Frame time, not this body's own elapsed time: begin() restarts that mid-frame, which skipped a step.
+        const flying=helper!==activeHelper&&helper.state.present,pace=helper.orbitPace,before=pace.value;
+        ease(pace,flying?1:0,flying?3.5:9,frameSeconds);
+        if(!flying&&pace.value<.002){pace.value=0;pace.speed=0;}
+        if(orbitMotion)helper.orbitClock+=frameSeconds*(before+pace.value)/2;
         if(!forming&&helper.state.progress>0&&helper.state.progress<1)forming=helper;
         for(const [original,copy] of helper.uniformCopies) {
           if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
@@ -1105,18 +1673,58 @@ Claude Code</span><small>Silent</small></div>
         if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
       }
       const division=forming?.state.division;
-      const consoleOffset=innerWidth>=980&&(!$('activityPanel').hidden||!$('claudeActivityPanel').hidden)?.85:0;
+      const consoleWidth=innerWidth>=980&&['activityPanel','claudeActivityPanel','antigravityActivityPanel','grokActivityPanel'].some(id=>$(id)&&!$(id).hidden)?Math.min(330,Math.max(260,innerWidth*.28))+36:0;
+      const halfHeight=Math.tan(THREE.MathUtils.degToRad(16));
+      const panelFraction=consoleWidth/innerWidth,viewHalfWidth=halfHeight*camera.aspect;
+      const horizontal=viewHalfWidth*(1-panelFraction);
+      const centerOffset=z=>panelFraction*z*viewHalfWidth;
+      const consoleOffset=centerOffset(camera.position.z);
       root.position.set(consoleOffset,0,0);
       const stretch=.10*(division?.stretch||0);
       root.scale.set(1-stretch*.45,1+stretch,1-stretch*.25);
-      let lastVisibleIndex=-1;
       for(const helper of helpers) {
-        const point=workerOrbitPosition(helper.index,orbitClock,helper.state.progress,mainRadius,true,birthRadius);
+        const point=workerOrbitPosition(helper.index,helper.orbitClock,helper.state.progress,mainRadius,true,shellClock);
         helper.root.position.set(root.position.x+point.x,root.position.y+point.y,root.position.z+point.z);
         const scale=Math.min(.45,WORKER_ORBIT.helperRadius/envelope)*(.04+.96*helper.state.division.growth);
         helper.root.scale.setScalar(scale);helper.root.visible=helper.state.progress>0;
-        if(helper.root.visible)lastVisibleIndex=Math.max(lastVisibleIndex,helper.index);
         helper.uniforms.uModelScale.value=scale;
+      }
+      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
+      const speechDistance=camera.position.z,body=WORKER_ORBIT.helperRadius;
+      // Camera distance at which a body at this point stays inside the view and clear of the activity column.
+      const distanceFor=(x,y,z)=>Math.max(z+(Math.abs(y)+body)/halfHeight,
+        (x+body+viewHalfWidth*z)/horizontal,
+        (body-x-(2*panelFraction-1)*viewHalfWidth*z)/horizontal,
+        z+body+camera.near);
+      // Frame whole lanes, not momentary positions: the present-position fit resized and shifted
+      // every worker whenever any one of them neared an edge. Present positions remain a floor.
+      const view=[mainRadius,viewHalfWidth,panelFraction].join();
+      let lanes=0,present=0;
+      for(const helper of helpers)if(helper.root.visible) {
+        if(helper.view!==view) {
+          helper.view=view;helper.reach=0;
+          workerOrbitReach(helper.index,mainRadius,(x,y,z)=>{helper.reach=Math.max(helper.reach,distanceFor(x,y,z));});
+        }
+        lanes=Math.max(lanes,helper.reach);
+        const p=helper.root.position;
+        present=Math.max(present,distanceFor(p.x-root.position.x,p.y,p.z));
+      }
+      const visible=lanes>0;
+      if(!visible)workerFit=null;
+      else if(workerFit===null||reduced)workerFit={value:lanes,speed:0};
+      else ease(workerFit,lanes,lanes>workerFit.value?7:3,frameSeconds);
+      let fitted=speechDistance;
+      if(visible)fitted=Math.max(fitted,workerFit.value,present)*1.04;
+      // Contract only the satellites into the current view. Moving them toward
+      // the camera by the same ratio preserves their projected orbit and size.
+      const foreground=.5,renderScale=foreground*speechDistance/fitted;
+      for(const helper of helpers)if(helper.root.visible) {
+        helper.root.position.x=root.position.x*foreground+(helper.root.position.x-root.position.x)*renderScale;
+        helper.root.position.y*=renderScale;
+        helper.root.position.z=speechDistance*(1-foreground)+helper.root.position.z*renderScale;
+        helper.root.scale.multiplyScalar(renderScale);
+        helper.uniforms.uModelScale.value=helper.root.scale.x;
+        helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value*renderScale;
       }
       neckRoot.visible=!!division&&division.neck>0;
       if(neckRoot.visible) {
@@ -1134,23 +1742,7 @@ Claude Code</span><small>Silent</small></div>
         neckUniforms.uDaughterColor.value.copy(forming.uniforms.uColor.value);
         neckUniforms.uDaughterHighlight.value.copy(forming.uniforms.uHighlight.value);
       }
-      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
-      if(lastVisibleIndex>=0) {
-        const metrics=workerOrbitMetrics(mainRadius),lastBand=Math.floor(lastVisibleIndex/WORKER_ORBIT.slots);
-        const radius=metrics.radius+lastBand*metrics.band+WORKER_ORBIT.radialDrift,body=WORKER_ORBIT.helperRadius;
-        const halfHeight=Math.tan(THREE.MathUtils.degToRad(16)),horizontal=halfHeight*camera.aspect;
-        let fitted=Math.max(radius*Math.sqrt(1+1/(horizontal*horizontal))+body*(1+1/horizontal)+Math.abs(consoleOffset)/horizontal,
-          radius+body+(body+WORKER_ORBIT.depthDrift+.8)/halfHeight);
-        for(const helper of helpers)if(helper.root.visible&&helper.state.progress<1) {
-          const p=helper.root.position;
-          fitted=Math.max(fitted,p.z+body+Math.max((Math.abs(p.x)+body)/horizontal,(Math.abs(p.y)+body+.8)/halfHeight));
-        }
-        camera.position.z=Math.max(camera.position.z,fitted);
-        const far=Math.max(40,camera.position.z+radius+body+10);
-        if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
-        uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
-        for(const helper of helpers)helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value;
-      } else if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
+      if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
       scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
     }
     function depthPass(depth) {
@@ -1769,6 +2361,8 @@ function planSubtitle(text, buffer) {
   }
   function showActivity(open) {setActivityOpen('',open);}
   function showClaudeActivity(open) {setActivityOpen('claude',open);}
+  function showAntigravityActivity(open) {setActivityOpen('antigravity',open);}
+  function showGrokActivity(open) {setActivityOpen('grok',open);}
   function createActivityConsole({prefix='',name='Codex',color=null,api}) {
     const get=id=>$(prefix?prefix+id[0].toUpperCase()+id.slice(1):id);
     const panel=get('activityPanel'),log=get('activityLog'),menu=get('activitySession'),followButton=get('followActivity');
@@ -1800,6 +2394,7 @@ function planSubtitle(text, buffer) {
       meta.textContent=[time,entry.toolName||({commentary:name,final:'Reply',tool:'Tool'}[entry.kind]||name),entry.status].filter(Boolean).join(' · ');
       const body=document.createElement('span');body.className='activity-text';
       const text=String(entry.text||'').slice(0,12000);body.setAttribute('aria-label',text);
+      row.dataset.text=text;row.dataset.status=entry.status||'';
       row.append(meta,body);log.append(row);rows.set(entry.id,row);
       if(!animate||reduced||panel.hidden||!following||arrivals.length>96)body.textContent=text;
       else {
@@ -1832,7 +2427,19 @@ function planSubtitle(text, buffer) {
       for(const [id,row] of rows)if(!ids.has(id)){row.remove();rows.delete(id);}
       if(entries.length)log.querySelector('.activity-empty')?.remove();
       const scrollBefore=log.scrollTop,heightBefore=log.scrollHeight;
-      for(const entry of entries)if(!rows.has(entry.id))append(entry,!initial);
+      for(const entry of entries) {
+        const row=rows.get(entry.id),text=String(entry.text||'').slice(0,12000);
+        if(!row)append(entry,!initial);
+        else if(row.dataset.text!==text||row.dataset.status!==(entry.status||'')) {
+          settle();
+          const body=row.querySelector('.activity-text');
+          body.textContent=text;body.setAttribute('aria-label',text);
+          const meta=row.querySelector('.activity-meta');
+          const date=new Date(entry.timestamp),time=Number.isFinite(date.getTime())?date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+          meta.textContent=[time,entry.toolName||name,entry.status].filter(Boolean).join(' · ');
+          row.dataset.text=text;row.dataset.status=entry.status||'';
+        }
+      }
       if(!entries.length&&!log.querySelector('.activity-empty')){
         const empty=document.createElement('p');empty.className='activity-empty';empty.textContent=`Waiting for new ${name} activity…`;log.append(empty);
       }
@@ -1882,10 +2489,22 @@ function planSubtitle(text, buffer) {
     selectActivitySession:activityBridge.selectClaudeActivitySession,
     clearActivity:activityBridge.clearClaudeActivity,
   }});
+  const antigravityActivityConsole=createActivityConsole({prefix:'antigravity',name:'Antigravity',color:'#a78bfa',api:activityBridge&&{
+    getActivity:activityBridge.getAntigravityActivity,
+    onActivity:activityBridge.onAntigravityActivity,
+    selectActivitySession:activityBridge.selectAntigravityActivitySession,
+    clearActivity:activityBridge.clearAntigravityActivity,
+  }});
+  const grokActivityConsole=createActivityConsole({prefix:'grok',name:'Grok',color:'#d7e1eb',api:activityBridge&&{
+    getActivity:activityBridge.getGrokActivity,
+    onActivity:activityBridge.onGrokActivity,
+    selectActivitySession:activityBridge.selectGrokActivitySession,
+    clearActivity:activityBridge.clearGrokActivity,
+  }});
 
 
     const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,controlsOpen:false,activityOpen:true,claudeActivityOpen:true};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
     const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
@@ -1915,6 +2534,8 @@ function planSubtitle(text, buffer) {
       else if(key==='controlsOpen')showControls(value);
       else if(key==='activityOpen'&&typeof showActivity==='function')showActivity(value);
       else if(key==='claudeActivityOpen'&&typeof showClaudeActivity==='function')showClaudeActivity(value);
+      else if(key==='antigravityActivityOpen'&&typeof showAntigravityActivity==='function')showAntigravityActivity(value);
+      else if(key==='grokActivityOpen'&&typeof showGrokActivity==='function')showGrokActivity(value);
     }
     function hydrate(saved) {
       const loaded={...defaults,...validPatch(saved)};
@@ -1990,6 +2611,8 @@ function planSubtitle(text, buffer) {
       else if(id==='toggleControls')void save({controlsOpen:!$('controlsPanel').hidden});
       else if(id==='toggleActivity')void save({activityOpen:!$('activityPanel').hidden});
       else if(id==='claudeToggleActivity')void save({claudeActivityOpen:!$('claudeActivityPanel').hidden});
+      else if(id==='antigravityToggleActivity')void save({antigravityActivityOpen:!$('antigravityActivityPanel').hidden});
+      else if(id==='grokToggleActivity')void save({grokActivityOpen:!$('grokActivityPanel').hidden});
     });
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape')queueMicrotask(()=>void save({controlsOpen:!$('controlsPanel').hidden}));
@@ -2044,6 +2667,8 @@ function planSubtitle(text, buffer) {
     if(speaking&&actx)subtitleFlight.update(actx.currentTime);
     activityConsole.update(performance.now()/1000);
     claudeActivityConsole.update(performance.now()/1000);
+    antigravityActivityConsole.update(performance.now()/1000);
+    grokActivityConsole.update(performance.now()/1000);
     if(++frameNumber%3===0)for(const [key] of METERS) {
       meterEls[key].bar.style.transform=`scaleX(${signal[key].toFixed(3)})`;
       meterEls[key].v.textContent=signal[key].toFixed(2);
@@ -2129,7 +2754,7 @@ function planSubtitle(text, buffer) {
       showError('');
       void loadPlayback().catch(()=>{});
       void visualizerControls.reconnect();
-      for(const panel of [activityConsole,claudeActivityConsole])void panel.refresh();
+      for(const panel of [activityConsole,claudeActivityConsole,antigravityActivityConsole,grokActivityConsole])void panel.refresh();
     });
     $('openDashboard').addEventListener('click',()=>void bridge.openDashboard());
     addEventListener('beforeunload',()=>{++liveTicket;playbackState='idle';unsubscribe();stop(true);void actx?.close();});

@@ -46,11 +46,18 @@ the extra attempt is consumed durably before dialing, including cancellation.
 Recognition stays gated during Piper output, then normal always-listening
 re-arms to capture the availability answer.
 
-The availability question is fixed local speech, with no LLM request. Once the
-approved participant is detected, it takes priority over ordinary readback.
-Interrupted replies keep their original place and resume after the call
-conversation finishes. Ordinary playback stays held while you answer; active
-dictation is allowed to finish before the question speaks.
+The availability question is fixed local speech, with no LLM request. While the
+phone rings, Piper synthesizes "Hey, are you busy?" and compiles the player in a
+pre-armed process. It plays only after an exact `play` line from the matching
+gated speech request. Matching includes text, Piper executable, voice, output
+device, volume and parent; a mismatch uses the normal cold path. The prepared
+greeting is discarded when the call flow ends, when the runtime stops or after
+a 90-second TTL; `stopSpeech` does not touch it. Once the approved participant
+is detected, the question takes priority over ordinary readback. Interrupted
+replies keep their original place and resume after the call conversation
+finishes. Ordinary playback stays held while you answer; active dictation is
+allowed to finish before the question speaks. Saying "hello?" on answering can
+therefore delay the greeting until that capture ends.
 
 Call mode needs spoken commands, spoken feedback and always-listening enabled.
 If speech is unavailable, delivery uses messages. Answers exceeding the existing
@@ -66,11 +73,26 @@ connection alone cannot trigger the greeting. Unsupported or ambiguous layouts
 remain unverified. Status includes `callStatus` and a bounded `callReason` code so
 an answer-detection failure is not hidden behind a later message-delivery failure.
 The same call is checked again before speech starts and while the conversation
-continues. Losing verification cancels notification speech and uses the message
-route. Visible ringing controls and a deafened recipient also prevent playback.
+continues. A warm, read-only `observe` PowerShell helper starts while the DM opens
+and serves repeated status requests. Each request resets its state and performs
+a fresh FindAll; snapshots are never reused. Reads still hold the shared
+desktop/clipboard lock. The observer never invokes controls, focus, keys or
+clipboard. Ring polls use 250 ms spacing while it is alive, otherwise 750 ms.
+Observer failures fall back to one-shot reads; a request timeout returns the
+same `unavailable` result as a one-shot timeout. Answered calls retain the
+observer for conversation checks and release it when the call flow ends.
+The observer also exits on EOF, `exit`, a 120-second idle timeout, a
+2,000-request cap or a changed Discord window. Approved-participant proof,
+`confirm_answer`, the fresh playback gate immediately before speech, monitoring,
+token pinning and sender/channel checks remain unchanged. Losing verification
+cancels notification speech and uses the message route. Visible ringing controls
+and a deafened recipient also prevent playback.
 `callTimeline` retains up to 32 state transitions and speech-phase timestamps,
-without contact details. Detection is polled desktop evidence, so it cannot prove
-phone audibility or detect a physical hangup instantly.
+without contact details. Its `greeting_audio` phase is stamped at the greeting's
+Piper `playing` event, matched to its `ready` text, so status shows detected
+answer-to-local-voice time as well as the playback gate. Detection is polled
+desktop evidence, so it cannot prove phone audibility or detect a physical
+hangup instantly.
 
 Missed calls use the actual Discord composer: paste the complete message part,
 wait briefly for its exact contents, submit with Enter, and check for a new visible
@@ -83,7 +105,12 @@ needs confirmation before `sentParts` advances. Status adds `messageStatus`,
 Draft, identity and receipt failures also show an attention notice. An uncertain
 submission stays held for review and never retries automatically.
 
-Local Piper playback success does not establish phone audibility. The Away return
+Local Piper playback success does not establish phone audibility. Live audibility
+and timing of the November 14, 2026 latency change remain unverified. The requested
+test refused at `verify_sender` because Discord exposed only 26 accessibility
+elements, without its account panel, DM list or composer. The HEAD helper failed
+identically; no call was placed and no DM was sent. The next safe check is one
+approved live call once Discord shows its normal view. The Away return
 path still needs Voicemeeter's Piper input routed to B/B1 and that output selected
 as Discord's microphone; follow the [Away audio setup](USER_MANUAL.md#away-setup-phone-voice-through-a-discord-call).
 

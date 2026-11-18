@@ -1,0 +1,33 @@
+{
+  "name": "openwhispr-iphone-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node scripts/build-visualizer.mjs && vite --host 127.0.0.1 --port 5187 --strictPort",
+    "build": "node scripts/build-visualizer.mjs && tsc --noEmit && vite build",
+    "test": "node --test test/*.mjs test/*.test.ts",
+    "package:ios": "npm run build && node scripts/package-ios.mjs",
+    "gateway": "node gateway/cli.mjs serve",
+    "gateway:pair": "node gateway/cli.mjs pair",
+    "gateway:devices": "node gateway/cli.mjs devices",
+    "gateway:revoke": "node gateway/cli.mjs revoke",
+    "preview": "vite preview --host 127.0.0.1 --port 5187 --strictPort",
+    "doctor": "node scripts/doctor.mjs",
+    "ios:add": "node scripts/ios.mjs add",
+    "ios:sync": "npm run build && node scripts/ios.mjs sync",
+    "ios:open": "node scripts/ios.mjs open"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.6.0",
+    "@capacitor/ios": "8.6.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.6"
+  }
+}

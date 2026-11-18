@@ -12,6 +12,8 @@ const path = require("path");
 const {
   extractFinalAssistantText,
   extractFinalAssistantTextFromContent,
+  extractFinalAssistantReply,
+  cursorEventId,
 } = require("../src/helpers/cursorTranscript");
 
 const REQUEST_TIMEOUT_MS = 4000;
@@ -33,12 +35,13 @@ function readStdin() {
   });
 }
 
-async function extractStableFinalAssistantText(transcriptPath) {
-  let previous = extractFinalAssistantText(transcriptPath);
+async function extractStableFinalAssistantReply(transcriptPath, sessionId) {
+  let previous = extractFinalAssistantReply(transcriptPath, sessionId);
   for (let attempt = 0; attempt < TRANSCRIPT_STABILITY_MAX_ATTEMPTS; attempt++) {
     await sleep(TRANSCRIPT_STABILITY_INTERVAL_MS);
-    const current = extractFinalAssistantText(transcriptPath);
-    if (current === previous) return current;
+    const current = extractFinalAssistantReply(transcriptPath, sessionId);
+    if (current.text === previous.text && current.sourceEventId === previous.sourceEventId)
+      return current;
     previous = current;
   }
   return previous;
@@ -103,6 +106,35 @@ async function postReadback(config, text, metadata = {}) {
   }
 }
 
+async function buildReadbackRequest(
+  payload,
+  { findTranscript = findTranscriptByConversationId } = {}
+) {
+  const status = String(payload?.status || "").toLowerCase();
+  if (status && status !== "completed") return null;
+
+  const fromPayload = typeof payload?.text === "string" ? payload.text.trim() : "";
+  const transcriptPath = payload?.transcript_path || findTranscript(payload?.conversation_id);
+  const sessionId =
+    payload?.conversation_id || (transcriptPath ? path.basename(transcriptPath, ".jsonl") : "");
+  const fromTranscript = transcriptPath
+    ? await extractStableFinalAssistantReply(transcriptPath, sessionId)
+    : { text: "", sourceEventId: "" };
+  const text = fromTranscript.text || fromPayload;
+  if (!text) return null;
+  // A transcript-backed hook must share the watcher's identity. When a legacy
+  // transcript has no message/generation ID, retain their common legacy fallback.
+  const sourceEventId =
+    fromTranscript.sourceEventId ||
+    (!transcriptPath ? cursorEventId(sessionId, "generation", payload?.generation_id) : "");
+  return {
+    text,
+    sessionId,
+    project: payload?.workspace_roots?.[0] || "",
+    ...(sourceEventId ? { sourceEventId } : {}),
+  };
+}
+
 async function main() {
   const stdin = await readStdin();
   let payload;
@@ -111,24 +143,14 @@ async function main() {
   } catch {
     payload = {};
   }
-
-  const status = String(payload?.status || "").toLowerCase();
-  if (status && status !== "completed") return;
-
-  const fromPayload = typeof payload?.text === "string" ? payload.text.trim() : "";
-  const transcriptPath =
-    payload?.transcript_path || findTranscriptByConversationId(payload?.conversation_id);
-  const fromTranscript = transcriptPath ? await extractStableFinalAssistantText(transcriptPath) : "";
-  const text = fromTranscript || fromPayload;
-  if (!text) return;
+  const request = await buildReadbackRequest(payload);
+  if (!request) return;
 
   const bridgeConfig = readBridgeConfig();
   if (!bridgeConfig) return;
 
-  await postReadback(bridgeConfig, text, {
-    sessionId: payload.conversation_id || (transcriptPath ? path.basename(transcriptPath, ".jsonl") : ""),
-    project: payload.workspace_roots?.[0] || "",
-  });
+  const { text, ...metadata } = request;
+  await postReadback(bridgeConfig, text, metadata);
 }
 
 if (require.main === module) {
@@ -138,6 +160,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  buildReadbackRequest,
   extractFinalAssistantText,
   extractFinalAssistantTextFromContent,
 };

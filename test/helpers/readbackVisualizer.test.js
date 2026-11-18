@@ -7,10 +7,13 @@ const { EventEmitter } = require("node:events");
 const { wavHeader } = require("./harness/wavFixtures");
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-function harness() {
+function harness({ savedWindowState = null, workAreas = [] } = {}) {
   const handlers = new Map(),
     windows = [],
     reads = [];
+  const windowSaves = [];
+  const timers = new Map();
+  let nextTimer = 0;
   let listener,
     unsubscribed = false,
     dashboardOpens = 0;
@@ -19,6 +22,13 @@ function harness() {
     constructor(options) {
       super();
       this.options = options;
+      this.normalBounds = {
+        x: options.x ?? 20,
+        y: options.y ?? 30,
+        width: options.width,
+        height: options.height,
+      };
+      this.maximized = false;
       this.destroyed = false;
       this.sent = [];
       this.webContents = new EventEmitter();
@@ -34,6 +44,16 @@ function harness() {
     }
     isMinimized() {
       return false;
+    }
+    isMaximized() {
+      return this.maximized;
+    }
+    getNormalBounds() {
+      return { ...this.normalBounds };
+    }
+    maximize() {
+      this.maximized = true;
+      this.emit("maximize");
     }
     show() {
       this.shown = true;
@@ -74,6 +94,19 @@ function harness() {
     claudeActivity.cleared = true;
   };
   const settings = { palette: "nyx" };
+  const agentFeeds = Object.fromEntries(
+    ["antigravity", "grok"].map((name) => {
+      const feed = new EventEmitter();
+      feed.snapshot = () => ({ sequence: 2, entries: [], selectedSessionId: null });
+      feed.selectSession = (id) => {
+        feed.selected = id;
+      };
+      feed.clear = () => {
+        feed.cleared = true;
+      };
+      return [name, feed];
+    })
+  );
   const dashboard = new Window({});
   const mocks = {
     "node:path": path,
@@ -84,6 +117,7 @@ function harness() {
     electron: {
       app,
       BrowserWindow: Window,
+      screen: { getAllDisplays: () => workAreas.map((workArea) => ({ workArea })) },
       ipcMain: {
         handle: (channel, callback) => handlers.set(channel, callback),
         removeHandler: (channel) => handlers.delete(channel),
@@ -107,12 +141,38 @@ function harness() {
         return this.snapshot();
       }
     },
+    "./visualizerWindowState": {
+      fitBounds: require("../../src/helpers/visualizerWindowState").fitBounds,
+      VisualizerWindowState: class {
+        load() {
+          return savedWindowState;
+        }
+        save(state) {
+          savedWindowState = JSON.parse(JSON.stringify(state));
+          windowSaves.push(savedWindowState);
+          return true;
+        }
+      },
+    },
     "./codexActivity": { codexActivity: activity },
     "./claudeActivity": { claudeActivity },
+    "./antigravityActivity": { antigravityActivity: agentFeeds.antigravity },
+    "./grokActivity": { grokActivity: agentFeeds.grok },
     "./workspaceDashboards": class {
       open(...args) {
         workspaceOpens.push(args);
         return Promise.resolve({ success: true });
+      }
+    },
+    "./teamMixBridge": class {
+      get(runId) {
+        return Promise.resolve({ success: true, mix: { scope: runId ? "run" : "global" } });
+      }
+      runs() {
+        return Promise.resolve({ success: true, runs: [] });
+      }
+      save() {
+        return Promise.resolve({ success: true, mix: { scope: "global" } });
       }
     },
   };
@@ -123,6 +183,12 @@ function harness() {
       module,
       __dirname: path.resolve(__dirname, "../../src/helpers"),
       Buffer,
+      setTimeout: (callback, delay) => {
+        const id = ++nextTimer;
+        timers.set(id, { callback, delay });
+        return id;
+      },
+      clearTimeout: (id) => timers.delete(id),
       require: (id) => {
         assert.ok(mocks[id], id);
         return mocks[id];
@@ -144,8 +210,17 @@ function harness() {
     app,
     activity,
     claudeActivity,
+    agentFeeds,
     settings,
     workspaceOpens,
+    timers,
+    windowSaves,
+    runTimers: () => {
+      for (const [id, { callback }] of [...timers]) {
+        timers.delete(id);
+        callback();
+      }
+    },
     event: (event) => listener(event),
     get unsubscribed() {
       return unsubscribed;
@@ -155,6 +230,64 @@ function harness() {
     },
   };
 }
+
+test("visualizer restores a saved secondary-display window and its maximized state", async () => {
+  const h = harness({
+    savedWindowState: { x: -1500, y: 200, width: 800, height: 600, maximized: true },
+    workAreas: [{ x: -1920, y: 0, width: 1920, height: 1080 }],
+  });
+  assert.equal((await h.visualizer.open({ focus: false })).success, true);
+  const window = h.visualizer.window;
+  assert.equal(window.options.x, -1500);
+  assert.equal(window.options.y, 200);
+  assert.equal(window.options.width, 800);
+  assert.equal(window.options.height, 600);
+  assert.equal(window.maximized, true);
+  h.runTimers();
+  assert.deepEqual(h.windowSaves, [{ x: -1500, y: 200, width: 800, height: 600, maximized: true }]);
+  h.visualizer.dispose();
+});
+
+test("visualizer recenters when its saved monitor is removed", async () => {
+  const h = harness({
+    savedWindowState: { x: -1500, y: 200, width: 800, height: 600, maximized: false },
+    workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }],
+  });
+  await h.visualizer.open();
+  assert.equal(h.visualizer.window.options.x, undefined);
+  assert.equal(h.visualizer.window.options.y, undefined);
+  assert.equal(h.visualizer.window.options.width, 800);
+  h.visualizer.dispose();
+});
+
+test("visualizer debounces normal bounds, flushes on close and cancels destroyed-window timers", async () => {
+  const h = harness();
+  await h.visualizer.open();
+  const window = h.visualizer.window;
+  window.normalBounds = { x: 100, y: 80, width: 900, height: 700 };
+  window.emit("move");
+  window.emit("resize");
+  window.maximize();
+  assert.equal(h.timers.size, 1);
+  assert.equal([...h.timers.values()][0].delay, 500);
+  assert.equal(h.windowSaves.length, 0);
+  h.runTimers();
+  assert.deepEqual(h.windowSaves, [{ x: 100, y: 80, width: 900, height: 700, maximized: true }]);
+  window.maximized = false;
+  window.emit("unmaximize");
+  window.emit("close");
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.windowSaves.length, 2);
+  assert.equal(h.windowSaves[1].maximized, false);
+  window.destroy();
+  assert.equal(h.visualizer.window, null);
+  await h.visualizer.open();
+  h.visualizer.window.emit("move");
+  assert.equal(h.timers.size, 1);
+  h.visualizer.window.destroy();
+  assert.equal(h.timers.size, 0);
+  h.visualizer.dispose();
+});
 
 test("the visualizer opens one local sandboxed window and rejects foreign IPC and subframes", async () => {
   const h = harness();
@@ -207,6 +340,36 @@ test("workspace dashboard shortcuts accept only the visualizer main frame and ex
   assert.equal(h.handlers.has("readback-visualizer-workspace-dashboard"), false);
 });
 
+test("team mix IPC accepts only the visualizer main frame with exact argument counts", async () => {
+  const h = harness();
+  await h.visualizer.open();
+  const win = h.visualizer.window;
+  const own = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  const get = h.handlers.get("readback-visualizer-team-mix");
+  const runs = h.handlers.get("readback-visualizer-team-mix-runs");
+  const save = h.handlers.get("readback-visualizer-team-mix-save");
+  for (const event of [{ sender: h.dashboard.webContents }, { ...own, senderFrame: {} }]) {
+    assert.equal((await get(event)).success, false);
+    assert.equal((await runs(event)).success, false);
+    assert.equal((await save(event, { preset: "code" })).success, false);
+  }
+  assert.equal((await get(own, "run", "extra")).success, false);
+  assert.equal((await runs(own, "extra")).success, false);
+  assert.equal((await save(own)).success, false);
+  assert.deepEqual(await get(own), { success: true, mix: { scope: "global" } });
+  assert.deepEqual(await get(own, "run-1"), { success: true, mix: { scope: "run" } });
+  assert.equal((await runs(own)).success, true);
+  assert.equal((await save(own, { preset: "code" })).success, true);
+  h.app.emit("before-quit");
+  for (const channel of [
+    "readback-visualizer-team-mix",
+    "readback-visualizer-team-mix-runs",
+    "readback-visualizer-team-mix-save",
+  ]) {
+    assert.equal(h.handlers.has(channel), false);
+  }
+});
+
 test("Claude activity has its own guarded IPC, sequence and lifetime without touching Codex or playback", async () => {
   const h = harness();
   await h.visualizer.open();
@@ -240,6 +403,27 @@ test("Claude activity has its own guarded IPC, sequence and lifetime without tou
   assert.equal(h.activity.listenerCount("changed"), 0);
   assert.equal(h.handlers.size, 0);
 });
+
+for (const name of ["antigravity", "grok"]) {
+  test(`${name} activity rejects foreign IPC and releases its own subscription`, async () => {
+    const h = harness();
+    await h.visualizer.open();
+    const win = h.visualizer.window,
+      own = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    for (const action of ["state", "select", "clear"]) {
+      const handler = h.handlers.get(`readback-visualizer-${name}-activity-${action}`);
+      assert.equal(handler({ ...own, senderFrame: {} }, "foreign"), null);
+      assert.equal(handler({ sender: h.dashboard.webContents }, "foreign"), null);
+    }
+    h.handlers.get(`readback-visualizer-${name}-activity-select`)(own, "selected");
+    assert.equal(h.agentFeeds[name].selected, "selected");
+    h.agentFeeds[name].emit("changed", h.agentFeeds[name].snapshot());
+    assert.equal(win.sent.at(-1).channel, `readback-visualizer-${name}-activity`);
+    assert.equal(h.activity.selected, undefined);
+    h.visualizer.dispose();
+    assert.equal(h.agentFeeds[name].listenerCount("changed"), 0);
+  });
+}
 
 test("settings and silent activity IPC accept only the visualizer main frame and clean up subscriptions", async () => {
   const h = harness();
@@ -367,13 +551,23 @@ test("visualizer playback defaults absent or invalid speaker roles to main", asy
 test("helper visualizer snapshots retain stable identities while main and unsafe fields remain isolated", async () => {
   const h = harness();
   const first = {
-    type: "ready", id: 1, wavPath: "one.wav", durationMs: 1000, text: "First report",
-    speakerRole: "helper", speakerId: `helper:${"a".repeat(64)}`, speakerName: "Echo", speakerKind: "codex", helperSessionId: "private-session-id",
+    type: "ready",
+    id: 1,
+    wavPath: "one.wav",
+    durationMs: 1000,
+    text: "First report",
+    speakerRole: "helper",
+    speakerId: `helper:${"a".repeat(64)}`,
+    speakerName: "Echo",
+    speakerKind: "codex",
+    helperSessionId: "private-session-id",
   };
   h.event(first);
   first.speakerId = `helper:${"b".repeat(64)}`;
   first.speakerName = "Changed outside";
-  await flush(); h.reads[0](wavHeader()); await flush();
+  await flush();
+  h.reads[0](wavHeader());
+  await flush();
   h.event({ type: "playing", id: 1, startedAt: 1000 });
   const packet = h.visualizer.snapshot();
   assert.equal(packet.speakerId, `helper:${"a".repeat(64)}`);
@@ -382,13 +576,23 @@ test("helper visualizer snapshots retain stable identities while main and unsafe
   assert.equal(Object.hasOwn(packet, "helperSessionId"), false);
 
   h.event({ ...first, id: 2, speakerRole: "main", speakerName: "Spoofed helper" });
-  await flush(); h.reads[1](wavHeader()); await flush();
+  await flush();
+  h.reads[1](wavHeader());
+  await flush();
   h.event({ type: "playing", id: 2, startedAt: 2000 });
   for (const key of ["speakerId", "speakerName", "speakerKind"])
     assert.equal(Object.hasOwn(h.visualizer.snapshot(), key), false, key);
 
-  h.event({ ...first, id: 3, speakerId: "arbitrary", speakerName: "x".repeat(81), speakerKind: "unsafe kind" });
-  await flush(); h.reads[2](wavHeader()); await flush();
+  h.event({
+    ...first,
+    id: 3,
+    speakerId: "arbitrary",
+    speakerName: "x".repeat(81),
+    speakerKind: "unsafe kind",
+  });
+  await flush();
+  h.reads[2](wavHeader());
+  await flush();
   h.event({ type: "playing", id: 3, startedAt: 3000 });
   const invalid = h.visualizer.snapshot();
   assert.equal(invalid.speakerId, "helper:unknown");

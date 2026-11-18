@@ -103,33 +103,89 @@ function helperCompletionIdentity(metadata, entry) {
 class CodexReadbackWatcher {
   constructor() {
     this.watcher = null;
-    this.reader = new IncrementalJsonlReader({ readSessionMetadata: true });
+    this.reader = new IncrementalJsonlReader({ readSessionMetadata: true, maxFiles: 2048 });
     this.pendingTimers = new Map();
     this.helperReadbackTurns = new Set();
+    this.retryTimer = null;
+    this.retryDelayMs = 5000;
+    this.stopped = false;
+    this.generation = 0;
+  }
+
+  _scheduleStartRetry() {
+    if (this.stopped || this.retryTimer) return;
+    const delayMs = this.retryDelayMs;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (!this.stopped) this.start();
+    }, delayMs);
+    if (typeof this.retryTimer.unref === "function") this.retryTimer.unref();
+    this.retryDelayMs = Math.min(delayMs * 2, 60000);
+  }
+
+  _scheduleRead(filePath) {
+    if (this.stopped) return;
+    const generation = this.generation;
+    clearTimeout(this.pendingTimers.get(filePath));
+    this.pendingTimers.delete(filePath);
+    if (this.pendingTimers.size >= this.reader.maxFiles) {
+      const oldest = this.pendingTimers.keys().next().value;
+      clearTimeout(this.pendingTimers.get(oldest));
+      this.pendingTimers.delete(oldest);
+    }
+    const timer = setTimeout(() => {
+      if (this.pendingTimers.get(filePath) !== timer) return;
+      this.pendingTimers.delete(filePath);
+      if (!this.stopped && generation === this.generation) this._readNewContent(filePath);
+    }, 150);
+    timer.unref?.();
+    this.pendingTimers.set(filePath, timer);
   }
 
   start() {
     if (process.platform !== "win32" || this.watcher) return;
+    this.stopped = false;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
 
     const sessionsDir = getSessionsDir();
-    if (!fs.existsSync(sessionsDir)) {
-      debugLogger.debug(
-        "Codex readback watcher skipped: no sessions dir",
-        { sessionsDir },
-        "clipboard"
-      );
-      return;
-    }
-
     try {
-      this.watcher = fs.watch(
+      if (!fs.existsSync(sessionsDir)) {
+        debugLogger.debug(
+          "Codex readback watcher skipped: no sessions dir",
+          { sessionsDir },
+          "clipboard"
+        );
+        this._scheduleStartRetry();
+        return;
+      }
+      const generation = ++this.generation;
+      const watcher = fs.watch(
         sessionsDir,
         { recursive: true, persistent: false },
-        (_eventType, filename) => this._onChange(sessionsDir, filename)
+        (_eventType, filename) => {
+          if (!this.stopped && generation === this.generation)
+            this._onChange(sessionsDir, filename);
+        }
       );
-      this.watcher.on("error", (error) => {
+      this.watcher = watcher;
+      watcher.on("error", (error) => {
+        if (this.stopped || generation !== this.generation) return;
+        this.generation += 1;
+        this.watcher = null;
         debugLogger.warn("Codex readback watcher error", { error: error.message }, "clipboard");
+        try {
+          watcher.close();
+        } catch {
+          /* Already closed. */
+        }
+        for (const timer of this.pendingTimers.values()) clearTimeout(timer);
+        this.pendingTimers.clear();
+        this._scheduleStartRetry();
       });
+      this.retryDelayMs = 5000;
+      // Keep the existing offsets across a transport outage; never replay history.
+      for (const filePath of this.reader.files.keys()) this._scheduleRead(filePath);
       debugLogger.info(
         "Codex readback watcher started",
         {
@@ -145,12 +201,29 @@ class CodexReadbackWatcher {
         "clipboard"
       );
       this.watcher = null;
+      this._scheduleStartRetry();
     }
   }
 
   stop() {
-    this.watcher?.close();
+    this.stopped = true;
+    this.generation += 1;
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.retryDelayMs = 5000;
+    const watcher = this.watcher;
     this.watcher = null;
+    try {
+      watcher?.close();
+    } catch (error) {
+      debugLogger.warn(
+        "Codex readback watcher close failed",
+        { error: error.message },
+        "clipboard"
+      );
+    }
     for (const timer of this.pendingTimers.values()) clearTimeout(timer);
     this.pendingTimers.clear();
     this.reader.clear();
@@ -159,21 +232,12 @@ class CodexReadbackWatcher {
   }
 
   _onChange(sessionsDir, filename) {
-    if (!filename || !filename.toLowerCase().endsWith(".jsonl")) return;
-    const filePath = path.join(sessionsDir, filename);
-
-    // fs.watch fires multiple events per write burst; coalesce them.
-    clearTimeout(this.pendingTimers.get(filePath));
-    this.pendingTimers.delete(filePath);
-    if (this.pendingTimers.size >= this.reader.maxFiles) {
-      const oldest = this.pendingTimers.keys().next().value;
-      clearTimeout(this.pendingTimers.get(oldest));
-      this.pendingTimers.delete(oldest);
+    if (!filename) {
+      for (const filePath of this.reader.files.keys()) this._scheduleRead(filePath);
+      return;
     }
-    this.pendingTimers.set(
-      filePath,
-      setTimeout(() => this._readNewContent(filePath), 150)
-    );
+    if (!filename.toLowerCase().endsWith(".jsonl")) return;
+    this._scheduleRead(path.join(sessionsDir, filename));
   }
 
   _readNewContent(filePath) {

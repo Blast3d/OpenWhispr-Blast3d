@@ -15,6 +15,8 @@ const defaults = {
   controlsOpen: false,
   activityOpen: true,
   claudeActivityOpen: true,
+  antigravityActivityOpen: true,
+  grokActivityOpen: true,
 };
 
 function harness({ bridge, stored, storageError = false } = {}) {
@@ -35,9 +37,13 @@ function harness({ bridge, stored, storageError = false } = {}) {
       "controlsPanel",
       "activityPanel",
       "claudeActivityPanel",
+      "antigravityActivityPanel",
+      "grokActivityPanel",
       "toggleControls",
       "toggleActivity",
       "claudeToggleActivity",
+      "antigravityToggleActivity",
+      "grokToggleActivity",
       "settingsStatus",
       "vesper",
       "halcyon",
@@ -91,6 +97,12 @@ function harness({ bridge, stored, storageError = false } = {}) {
     },
     showClaudeActivity: (open) => {
       elements.claudeActivityPanel.hidden = !open;
+    },
+    showAntigravityActivity: (open) => {
+      elements.antigravityActivityPanel.hidden = !open;
+    },
+    showGrokActivity: (open) => {
+      elements.grokActivityPanel.hidden = !open;
     },
     queueMicrotask,
   };
@@ -267,6 +279,10 @@ test("palette and panel events save actual post-toggle state, including Escape",
   h.emit("click", "toggleActivity");
   h.elements.claudeActivityPanel.hidden = true;
   h.emit("click", "claudeToggleActivity");
+  h.elements.antigravityActivityPanel.hidden = true;
+  h.emit("click", "antigravityToggleActivity");
+  h.elements.grokActivityPanel.hidden = true;
+  h.emit("click", "grokToggleActivity");
   h.emit("keydown", "toggleControls", { key: "Escape" });
   h.elements.controlsPanel.hidden = true;
   await flush();
@@ -276,6 +292,8 @@ test("palette and panel events save actual post-toggle state, including Escape",
     { controlsOpen: true },
     { activityOpen: false },
     { claudeActivityOpen: false },
+    { antigravityActivityOpen: false },
+    { grokActivityOpen: false },
     { controlsOpen: false },
   ]);
 });

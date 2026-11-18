@@ -3451,7 +3451,35 @@ class IPCHandlers {
       return result;
     });
 
-    ipcMain.handle("speak-text", async (_event, text, options = {}) => {
+    ipcMain.handle("speak-text", async (event, text, options = {}) => {
+      const authorized = [
+        this.windowManager.mainWindow,
+        this.windowManager.controlPanelWindow,
+      ].some(
+        (win) =>
+          win &&
+          !win.isDestroyed() &&
+          event.sender === win.webContents &&
+          !!event.senderFrame &&
+          event.senderFrame === win.webContents.mainFrame
+      );
+      if (!authorized || typeof text !== "string")
+        return { success: false, error: "invalid_speech_request" };
+      const supplied = options && typeof options === "object" ? options : {};
+      // Executable, model and process ownership are main-process configuration.
+      options = {
+        ...normalizeSpeechSpeaker(supplied),
+        queue: supplied.queue === true,
+        interrupt: supplied.interrupt !== false,
+      };
+      if (
+        typeof supplied.piperOutputDevice === "string" &&
+        supplied.piperOutputDevice.length <= 512
+      )
+        options.piperOutputDevice = supplied.piperOutputDevice;
+      for (const key of ["rate", "volume", "timeoutMs"])
+        if (typeof supplied[key] === "number" && Number.isFinite(supplied[key]))
+          options[key] = supplied[key];
       // Queued readbacks speak in the voice of the inbox reply being read;
       // prompts and other unqueued speech keep the main voice.
       const reading = options?.queue === true ? handsFreeSession.readingSpeaker(text) : null;

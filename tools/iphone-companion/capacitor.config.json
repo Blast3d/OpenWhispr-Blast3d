@@ -1,0 +1,9 @@
+{
+  "appId": "com.openwhispr.companion.dev",
+  "appName": "OpenWhispr Companion",
+  "webDir": "dist",
+  "backgroundColor": "#080e12",
+  "ios": {
+    "contentInset": "never"
+  }
+}

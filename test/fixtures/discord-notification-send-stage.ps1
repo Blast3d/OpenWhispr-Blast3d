@@ -20,7 +20,11 @@ foreach ($name in @('Authorize', 'AssertComposerInput', 'DraftMatches', 'SubmitV
   if (-not $fn) { throw "Missing production function $name" }
   . ([scriptblock]::Create($fn.Extent.Text))
 }
-$payload = [Console]::In.ReadLine() | ConvertFrom-Json
+# Use the production stdin reader: Authorize waits on it with a timeout.
+$reader=$ast.Find({param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$script:stdin'},$true)
+if (-not $reader) { throw 'Missing production stdin reader' }
+. ([scriptblock]::Create($reader.Extent.Text))
+$payload = $script:stdin.ReadLine() | ConvertFrom-Json
 $script:entered = $false
 $script:sent = $false
 $script:stage = 'fixture'

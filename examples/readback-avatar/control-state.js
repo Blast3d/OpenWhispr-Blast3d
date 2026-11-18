@@ -1,5 +1,5 @@
   const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,controlsOpen:false,activityOpen:true,claudeActivityOpen:true};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
     const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
@@ -29,6 +29,8 @@
       else if(key==='controlsOpen')showControls(value);
       else if(key==='activityOpen'&&typeof showActivity==='function')showActivity(value);
       else if(key==='claudeActivityOpen'&&typeof showClaudeActivity==='function')showClaudeActivity(value);
+      else if(key==='antigravityActivityOpen'&&typeof showAntigravityActivity==='function')showAntigravityActivity(value);
+      else if(key==='grokActivityOpen'&&typeof showGrokActivity==='function')showGrokActivity(value);
     }
     function hydrate(saved) {
       const loaded={...defaults,...validPatch(saved)};
@@ -104,6 +106,8 @@
       else if(id==='toggleControls')void save({controlsOpen:!$('controlsPanel').hidden});
       else if(id==='toggleActivity')void save({activityOpen:!$('activityPanel').hidden});
       else if(id==='claudeToggleActivity')void save({claudeActivityOpen:!$('claudeActivityPanel').hidden});
+      else if(id==='antigravityToggleActivity')void save({antigravityActivityOpen:!$('antigravityActivityPanel').hidden});
+      else if(id==='grokToggleActivity')void save({grokActivityOpen:!$('grokActivityPanel').hidden});
     });
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape')queueMicrotask(()=>void save({controlsOpen:!$('controlsPanel').hidden}));

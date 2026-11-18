@@ -4,7 +4,12 @@ const path = require("path");
 const debugLogger = require("./debugLogger");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
-const { collectAssistantText, isSuccessfulTurnEnd } = require("./cursorTranscript");
+const {
+  collectAssistantText,
+  isSuccessfulTurnEnd,
+  assistantEventId,
+  cursorEventId,
+} = require("./cursorTranscript");
 const { IncrementalJsonlReader } = require("./incrementalJsonlReader");
 
 // Cursor writes every agent chat to JSONL under
@@ -133,9 +138,13 @@ class CursorReadbackWatcher {
         } catch {
           return;
         }
-        if (entry?.role === "user" || entry?.type === "user") state.assistantText = "";
+        if (entry?.role === "user" || entry?.type === "user") {
+          state.assistantText = "";
+          state.assistantEventId = "";
+        }
         const text = collectAssistantText(entry);
         if (text) {
+          state.assistantEventId = assistantEventId(entry, path.basename(filePath, ".jsonl"));
           state.assistantText = truncateForSpeech(text).slice(0, 12000);
           state.fullAssistantText = text.length <= 100000 ? text : null;
           state.completionTextTooLong = text.length > 100000;
@@ -144,7 +153,11 @@ class CursorReadbackWatcher {
         const spokenText = state.assistantText;
         const fullText = state.fullAssistantText;
         const completionTextTooLong = state.completionTextTooLong;
+        const sourceEventId =
+          state.assistantEventId ||
+          cursorEventId(path.basename(filePath, ".jsonl"), "generation", entry.generation_id);
         state.assistantText = "";
+        state.assistantEventId = "";
         state.fullAssistantText = null;
         state.completionTextTooLong = false;
         if (!isSuccessfulTurnEnd(entry) || !spokenText) return;
@@ -157,6 +170,7 @@ class CursorReadbackWatcher {
           text: spokenText,
           ...(fullText ? { fullText } : {}),
           ...(completionTextTooLong ? { completionTextTooLong: true } : {}),
+          ...(sourceEventId ? { sourceEventId } : {}),
           sessionId: path.basename(filePath, ".jsonl"),
           project: path.basename(path.dirname(path.dirname(path.dirname(filePath)))),
         });

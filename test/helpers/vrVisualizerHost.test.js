@@ -459,6 +459,25 @@ test("event waiters and RPC concurrency are bounded; stale mutations are never r
   assert.equal(releases.length, LIMITS.calls, "no mutation retry occurred");
 });
 
+test("RPC authorization is rechecked after waiting for the upstream connection", async (t) => {
+  let now = 1000, releaseConnection, reachedConnection;
+  const h = await fixture(t, { clock: () => now, sessionIdleMs: 50 });
+  const auth = await h.login();
+  const reached = new Promise(resolve => { reachedConnection = resolve; });
+  h.client.whenConnected = () => {
+    reachedConnection();
+    return new Promise(resolve => { releaseConnection = resolve; });
+  };
+  const pending = h.send("/api/call", {
+    method: "POST", headers: auth, body: { method: "openDashboard", args: [] },
+  });
+  await reached;
+  now += 51;
+  releaseConnection();
+  assert.equal((await pending).status, 401);
+  assert.deepEqual(h.client.calls, []);
+});
+
 test("RPC slots are reserved before awaiting a slow request body", async (t) => {
   const h = await fixture(t);
   const auth = await h.login();

@@ -58,7 +58,7 @@ test("the real final handler discards incomplete controls and opens repeated con
       electronAPI: {
         pasteText: async (text, options) => {
           pasted.push([text, options]);
-          return { contactSelected: true };
+          return { success: true, contactSelected: true };
         },
       },
     },
@@ -111,7 +111,7 @@ test("the raw tod code preview and final handlers dispatch the canonical Claude 
       electronAPI: {
         pasteText: async (text, options) => {
           commands.push([text, options]);
-          return { autoSubmitCommand: true, message: "Now sending to Claude Code." };
+          return { success: true, autoSubmitCommand: true, message: "Now sending to Claude Code." };
         },
       },
     },
@@ -154,7 +154,7 @@ test("raw final commands keep their target without a preview and preserve matchi
       electronAPI: {
         pasteText: async (text) => {
           commands.push(text);
-          return { autoSubmitCommand: true };
+          return { success: true, autoSubmitCommand: true };
         },
       },
     },
@@ -182,4 +182,32 @@ test("raw final commands keep their target without a preview and preserve matchi
   );
   assert.equal(ordinary.text, "Command switch to code");
   assert.equal(commands.length, 2, "cleanup cannot create a control command");
+});
+
+test("a failed target switch cannot release a message body", async () => {
+  const parser = await import("../../src/helpers/spokenCommands.js");
+  for (const response of [
+    undefined,
+    {},
+    { success: false, targetSelected: true, autoSubmitCommand: true },
+  ]) {
+    const handle = vm.runInNewContext(
+      `(${extractFunctionSource(source, "handleSpokenTranscriptCommand")})`,
+      {
+        ...parser,
+        pendingSpokenCommandRef: { current: null },
+        handsFreePausedRef: { current: false },
+        speakFeedback: async () => {},
+        syncDiscordContactReadback: async () => {},
+        logger: { info() {} },
+        window: { electronAPI: { pasteText: async () => response } },
+      }
+    );
+    const result = await handle("command dax recover this message", {
+      handsFreeSpokenCommands: true,
+      spokenCommandPrefixRequired: true,
+    });
+    assert.equal(result.discard, true);
+    assert.equal(result.text, undefined);
+  }
 });

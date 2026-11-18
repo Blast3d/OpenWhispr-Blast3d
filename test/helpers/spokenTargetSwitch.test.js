@@ -56,7 +56,10 @@ function switchHarness({ failFocus = false } = {}) {
         calls.push([hwnd, mode]);
         if (failFocus) throw new Error("composer unavailable");
       },
-      focusWindowsConfiguredCodexComposer: () => assert.fail("Claude must not focus Codex"),
+      async focusWindowsConfiguredCodexComposer(hwnd) {
+        calls.push([hwnd, "vscode-codex-chat"]);
+        if (failFocus) throw new Error("composer unavailable");
+      },
       pasteText: () => assert.fail("a target switch must not paste text"),
     },
   };
@@ -83,6 +86,19 @@ test("a missing Claude composer reports focus failure while retaining the Claude
   assert.equal(result.targetSelected, true);
   assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE, "vscode-claude-code");
   assert.match(result.message, /Claude Code.*could not be focused/);
+});
+
+test("the todex correction reaches the main-process Codex target and focus route", async () => {
+  const parser = await import("../../src/helpers/spokenCommands.js");
+  const h = switchHarness();
+  const command = parser.resolveSpokenTranscriptCommand("Command switch todex", {
+    spokenCommandPrefixRequired: true,
+  });
+  assert.equal(command?.type, "autoSubmit");
+  const result = await h.paste(`command ${command.commandText}`, { spokenCommandOnly: true });
+  assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE, "vscode-codex-chat");
+  assert.equal(result.composerFocused, true);
+  assert.deepEqual(h.calls, [["A001", "vscode-codex-chat"]]);
 });
 
 test("raw tod code survives cleanup and reaches the real main-process Claude target resolver", async () => {

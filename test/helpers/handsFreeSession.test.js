@@ -9,7 +9,7 @@ test("conversation filtering never changes send configuration or replays history
   session.selectConversation(a.conversationId);
   assert.equal(session.canRead(a), true);
   assert.equal(session.canRead(b), false);
-  assert.equal(session.snapshot().items[1].status, "skipped");
+  assert.equal(session.snapshot().items[1].status, "filtered");
   assert.equal(session.receive("codex", { text: "New B", sessionId: "b" }).status, "filtered");
   assert.throws(() => session.selectConversation("nonexistent"));
 });

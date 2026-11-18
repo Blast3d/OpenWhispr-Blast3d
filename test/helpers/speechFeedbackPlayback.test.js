@@ -31,11 +31,13 @@ function harness({ env = {}, existsSync = () => true } = {}) {
   const children = [];
   const timers = new Map();
   const logs = [];
+  const unlinked = [];
   let timerId = 0;
   const mocks = {
     "node:crypto": require("node:crypto"),
     fs: {
       existsSync,
+      unlinkSync: (file) => unlinked.push(file),
     },
     os: { tmpdir: () => "test-temp" },
     path,
@@ -80,7 +82,7 @@ function harness({ env = {}, existsSync = () => true } = {}) {
       clearTimeout: (id) => timers.delete(id),
     }
   );
-  return { speech: module.exports, children, timers, logs, env };
+  return { speech: module.exports, children, timers, logs, env, unlinked };
 }
 
 async function finishAll(h) {
@@ -105,6 +107,7 @@ test("visualizer follows actual Piper playback markers and cannot restart after 
   assert.equal(events.length, 1);
   assert.equal(events[0].type, "ready");
   assert.match(events[0].wavPath, /openwhispr-piper-.*\.wav$/);
+  const wavPath = events[0].wavPath;
   child.stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_PLAY"));
   assert.equal(events.length, 1);
   child.stdout.emit("data", Buffer.from("ING\n"));
@@ -120,6 +123,7 @@ test("visualizer follows actual Piper playback markers and cannot restart after 
   child.finish();
   await pending;
   assert.equal(events.at(-1).type, "ended");
+  assert.deepEqual(h.unlinked, [wavPath]);
   unsubscribe();
 });
 

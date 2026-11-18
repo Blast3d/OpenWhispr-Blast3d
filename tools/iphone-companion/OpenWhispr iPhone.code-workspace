@@ -1,0 +1,26 @@
+{
+  "folders": [{ "path": "." }],
+  "settings": { "typescript.tsdk": "node_modules/typescript/lib" },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      { "label": "iPhone: browser preview", "type": "npm", "script": "dev", "problemMatcher": [] },
+      { "label": "iPhone: private PC gateway", "type": "npm", "script": "gateway", "problemMatcher": [] },
+      { "label": "iPhone: run checks", "type": "npm", "script": "test", "problemMatcher": [] },
+      { "label": "iPhone: prepare Mac source bundle", "type": "npm", "script": "package:ios", "problemMatcher": [] },
+      {
+        "label": "iPhone: build web assets",
+        "type": "npm",
+        "script": "build",
+        "group": "build",
+        "problemMatcher": [],
+      },
+      {
+        "label": "iPhone: check environment",
+        "type": "npm",
+        "script": "doctor",
+        "problemMatcher": [],
+      },
+    ],
+  },
+}

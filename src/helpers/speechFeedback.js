@@ -13,6 +13,7 @@ const DEFAULT_TIMEOUT_MS = 8000;
 const PIPER_SYNTHESIS_TIMEOUT_MS = 120000;
 const PLAYBACK_GRACE_MS = 10000;
 const MAX_PLAYBACK_MS = 30 * 60 * 1000;
+const DEFAULT_ARM_TIMEOUT_MS = 90000;
 const DEFAULT_PIPER_DIR = path.resolve(__dirname, "../../resources/tts/piper");
 const DEFAULT_PIPER_EXE = path.join(DEFAULT_PIPER_DIR, "piper", "piper.exe");
 const DEFAULT_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-lessac-high.onnx");
@@ -59,6 +60,8 @@ let queuedSpeech = Promise.resolve();
 let speechQueueGeneration = 0;
 let playbackSequence = 0;
 const playbackListeners = new Set();
+// Single armed Piper child. stopSpeech does not touch this slot.
+let preparedSpeech = null;
 
 function onSpeechPlayback(listener) {
   playbackListeners.add(listener);
@@ -75,9 +78,8 @@ function notifySpeechPlayback(event) {
   }
 }
 
-// SoundPlayer can only use Windows' default output.  This small, self-contained
-// WinMM player is used when a named Piper endpoint is configured, so readback
-// can be sent to a virtual Discord microphone without moving all system audio.
+// WinMM supports the default output and named endpoints, and can stop playback
+// when the parent exits without moving all system audio to a different device.
 const NAMED_WAVE_OUT_PLAYER_SOURCE = String.raw`
 using System;
 using System.Diagnostics;
@@ -214,6 +216,15 @@ public static class OpenWhisprWaveOut {
 }
 `;
 
+// Windows PowerShell 5.1 decodes redirected stdin with the OEM code page and
+// pipes to native programs as ASCII, so every non-ASCII character reached
+// Piper as two or three "?" sentence breaks (and SAPI as words like "gamma").
+// Read the UTF-8 bytes Node wrote instead of using [Console]::In.
+const READ_UTF8_STDIN_SCRIPT = String.raw`
+$stdinBytes = New-Object System.IO.MemoryStream
+[Console]::OpenStandardInput().CopyTo($stdinBytes)
+$text = (New-Object System.Text.UTF8Encoding $false).GetString($stdinBytes.ToArray())`;
+
 function trackSpeechProcess(child) {
   if (!child) return;
   activeSpeechProcesses.add(child);
@@ -328,13 +339,155 @@ function selectedSpeechBackend(options = {}) {
   ).toLowerCase();
 }
 
+function spawnPowerShellSpeech(script) {
+  return spawn(
+    fs.existsSync(POWERSHELL_EXE) ? POWERSHELL_EXE : "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-WindowStyle",
+      "Hidden",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      script,
+    ],
+    { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }
+  );
+}
+
+function makePreparedSpeechKey({ message, exePath, voicePath, outputDevice, volume, parentPid }) {
+  return JSON.stringify([message, exePath, voicePath, outputDevice, volume, parentPid]);
+}
+
+function isPreparedChildLive(child) {
+  return Boolean(child) && child.exitCode === null && !child.killed;
+}
+
+function refusePreparedSpeech(reason, textLength = 0) {
+  debugLogger.debug("Prepared Piper speech refused", { reason, textLength }, "clipboard");
+  return { prepared: false, reason };
+}
+
+function clearPreparedSlotIfChild(child) {
+  if (!preparedSpeech || preparedSpeech.child !== child) return;
+  if (preparedSpeech.timer) clearTimeout(preparedSpeech.timer);
+  const wavPath = preparedSpeech.wavPath;
+  preparedSpeech = null;
+  schedulePiperWavCleanup(wavPath);
+}
+
+function discardPreparedSpeech() {
+  const slot = preparedSpeech;
+  if (!slot) return false;
+  preparedSpeech = null;
+  if (slot.timer) clearTimeout(slot.timer);
+  if (slot.child) killProcess(slot.child, "SIGKILL");
+  schedulePiperWavCleanup(slot.wavPath);
+  return true;
+}
+
+function createPreparedWavPath() {
+  return path.join(
+    os.tmpdir(),
+    `openwhispr-piper-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.wav`
+  );
+}
+
+function preparePiperSpeech(text, options = {}) {
+  if (process.platform !== "win32") {
+    return refusePreparedSpeech("unsupported_platform");
+  }
+
+  const message = normalizeSpeechText(text);
+  if (!message) return refusePreparedSpeech("empty_text");
+  if (splitSpeechText(message).length !== 1) {
+    return refusePreparedSpeech("text_too_long", message.length);
+  }
+
+  const speaker = normalizeSpeechSpeaker(options);
+  if (speaker.speakerRole === "helper") {
+    return refusePreparedSpeech("helper_speaker", message.length);
+  }
+  if (selectedSpeechBackend(options) === "sapi") {
+    return refusePreparedSpeech("sapi_backend", message.length);
+  }
+
+  const { speakerRole, speakerKind } = speaker;
+  const config = resolvePiperConfig({ ...options, speakerRole, speakerKind });
+  const { exePath, voicePath, outputDevice } = config;
+  if (!fs.existsSync(exePath) || !fs.existsSync(voicePath)) {
+    return refusePreparedSpeech("piper_unavailable", message.length);
+  }
+
+  const volume = clampNumber(options.volume, 0, 100, 85);
+  const parentPid = clampNumber(options.parentPid, 1, 2147483647, process.pid);
+  const key = makePreparedSpeechKey({
+    message,
+    exePath,
+    voicePath,
+    outputDevice,
+    volume,
+    parentPid,
+  });
+  if (preparedSpeech && preparedSpeech.key === key && isPreparedChildLive(preparedSpeech.child)) {
+    return { prepared: true };
+  }
+  if (preparedSpeech) discardPreparedSpeech();
+
+  const armTimeoutMs = clampNumber(options.armTimeoutMs, 5000, 300000, DEFAULT_ARM_TIMEOUT_MS);
+  const wavPath = createPreparedWavPath();
+  const script = buildArmedPiperSpeechScript({
+    piperPath: exePath,
+    voicePath,
+    wavPath,
+    volume,
+    parentPid,
+    outputDevice,
+    armTimeoutMs,
+  });
+
+  let child;
+  try {
+    child = spawnPowerShellSpeech(script);
+  } catch (error) {
+    schedulePiperWavCleanup(wavPath);
+    return refusePreparedSpeech("spawn_failed", message.length);
+  }
+
+  // The slot clears itself if the child fails. A late "play" written to a child
+  // that just exited must not surface as an unhandled stream error.
+  child.once?.("error", () => clearPreparedSlotIfChild(child));
+  child.stdin?.on?.("error", () => {});
+  child.stderr?.on?.("data", () => {});
+  try {
+    if (!child.stdin || typeof child.stdin.write !== "function") {
+      throw new Error("stdin unavailable");
+    }
+    child.stdin.write(`${Buffer.from(message, "utf8").toString("base64")}\n`);
+  } catch {
+    killProcess(child, "SIGKILL");
+    schedulePiperWavCleanup(wavPath);
+    return refusePreparedSpeech("spawn_failed", message.length);
+  }
+
+  const timer = setTimeout(() => {
+    discardPreparedSpeech();
+  }, armTimeoutMs);
+  preparedSpeech = { key, child, wavPath, timer };
+  child.once("exit", () => clearPreparedSlotIfChild(child));
+  child.once("close", () => clearPreparedSlotIfChild(child));
+  debugLogger.debug("Prepared Piper speech armed", { textLength: message.length }, "clipboard");
+  return { prepared: true };
+}
+
 // SpeakAsync (not blocking Speak) so this process can notice Electron dying
 // and cancel. A blocking Speak() keeps talking after OpenWhispr is gone
 // because Windows does not kill the PowerShell child with its parent.
 function buildSpeechScript({ rate, volume, parentPid }) {
   return `
 $ErrorActionPreference = 'Stop'
-$text = [Console]::In.ReadToEnd()
+${READ_UTF8_STDIN_SCRIPT}
 if ([string]::IsNullOrWhiteSpace($text)) { exit 0 }
 $rate = ${rate}
 $volume = ${volume}
@@ -385,7 +538,7 @@ function escapePowerShellSingleQuoted(value) {
   return String(value).replace(/'/g, "''");
 }
 
-function buildPiperSpeechScript({
+function piperScriptAssignments({
   piperPath,
   voicePath,
   wavPath,
@@ -393,17 +546,18 @@ function buildPiperSpeechScript({
   parentPid,
   outputDevice = "",
 }) {
-  return `
-$ErrorActionPreference = 'Stop'
-$text = [Console]::In.ReadToEnd()
-if ([string]::IsNullOrWhiteSpace($text)) { exit 0 }
+  return `# Piper reads UTF-8; the PowerShell default for native pipes is ASCII.
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $piperPath = '${escapePowerShellSingleQuoted(piperPath)}'
 $voicePath = '${escapePowerShellSingleQuoted(voicePath)}'
 $wavPath = '${escapePowerShellSingleQuoted(wavPath)}'
 $volume = ${volume}
 $parentPid = ${parentPid}
-$outputDevice = '${escapePowerShellSingleQuoted(outputDevice)}'
-function Test-OpenWhisprAlive {
+$outputDevice = '${escapePowerShellSingleQuoted(outputDevice)}'`;
+}
+
+function piperScriptSupportFunctions() {
+  return `function Test-OpenWhisprAlive {
   if ($parentPid -le 0) { return $true }
   return [bool](Get-Process -Id $parentPid -ErrorAction SilentlyContinue)
 }
@@ -440,39 +594,157 @@ function Get-OpenWhisprWaveDurationMs {
   } finally {
     $reader.Dispose()
   }
+}`;
 }
-try {
-  $previousErrorActionPreference = $ErrorActionPreference
+
+function piperScriptSynthesizeBlock() {
+  return `  $previousErrorActionPreference = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   $text | & $piperPath --model $voicePath --output_file $wavPath 2>$null
   $piperExitCode = $LASTEXITCODE
   $ErrorActionPreference = $previousErrorActionPreference
   if ($piperExitCode -ne 0 -or -not (Test-Path -LiteralPath $wavPath)) { exit 20 }
   if (-not (Test-OpenWhisprAlive)) { exit 0 }
-  $durationMs = Get-OpenWhisprWaveDurationMs $wavPath
+  $durationMs = Get-OpenWhisprWaveDurationMs $wavPath`;
+}
+
+function piperScriptAddTypeBlock() {
+  return `  Add-Type -TypeDefinition @'
+${NAMED_WAVE_OUT_PLAYER_SOURCE}
+'@`;
+}
+
+function buildPiperSpeechScript({
+  piperPath,
+  voicePath,
+  wavPath,
+  volume,
+  parentPid,
+  outputDevice = "",
+}) {
+  return `
+$ErrorActionPreference = 'Stop'
+${READ_UTF8_STDIN_SCRIPT}
+if ([string]::IsNullOrWhiteSpace($text)) { exit 0 }
+${piperScriptAssignments({ piperPath, voicePath, wavPath, volume, parentPid, outputDevice })}
+${piperScriptSupportFunctions()}
+try {
+${piperScriptSynthesizeBlock()}
   [Console]::Out.WriteLine()
   [Console]::Out.WriteLine('OPENWHISPR_PIPER_READY:' + $durationMs)
   [Console]::Out.Flush()
-  if ([string]::IsNullOrWhiteSpace($outputDevice)) {
-    Add-Type -AssemblyName System.Windows.Forms
-    $player = New-Object System.Media.SoundPlayer $wavPath
-    $player.Load()
-    [Console]::Out.WriteLine('OPENWHISPR_PIPER_PLAYING')
-    [Console]::Out.Flush()
-    $player.PlaySync()
-    $player.Dispose()
-  } else {
-    Add-Type -TypeDefinition @'
-${NAMED_WAVE_OUT_PLAYER_SOURCE}
-'@
-    [OpenWhisprWaveOut]::Play($wavPath, $outputDevice, $volume, $parentPid)
-  }
+${piperScriptAddTypeBlock()}
+  [OpenWhisprWaveOut]::Play($wavPath, $outputDevice, $volume, $parentPid)
   Remove-Item -LiteralPath $wavPath -Force -ErrorAction SilentlyContinue
   exit 0
 } finally {
   Remove-Item -LiteralPath $wavPath -Force -ErrorAction SilentlyContinue
 }
 `;
+}
+
+function buildArmedPiperSpeechScript({
+  piperPath,
+  voicePath,
+  wavPath,
+  volume,
+  parentPid,
+  outputDevice = "",
+  armTimeoutMs = DEFAULT_ARM_TIMEOUT_MS,
+}) {
+  const waitMs = clampNumber(armTimeoutMs, 5000, 300000, DEFAULT_ARM_TIMEOUT_MS);
+  return `
+$ErrorActionPreference = 'Stop'
+# One reader for both lines: Windows PowerShell's [Console]::In implements
+# ReadLineAsync synchronously, so a Wait(timeout) on it never expires.
+$stdin = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false))
+$encoded = $stdin.ReadLine()
+if ([string]::IsNullOrWhiteSpace($encoded)) { exit 0 }
+try {
+  $text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded.Trim()))
+} catch {
+  exit 0
+}
+if ([string]::IsNullOrWhiteSpace($text)) { exit 0 }
+${piperScriptAssignments({ piperPath, voicePath, wavPath, volume, parentPid, outputDevice })}
+${piperScriptSupportFunctions()}
+try {
+${piperScriptSynthesizeBlock()}
+${piperScriptAddTypeBlock()}
+  [Console]::Out.WriteLine('OPENWHISPR_PIPER_ARMED:' + $durationMs)
+  [Console]::Out.Flush()
+  $playWait = $stdin.ReadLineAsync()
+  if (-not $playWait.Wait(${waitMs})) { exit 0 }
+  if ($playWait.Result -cne 'play') { exit 0 }
+  if (-not (Test-OpenWhisprAlive)) { exit 0 }
+  [Console]::Out.WriteLine()
+  [Console]::Out.WriteLine('OPENWHISPR_PIPER_READY:' + $durationMs)
+  [Console]::Out.Flush()
+  [OpenWhisprWaveOut]::Play($wavPath, $outputDevice, $volume, $parentPid)
+  Remove-Item -LiteralPath $wavPath -Force -ErrorAction SilentlyContinue
+  exit 0
+} finally {
+  Remove-Item -LiteralPath $wavPath -Force -ErrorAction SilentlyContinue
+}
+`;
+}
+
+const STALE_PIPER_WAV_NAME = /^openwhispr-piper-(\d+)-\d+-[0-9a-f]+\.wav$/i;
+
+function schedulePiperWavCleanup(wavPath) {
+  if (!wavPath) return;
+  const lockedByWindows = () => {
+    try {
+      fs.unlinkSync(wavPath);
+      return false;
+    } catch (error) {
+      // Windows can hold the clip for a moment after its player is killed.
+      return ["EBUSY", "EPERM", "EACCES"].includes(error?.code);
+    }
+  };
+  if (!lockedByWindows()) return;
+  for (const delayMs of [500, 5000]) {
+    const timer = setTimeout(lockedByWindows, delayMs);
+    if (typeof timer.unref === "function") timer.unref();
+  }
+}
+
+function isPiperOwnerAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code !== "ESRCH";
+  }
+}
+
+function sweepStalePiperWavs({
+  directory = os.tmpdir(),
+  olderThanMs = 600000,
+  now = Date.now(),
+  isProcessAlive = isPiperOwnerAlive,
+} = {}) {
+  let removed = 0;
+  try {
+    for (const name of fs.readdirSync(directory)) {
+      const match = STALE_PIPER_WAV_NAME.exec(name);
+      if (!match) continue;
+      const filePath = path.join(directory, name);
+      try {
+        const stat = fs.lstatSync(filePath);
+        if (!stat.isFile() || now - stat.mtimeMs < olderThanMs) continue;
+        if (isProcessAlive(Number(match[1]))) continue;
+        fs.unlinkSync(filePath);
+        removed += 1;
+      } catch {
+        /* Skip entries we cannot stat or delete. */
+      }
+    }
+  } catch {
+    return removed;
+  }
+  return removed;
 }
 
 function runPowerShellSpeech(
@@ -482,7 +754,8 @@ function runPowerShellSpeech(
   label,
   wavPath,
   speakerRole = "main",
-  speaker = {}
+  speaker = {},
+  existingChild = null
 ) {
   return new Promise((resolve) => {
     let stderr = "";
@@ -502,6 +775,7 @@ function runPowerShellSpeech(
       clearTimeout(timer);
       activeSpeechProcesses.delete(child);
       if (playbackId !== null) notifySpeechPlayback({ type: "ended", id: playbackId });
+      if (wavPath) schedulePiperWavCleanup(wavPath);
       resolve(result);
     };
     const armTimeout = (delayMs, phase) => {
@@ -518,21 +792,9 @@ function runPowerShellSpeech(
     };
 
     try {
-      child = spawn(
-        fs.existsSync(POWERSHELL_EXE) ? POWERSHELL_EXE : "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-WindowStyle",
-          "Hidden",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-Command",
-          script,
-        ],
-        { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }
-      );
+      child = existingChild || spawnPowerShellSpeech(script);
     } catch (error) {
+      schedulePiperWavCleanup(wavPath);
       return resolve({ success: false, backend: label, error: error.message });
     }
 
@@ -603,7 +865,17 @@ function runPowerShellSpeech(
       finish({ success: false, backend: label, error: error || `speech exited with code ${code}` });
     });
 
-    child.stdin?.end(message);
+    try {
+      if (existingChild) {
+        child.stdin.write("play\n");
+        child.stdin.end();
+      } else {
+        child.stdin?.end(message);
+      }
+    } catch (error) {
+      killProcess(child, "SIGKILL");
+      finish({ success: false, backend: label, error: error.message });
+    }
   });
 }
 
@@ -628,10 +900,31 @@ function speakWithPiper(message, options, timeoutMs) {
 
   const volume = clampNumber(options.volume, 0, 100, 85);
   const parentPid = clampNumber(options.parentPid, 1, 2147483647, process.pid);
-  const wavPath = path.join(
-    os.tmpdir(),
-    `openwhispr-piper-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.wav`
-  );
+  const key = makePreparedSpeechKey({
+    message,
+    exePath,
+    voicePath,
+    outputDevice,
+    volume,
+    parentPid,
+  });
+  const slot = preparedSpeech;
+  if (slot && slot.key === key && isPreparedChildLive(slot.child)) {
+    preparedSpeech = null;
+    if (slot.timer) clearTimeout(slot.timer);
+    return runPowerShellSpeech(
+      "",
+      message,
+      timeoutMs,
+      "piper",
+      slot.wavPath,
+      options.speakerRole,
+      options,
+      slot.child
+    );
+  }
+
+  const wavPath = createPreparedWavPath();
   const script = buildPiperSpeechScript({
     piperPath: exePath,
     voicePath,
@@ -753,10 +1046,15 @@ module.exports = {
   onSpeechPlayback,
   speakText,
   stopSpeech,
+  preparePiperSpeech,
+  discardPreparedSpeech,
   selectedSpeechBackend,
   buildSpeechScript,
   buildPiperSpeechScript,
+  buildArmedPiperSpeechScript,
   isPiperAvailable,
   resolvePiperConfig,
   normalizeSpeechSpeaker,
+  schedulePiperWavCleanup,
+  sweepStalePiperWavs,
 };

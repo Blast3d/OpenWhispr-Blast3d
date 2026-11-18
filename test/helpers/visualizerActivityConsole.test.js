@@ -280,13 +280,15 @@ function harness({ bridge, reduced = false, stubbedNow = 1000 } = {}) {
   );
   const code =
     fs.readFileSync(modulePath, "utf8") +
-    "\nthis.panel = activityConsole;\nthis.claudePanel = claudeActivityConsole;";
+    "\nthis.panel = activityConsole;\nthis.claudePanel = claudeActivityConsole;\nthis.antigravityPanel = antigravityActivityConsole;\nthis.grokPanel = grokActivityConsole;";
 
   vm.runInNewContext(code, context);
 
   return {
     panel: context.panel,
     claudePanel: context.claudePanel,
+    antigravityPanel: context.antigravityPanel,
+    grokPanel: context.grokPanel,
     elements,
     getElement,
     context,
@@ -330,6 +332,27 @@ test("boot while getActivity rejects shows unavailable notice, cleared on first 
   assert.equal(log.children.length, 1);
   assert.equal(log.children[0].dataset.id, "e1");
 });
+
+for (const [prefix, provider] of [['antigravity', 'Antigravity'], ['grok', 'Grok']]) {
+  test(`${provider} subscribes independently and replaces a streaming row in place`, async () => {
+    let callback;
+    const env=harness({bridge:{
+      [`get${provider}Activity`]:async()=>({sequence:0,entries:[],selectedSessionId:null}),
+      [`on${provider}Activity`]:fn=>{callback=fn;return()=>{};},
+    }});
+    await flush();
+    const packet=(sequence,text)=>({sequence,selectedSessionId:'session-a',autoSelect:true,entries:[{id:'row-a',text,kind:'commentary',timestamp:'2026-10-28T23:00:00Z'}]});
+    callback(packet(1,'Starting checks'));
+    const log=env.getElement(`${prefix}ActivityLog`),row=log.querySelector('.activity-entry');
+    callback(packet(2,'Checks complete'));
+    assert.equal(log.querySelectorAll('.activity-entry').length,1);
+    assert.equal(log.querySelector('.activity-entry'),row);
+    assert.equal(row.querySelector('.activity-text').textContent,'Checks complete');
+    assert.equal(env.elements.activityLog.querySelectorAll('.activity-entry').length,0);
+    callback(packet(1,'Stale reply'));
+    assert.equal(row.querySelector('.activity-text').textContent,'Checks complete');
+  });
+}
 
 test("refresh() calls getActivity again and renders returned snapshot, resolving without throwing on rejection", async () => {
   let getActivityCalls = 0;

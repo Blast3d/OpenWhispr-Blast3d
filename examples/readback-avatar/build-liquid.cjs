@@ -23,7 +23,7 @@ const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.j
   .replace('__ACTIVITY__',()=>read('activity-console.js'))
   .replace('__CONTROLS__',()=>read('control-state.js'));
 new Function(liquid);
-const dashboards=read('dashboard-tabs.js');
+const dashboards=read('dashboard-tabs.js')+'\n'+read('team-mix-panel.js');
 new Function(dashboards);
 const content=read('liquid-template.html')
   .replace('__STUDIO_CSS__',()=>original.match(/<style>([\s\S]*?)<\/style>/)[1])

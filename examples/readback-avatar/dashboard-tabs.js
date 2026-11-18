@@ -72,6 +72,8 @@
   for (const button of document.querySelectorAll("[data-workspace-dashboard]")) {
     const id = button.dataset.workspaceDashboard;
     const title = button.dataset.dashboardTitle;
+    // The Team mix card opens an in-page panel (team-mix-panel.js), not a browser tab.
+    if (id === "team-mix") continue;
     const method = id === "openwhispr" ? "openDashboard" : "openWorkspaceDashboard";
     const action = button.querySelector(".dashboard-action");
     const label = action.textContent;

@@ -2361,17 +2361,50 @@ $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 if ($null -eq $root) { Write-Output "ERROR root_not_found"; exit 0 }
 function Get-ElementContext($element) {
   $parts = New-Object System.Collections.Generic.List[string]
+  $provider = ''
   $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
   $current = $element
-  for ($depth = 0; $depth -lt 10 -and $null -ne $current; $depth++) {
-    # A workspace/session title can mention either provider. Only inspect the
-    # field's own pane, not the enclosing workbench or top-level window title.
+  for ($depth = 0; $depth -lt 24 -and $null -ne $current; $depth++) {
     if ($current.Equals($root) -or $current.Current.ClassName -match 'monaco-workbench') { break }
-    $bits = @($current.Current.Name, $current.Current.ClassName, $current.Current.AutomationId) | Where-Object { $_ }
+    # Conversation titles and group labels are user content, not ownership.
+    # Keep structural ancestry for exclusions such as request-card fields.
+    $bits = @($current.Current.ClassName, $current.Current.AutomationId)
+    if ($depth -eq 0) { $bits += $current.Current.Name }
+    $bits = @($bits | Where-Object { $_ })
     if ($bits.Count -gt 0) { $parts.Add(($bits -join ' / ')) }
+    if ($current.Current.ControlType -eq [System.Windows.Automation.ControlType]::Document) {
+      $valuePattern = $null
+      try {
+        if ($current.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valuePattern)) {
+          $url = $valuePattern.Current.Value
+          if ($url -match '^vscode-webview://[^ ]*[?&]extensionId=([^&#]+)') {
+            switch ([Uri]::UnescapeDataString($Matches[1])) {
+              'openai.chatgpt' { $provider = 'codex' }
+              'anthropic.claude-code' { $provider = 'claude' }
+              'github.copilot-chat' { $provider = 'copilot' }
+              default { $provider = 'unknown' }
+            }
+          }
+        }
+      } catch {}
+      # The nearest webview owns the field. A nested/foreign frame cannot
+      # inherit the selected provider from a more distant ancestor.
+      if ($provider) { break }
+      if ($current.Current.AutomationId -eq 'active-frame') {
+        switch -Exact ($current.Current.Name) {
+          'Codex' { $provider = 'codex' }
+          'Claude Code' { $provider = 'claude' }
+          'GitHub Copilot' { $provider = 'copilot' }
+          'Copilot' { $provider = 'copilot' }
+          'Cursor' { $provider = 'cursor' }
+          default { $provider = 'unknown' }
+        }
+        break
+      }
+    }
     $current = $walker.GetParent($current)
   }
-  return ($parts -join ' <- ')
+  return [pscustomobject]@{ Context=($parts -join ' <- '); Provider=$provider }
 }
 function Select-TargetTab($rootElement, $tabName) {
   $tabCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
@@ -2450,7 +2483,8 @@ for ($i = 0; $i -lt $edits.Count; $i++) {
   $name = $el.Current.Name
   $class = $el.Current.ClassName
   $automationId = $el.Current.AutomationId
-  $context = Get-ElementContext $el
+  $elementContext = Get-ElementContext $el
+  $context = $elementContext.Context
   if ($context -match '@container/request-card') { continue }
   # Terminals, source editors and search fields must never win on a provider
   # word in their name. The Agents window's generic Monaco input is not the
@@ -2460,18 +2494,17 @@ for ($i = 0; $i -lt $edits.Count; $i++) {
   if ($targetMode -ne 'cursor-agent-chat') {
     if ($class -match 'native-edit-context|monaco-editor') { continue }
     if ($name -match '^(Search|Filter|Find)' -or $automationId -match 'search|find|filter') { continue }
-    if ($context -match $negativeContextPattern) { continue }
-    $providerMatch = $context -match $positiveContextPattern
-    # Claude's webview title is the conversation title in current versions.
-    if ($targetMode -eq 'vscode-claude-code' -and $class -match 'messageInput') { $providerMatch = $true }
+    $expectedProvider = if ($targetMode -eq 'vscode-claude-code') { 'claude' } else { 'codex' }
+    if ($elementContext.Provider -ne $expectedProvider) { continue }
+    # Ownership alone does not make an extension's settings field a composer.
+    if ($class -notmatch 'ProseMirror|messageInput' -and $name -notmatch '^(Ask for follow-up changes|Ask Codex|Message Codex|Ask Claude|Message Claude|Message input)$') { continue }
     if ($targetMode -ne 'vscode-claude-code' -and $class -match 'messageInput') { continue }
-    if (-not $providerMatch) { continue }
   }
   $score = 0
   if ($class -match 'ProseMirror|messageInput|aislash-editor-input') { $score += 8 }
   if ($name -match $positiveNamePattern) { $score += 8 }
-  if ($context -match $positiveContextPattern) { $score += 14 }
-  if ($context -match $negativeContextPattern) { $score -= 20 }
+  if (($targetMode -ne 'cursor-agent-chat' -and $elementContext.Provider) -or $context -match $positiveContextPattern) { $score += 14 }
+  if (($targetMode -eq 'cursor-agent-chat' -or -not $elementContext.Provider) -and $context -match $negativeContextPattern) { $score -= 20 }
   if ($name -match 'Search|Filter|Find') { $score -= 8 }
   if ($class -match 'xterm|native-edit-context|monaco-editor') { $score -= 12 }
   if ($automationId -match 'search|find|filter') { $score -= 8 }

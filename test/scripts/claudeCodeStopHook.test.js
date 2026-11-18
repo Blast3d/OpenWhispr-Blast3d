@@ -23,7 +23,7 @@ function writeTranscript(file, entries) {
 
 const assistant = (...content) => ({ type: "assistant", message: { role: "assistant", content } });
 
-test("Stop speaks the final answer Claude Code supplies without reading the transcript", async () => {
+test("Stop keeps the supplied final answer when its transcript is unavailable", async () => {
   const request = await buildReadbackRequest({
     hook_event_name: "Stop",
     session_id: "lead-session",
@@ -53,6 +53,36 @@ test("Stop falls back to the transcript's last text for versions without the fie
   assert.equal(request.route, "/v1/readback/claude-code-response");
   assert.equal(request.body.text, "Final answer.");
   assert.equal(request.body.sessionId, "lead-session");
+});
+
+test("matching Claude transcript message IDs distinguish identical finals and preserve retries", async (t) => {
+  const transcript = path.join(tempDir(t), "lead-session.jsonl");
+  const entries = [
+    { type: "user", uuid: "request-one" },
+    { ...assistant({ type: "text", text: "Done." }), uuid: "reply-one" },
+  ];
+  writeTranscript(transcript, entries);
+  const payload = {
+    session_id: "lead",
+    transcript_path: transcript,
+    last_assistant_message: "Done.",
+  };
+  const first = await buildReadbackRequest(payload);
+  const retry = await buildReadbackRequest(payload);
+  assert.match(first.body.sourceEventId, /^claude-code-response:[a-f0-9]{64}$/);
+  assert.equal(retry.body.sourceEventId, first.body.sourceEventId);
+  entries.push({ type: "user", uuid: "request-two" });
+  writeTranscript(transcript, entries);
+  assert.equal((await buildReadbackRequest(payload)).body.sourceEventId, undefined);
+  entries.push({ ...assistant({ type: "text", text: "Done." }), uuid: "reply-two" });
+  writeTranscript(transcript, entries);
+  const second = await buildReadbackRequest(payload);
+  assert.notEqual(second.body.sourceEventId, first.body.sourceEventId);
+  assert.equal(
+    (await buildReadbackRequest({ ...payload, last_assistant_message: "Different final." })).body
+      .sourceEventId,
+    undefined
+  );
 });
 
 test("Codex completions stay silent in Claude's hook even when final text is supplied", async (t) => {

@@ -22,8 +22,31 @@ contextBridge.exposeInMainWorld("openWhisprVisualizer", {
     return () => ipcRenderer.removeListener("readback-visualizer-claude-activity", listener);
   },
   openDashboard: () => ipcRenderer.invoke("readback-visualizer-dashboard"),
+  getAntigravityActivity: () =>
+    ipcRenderer.invoke("readback-visualizer-antigravity-activity-state"),
+  selectAntigravityActivitySession: (id) =>
+    ipcRenderer.invoke("readback-visualizer-antigravity-activity-select", id),
+  clearAntigravityActivity: () =>
+    ipcRenderer.invoke("readback-visualizer-antigravity-activity-clear"),
+  onAntigravityActivity: (callback) => {
+    const listener = (_event, packet) => callback(packet);
+    ipcRenderer.on("readback-visualizer-antigravity-activity", listener);
+    return () => ipcRenderer.removeListener("readback-visualizer-antigravity-activity", listener);
+  },
+  getGrokActivity: () => ipcRenderer.invoke("readback-visualizer-grok-activity-state"),
+  selectGrokActivitySession: (id) =>
+    ipcRenderer.invoke("readback-visualizer-grok-activity-select", id),
+  clearGrokActivity: () => ipcRenderer.invoke("readback-visualizer-grok-activity-clear"),
+  onGrokActivity: (callback) => {
+    const listener = (_event, packet) => callback(packet);
+    ipcRenderer.on("readback-visualizer-grok-activity", listener);
+    return () => ipcRenderer.removeListener("readback-visualizer-grok-activity", listener);
+  },
   openWorkspaceDashboard: (...args) =>
     ipcRenderer.invoke("readback-visualizer-workspace-dashboard", ...args),
+  getTeamMix: (runId) => ipcRenderer.invoke("readback-visualizer-team-mix", runId),
+  listTeamMixRuns: () => ipcRenderer.invoke("readback-visualizer-team-mix-runs"),
+  saveTeamMix: (patch) => ipcRenderer.invoke("readback-visualizer-team-mix-save", patch),
   onPlayback: (callback) => {
     const listener = (_event, packet) => callback(packet);
     ipcRenderer.on("readback-visualizer-playback", listener);

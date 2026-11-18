@@ -14,6 +14,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   controlsOpen: false,
   activityOpen: true,
   claudeActivityOpen: true,
+  antigravityActivityOpen: true,
+  grokActivityOpen: true,
 });
 const RANGES = {
   flow: [20, 180],

@@ -94,8 +94,14 @@ class CompletionNotifications {
     callCheckTimeoutMs = 5000,
     onConversation = () => {},
     onDeliveryAttention = () => {},
+    // Optional: synthesize the fixed greeting while the phone rings. Prepared
+    // speech never plays by itself; the gated greeting request consumes it.
+    prepareGreeting = () => {},
+    discardGreeting = () => {},
   }) {
     this.save = save;
+    this.prepareGreeting = prepareGreeting;
+    this.discardGreeting = discardGreeting;
     this.resolveContact = resolveContact;
     this.transport = transport;
     this.onConversation = onConversation;
@@ -112,6 +118,7 @@ class CompletionNotifications {
     this.records = [];
     this.active = null;
     this.activeRecord = null;
+    this.greetingAudioRecorded = new WeakSet();
     this.reply = null;
     this.running = null;
     this.stopped = false;
@@ -344,6 +351,8 @@ class CompletionNotifications {
   }
 
   setState(record, status, reason) {
+    if (status === "greeting" && record.status !== "greeting")
+      this.greetingAudioRecorded.delete(record);
     record.status = status;
     if (reason) record.reason = reason;
     if (["calling", "greeting", "awaiting_availability", "speaking", "spoken"].includes(status)) {
@@ -352,6 +361,29 @@ class CompletionNotifications {
       record.callTimeline = record.callTimeline.slice(-32);
     }
     this.persist();
+  }
+
+  noteGreetingAudio() {
+    let record;
+    let previous;
+    let appended = false;
+    try {
+      record = this.activeRecord;
+      if (!record || record.status !== "greeting" || this.greetingAudioRecorded.has(record))
+        return false;
+      previous = record.callTimeline;
+      record.callTimeline = [
+        ...(Array.isArray(previous) ? previous : []),
+        { at: this.now(), phase: "greeting_audio" },
+      ].slice(-32);
+      appended = true;
+      this.persist();
+      this.greetingAudioRecorded.add(record);
+      return true;
+    } catch {
+      if (appended) record.callTimeline = previous;
+      return false;
+    }
   }
 
   async canSpeakInCall({ verify = true } = {}) {
@@ -476,6 +508,11 @@ class CompletionNotifications {
       if (this.settings.mode === "call" && record.type === "result" && this.context()?.canSpeak) {
         try {
           this.setState(record, "calling");
+          try {
+            this.prepareGreeting(GREETING);
+          } catch {
+            // The greeting is then synthesized when it is spoken.
+          }
           const call = await this.transport.call(this.contactFor(record), {
             signal: controller.signal,
             requireIdle: record.retryCallOnly === true,
@@ -567,6 +604,14 @@ class CompletionNotifications {
         } catch {
           // A call or speech failure still takes the full-text message route.
           // The contact and active policy are checked again before any send.
+        } finally {
+          // Release the call's warm resources; the call itself stays connected.
+          for (const release of [() => this.discardGreeting(), () => this.transport.endCall?.()])
+            try {
+              release();
+            } catch {
+              /* best effort */
+            }
         }
       }
       if (this.stopped || this.settings.mode === "off" || !this.context()?.away)

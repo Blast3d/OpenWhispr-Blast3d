@@ -67,7 +67,7 @@
       showError('');
       void loadPlayback().catch(()=>{});
       void visualizerControls.reconnect();
-      for(const panel of [activityConsole,claudeActivityConsole])void panel.refresh();
+      for(const panel of [activityConsole,claudeActivityConsole,antigravityActivityConsole,grokActivityConsole])void panel.refresh();
     });
     $('openDashboard').addEventListener('click',()=>void bridge.openDashboard());
     addEventListener('beforeunload',()=>{++liveTicket;playbackState='idle';unsubscribe();stop(true);void actx?.close();});

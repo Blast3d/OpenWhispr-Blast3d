@@ -119,7 +119,9 @@ for (const phase of ["descriptor", "watcher", "claude-watcher"]) {
     });
     const codex = watcher(),
       cursor = watcher(),
-      claude = watcher();
+      claude = watcher(),
+      antigravity = watcher(),
+      grok = watcher();
     cursor.start = () => {
       if (phase === "watcher" && fail) throw new Error("synthetic watcher failure");
       runningWatchers++;
@@ -129,7 +131,7 @@ for (const phase of ["descriptor", "watcher", "claude-watcher"]) {
       runningWatchers++;
     };
     // Stops must be idempotent, as the production watchers are.
-    for (const w of [codex, cursor, claude]) {
+    for (const w of [codex, cursor, claude, antigravity, grok]) {
       const start = w.start;
       let active = false;
       w.start = () => {
@@ -166,6 +168,8 @@ for (const phase of ["descriptor", "watcher", "claude-watcher"]) {
       "./codexReadbackWatcher": codex,
       "./cursorReadbackWatcher": cursor,
       "./claudeActivityWatcher": claude,
+      "./antigravityActivityWatcher": antigravity,
+      "./grokActivityWatcher": grok,
     });
     const bridge = new CliBridge({});
     bridge.bridgeFilePath = path.join(dir, "bridge.json");

@@ -15,7 +15,7 @@ class ClaudeActivityWatcher {
       options.sessionsDir || path.join(os.homedir(), ".claude", "projects")
     );
     this.platform = options.platform || process.platform;
-    this.reader = options.reader || new IncrementalJsonlReader({ fs: this.fs });
+    this.reader = options.reader || new IncrementalJsonlReader({ fs: this.fs, maxFiles: 2048 });
     this.delayMs = options.delayMs ?? 150;
     this.onError = options.onError || (() => {});
     this.onAcknowledgment =
@@ -26,6 +26,9 @@ class ClaudeActivityWatcher {
     this.pendingTimers = new Map();
     this.running = false;
     this.generation = 0;
+    this.stopped = true;
+    this.retryTimer = null;
+    this.retryDelayMs = 5000;
   }
 
   report(error) {
@@ -38,10 +41,17 @@ class ClaudeActivityWatcher {
 
   start() {
     if (this.running) return true;
-    if (this.platform !== "win32" || !this.fs.existsSync(this.sessionsDir)) return false;
-    const generation = ++this.generation;
-    this.running = true;
+    if (this.platform !== "win32") return false;
+    this.stopped = false;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     try {
+      if (!this.fs.existsSync(this.sessionsDir)) {
+        this.scheduleStartRetry();
+        return false;
+      }
+      const generation = ++this.generation;
+      this.running = true;
       this.watcher = this.fs.watch(
         this.sessionsDir,
         { recursive: true, persistent: false },
@@ -50,17 +60,34 @@ class ClaudeActivityWatcher {
       this.watcher.on("error", (error) => {
         if (generation !== this.generation || !this.running) return;
         this.report(error);
-        this.stop();
+        this.closeWatcher();
+        this.scheduleStartRetry();
       });
+      this.retryDelayMs = 5000;
+      // Resume retained offsets after an outage without scanning old conversations.
+      for (const file of this.reader.files.keys())
+        this.onChange(path.relative(this.sessionsDir, file), generation);
       return true;
     } catch (error) {
       this.report(error);
-      this.stop();
+      this.closeWatcher();
+      this.scheduleStartRetry();
       return false;
     }
   }
 
-  stop() {
+  scheduleStartRetry() {
+    if (this.stopped || this.retryTimer) return;
+    const delayMs = this.retryDelayMs;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (!this.stopped) this.start();
+    }, delayMs);
+    this.retryTimer.unref?.();
+    this.retryDelayMs = Math.min(delayMs * 2, 60000);
+  }
+
+  closeWatcher() {
     this.running = false;
     this.generation += 1;
     const watcher = this.watcher;
@@ -72,6 +99,14 @@ class ClaudeActivityWatcher {
     }
     for (const timer of this.pendingTimers.values()) clearTimeout(timer);
     this.pendingTimers.clear();
+  }
+
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.retryDelayMs = 5000;
+    this.closeWatcher();
     this.reader.clear();
     try {
       this.activity.reset();
@@ -100,6 +135,11 @@ class ClaudeActivityWatcher {
 
   onChange(filename, generation = this.generation) {
     if (!this.running || generation !== this.generation) return;
+    if (filename == null) {
+      for (const file of this.reader.files.keys())
+        this.onChange(path.relative(this.sessionsDir, file), generation);
+      return;
+    }
     const resolved = this.resolveFile(filename);
     if (!resolved) return;
     this.schedule(resolved, generation);

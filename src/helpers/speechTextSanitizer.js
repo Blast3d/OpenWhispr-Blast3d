@@ -35,8 +35,10 @@ const CONTROL_CHARS = new RegExp("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\
 const FENCED_CODE = /(^|\n)[ \t]*(```|~~~)[^\n]*\n?[\s\S]*?(?:\n[ \t]*\2[^\n]*|$)/g;
 
 // Progress/metadata lines that repeat on every finding and add nothing aloud.
+// risk/security/safety + level + value: drop the rest of the line.
+// Other labels: drop only a separator, a recognised value, and closing punctuation.
 const NOISE_LINE =
-  /^\s*(?:risk(?:[\s_]*level)?|security(?:[\s_]*level)?|safety(?:[\s_]*level)?|severity|confidence|impact|category|verdict|status|priority|effort)\s*(?::|=|-)?\s*(?:low|medium|high|critical|none|ok|okay|\d+(?:\.\d+)?(?:\/\d+)?)?\b/i;
+  /^\s*(?:(?:risk|security|safety)[\s_]+level\s*(?::|=|-)?\s*(?:low|medium|high|critical|none|ok|okay|\d+(?:\.\d+)?(?:\/\d+)?%?)\b|(?:risk|security|safety|severity|confidence|impact|category|verdict|status|priority|effort)\s*(?::|=|-)\s*(?:low|medium|high|critical|none|ok|okay|\d+(?:\.\d+)?(?:\/\d+)?%?)\s*[.!?]*\s*$)/i;
 
 const EMOJI =
   /[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2300}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu;
@@ -138,7 +140,7 @@ function cleanLine(rawLine) {
   if (NOISE_LINE.test(line)) return "";
   line = shortenPaths(line);
   line = line.replace(EMOJI, " ");
-  line = line.replace(/[��"]/g, "");
+  line = line.replace(/[“”"]/g, "");
   line = line.replace(/(^|\W)'([^']*)'(\W|$)/g, "$1$2$3");
   const andOrToken = "__OPENWHISPR_AND_OR__";
   line = line.replace(/\band\/or\b/gi, andOrToken);

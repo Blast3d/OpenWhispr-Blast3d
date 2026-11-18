@@ -178,49 +178,49 @@ test("archive retains overflow across restart and loads bounded oldest-first pag
 });
 
 for (const kind of ["codex", "claude-code"])
-test(`a saved ${kind} helper keeps its parent and alternate-speaker identity after restart and replay`, (t) => {
-  const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
-  const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-helper-archive-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const session = new HandsFreeSession({ maxActive: 1, archive: new ReadbackArchive(dir) });
-  const parent = session.receive(kind, { text: "Lead answer", sessionId: "parent" });
-  session.selectConversation(parent.conversationId);
-  const saved = session.receive(kind, {
-    text: "Echo: I verified the final paragraph.",
-    sessionId: "parent",
-    helperSessionId: "worker",
-    speakerRole: "helper",
-    speakerName: "Echo",
+  test(`a saved ${kind} helper keeps its parent and alternate-speaker identity after restart and replay`, (t) => {
+    const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
+    const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-helper-archive-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const session = new HandsFreeSession({ maxActive: 1, archive: new ReadbackArchive(dir) });
+    const parent = session.receive(kind, { text: "Lead answer", sessionId: "parent" });
+    session.selectConversation(parent.conversationId);
+    const saved = session.receive(kind, {
+      text: "Echo: I verified the final paragraph.",
+      sessionId: "parent",
+      helperSessionId: "worker",
+      speakerRole: "helper",
+      speakerName: "Echo",
+    });
+    assert.equal(saved.status, "saved");
+    const archive = new ReadbackArchive(dir);
+    const restarted = new HandsFreeSession({ maxActive: 1, archive });
+    const dispatched = [];
+    restarted.on("dispatch", (item) => dispatched.push(item));
+    restarted.loadSaved();
+    assert.equal(dispatched.length, 0, "loading is silent");
+    assert.equal(archive.count, 1, "loading keeps the durable copy");
+    const loaded = restarted.snapshot().items[0];
+    for (const field of [
+      "text",
+      "sessionId",
+      "conversationId",
+      "speakerRole",
+      "speakerName",
+      "helperSessionId",
+    ])
+      assert.equal(loaded[field], saved[field], field);
+    restarted.selectConversation(parent.conversationId);
+    const replay = restarted.replay(loaded.id);
+    assert.equal(dispatched[0].speakerRole, "helper");
+    assert.equal(dispatched[0].speakerName, "Echo");
+    assert.equal(dispatched[0].helperSessionId, "worker");
+    assert.equal(replay.conversationId, parent.conversationId);
+    assert.equal(restarted.canRead(replay), true);
+    restarted.ack(replay, "read");
+    assert.equal(archive.count, 0, "only successful acknowledgement removes the saved helper");
   });
-  assert.equal(saved.status, "saved");
-  const archive = new ReadbackArchive(dir);
-  const restarted = new HandsFreeSession({ maxActive: 1, archive });
-  const dispatched = [];
-  restarted.on("dispatch", (item) => dispatched.push(item));
-  restarted.loadSaved();
-  assert.equal(dispatched.length, 0, "loading is silent");
-  assert.equal(archive.count, 1, "loading keeps the durable copy");
-  const loaded = restarted.snapshot().items[0];
-  for (const field of [
-    "text",
-    "sessionId",
-    "conversationId",
-    "speakerRole",
-    "speakerName",
-    "helperSessionId",
-  ])
-    assert.equal(loaded[field], saved[field], field);
-  restarted.selectConversation(parent.conversationId);
-  const replay = restarted.replay(loaded.id);
-  assert.equal(dispatched[0].speakerRole, "helper");
-  assert.equal(dispatched[0].speakerName, "Echo");
-  assert.equal(dispatched[0].helperSessionId, "worker");
-  assert.equal(replay.conversationId, parent.conversationId);
-  assert.equal(restarted.canRead(replay), true);
-  restarted.ack(replay, "read");
-  assert.equal(archive.count, 0, "only successful acknowledgement removes the saved helper");
-});
 
 test("Relay replies remain available after restart with their type and source event", (t) => {
   const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
@@ -239,4 +239,37 @@ test("Relay replies remain available after restart with their type and source ev
   assert.equal(restored.items[0].kind, "relay");
   assert.equal(restored.items[0].sourceEventId, "relay:abc123def456");
   assert.equal(restored.items[0].responseType, "question");
+});
+
+test("overflow preserves Codex question identity and Claude acknowledgment metadata", (t) => {
+  const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
+  const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-overflow-metadata-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const session = new HandsFreeSession({ archive: new ReadbackArchive(dir), maxActive: 1 });
+  session.receive("codex", { text: "Keep active" });
+  session.receive("codex", {
+    text: "Choose one",
+    sessionId: "question",
+    responseType: "question",
+    questionPrompt: "One or two?",
+    questionCount: 2,
+    sourceEventId: "question-event",
+  });
+  session.receive("claude-code", {
+    text: "Working on it",
+    sessionId: "claude",
+    responseType: "acknowledgment",
+    sourceEventId: "ack-event",
+  });
+  const restored = new HandsFreeSession({ archive: new ReadbackArchive(dir) });
+  restored.loadSaved();
+  const question = restored.items.find((item) => item.kind === "codex");
+  assert.equal(question.responseType, "question");
+  assert.equal(question.questionPrompt, "One or two?");
+  assert.equal(question.questionCount, 2);
+  assert.equal(question.sourceEventId, "question-event");
+  const acknowledgment = restored.items.find((item) => item.kind === "claude-code");
+  assert.equal(acknowledgment.responseType, "acknowledgment");
+  assert.equal(acknowledgment.sourceEventId, "ack-event");
 });

@@ -2,7 +2,7 @@
 
 Docks the OpenWhispr "liquid code" voice visualizer inside VS Code (or Cursor) as an editor tab, so it
 can sit in the same tab group as your Claude Code or Codex chat. It follows the running app live:
-Piper readback (spikes, nucleus and flying subtitles), Codex and Claude Code activity, and your saved
+Piper readback (spikes, nucleus and flying subtitles), Codex, Claude Code, Antigravity and Grok activity, and your saved
 controls. **Controls → Open dashboard** brings the OpenWhispr control panel to the front.
 
 Press **Open VR** in the visualizer to open the VR world in Edge, then choose
@@ -35,7 +35,7 @@ bridge with a `postMessage` bridge.
 ```powershell
 cd tools\vscode-voice-visualizer
 npm run package                     # copies the built page into media/page and builds dist\*.vsix
-code --install-extension dist\openwhispr-voice-visualizer-0.1.7.vsix
+code --install-extension dist\openwhispr-voice-visualizer-0.1.8.vsix
 ```
 
 Use `cursor --install-extension` for Cursor. Reload the window afterwards. To uninstall:
@@ -106,6 +106,14 @@ VisualizerLink (127.0.0.1) --HTTP--> FeedClient -> FeedState -> BridgeHost --pos
   `src/helpers/visualizerLink.js` and `api-manifest.json` together.
 
 ## After changing the visualizer
+
+For a local checkout used as the main app, set the application-level
+`openwhisprVisualizer.pagePath` setting to that checkout's
+`src/public/readback-visualizer` directory. The VS Code tab then reads the same
+built page as the app, instead of a separate copy inside the installed extension.
+After rebuilding, close and reopen **Voice Visualizer** to load the updated page;
+the rest of VS Code can stay open. Changes to the extension's bridge code still
+require packaging and installing the extension.
 
 Rebuild the page (`node examples/readback-avatar/build.cjs`), then either repackage
 (`npm run package`) or, while iterating, set `openwhisprVisualizer.pagePath` to

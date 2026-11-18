@@ -48,13 +48,21 @@ timestamps. No extra model request or second audible playback is used.
 
 Helper readback divides a smaller worker from the main globule over 1.1 seconds.
 A connected sleeve stretches and pinches before separation. The worker stays
-visible afterward and follows its own gently varied orbit. After one idle minute
+visible afterward and circles the main globule in its own lane, roughly once
+every five to seven seconds. A worker eases to a halt while it speaks and eases
+back into flight afterward; the others keep flying around it. After one idle minute
 it returns through the existing division animation. Active speech never expires;
 another invocation cancels recall and resets the idle minute after completion.
 Later clips from the same worker reuse
-its body and palette. Multiple workers remain out together, with separate
-orbital slots and clear emergence paths. Reduced motion skips emergence and
+its body and palette. Multiple workers remain out together, each in a separate
+lane with a clear emergence path. Reduced motion skips emergence and
 orbital movement. New workers arriving together queue their division animations.
+
+Worker framing follows whole lanes, not momentary positions, so each worker's
+size and place hold steady while it flies, and the main voice does not move the
+workers. The lanes share one slow rocking, which pauses while a worker speaks.
+Lane pace, tilt and rocking are the `turn`, `tilt`, `roll` and `rock` values of
+`WORKER_ORBIT` in `worker-orbits.js`; rebuild after changing them.
 
 The workers use the same code rain, deformation, spikes and inner effects.
 The main body rests while a helper speaks, and flying letters come from that
@@ -138,7 +146,7 @@ the camera retreat during speech so the code remains readable.
   the progressively assembled caption.
 - `speaker-state.js` and `speaker-visuals.js`: persistent worker identity, emergence,
   and shared-effect bodies with independent uniforms and subtitle glyph gaps.
-- `worker-orbits.js`: bounded orbital spacing, emergence corridors and deformation bounds.
+- `worker-orbits.js`: separated flight lanes, emergence paths, lane framing extents and deformation bounds.
 - `control-state.js`: loads and saves visualizer controls through the isolated bridge.
 - `dashboard-tabs.js`: menu controls and the existing dashboard launch actions.
 - `dashboard-orbit.js`: surface anchors, lift/fold transitions and stable clickable positions.
@@ -198,6 +206,21 @@ Run `node examples/readback-avatar/build.cjs` from the project root after editin
 the visualizer, then build the renderer for packaged output.
 
 ## Verification and scope
+
+The desktop activity column has separate Codex, Claude Code, Antigravity and Grok
+consoles. Each has its own session selector, Clear, live-follow button and saved
+visibility toggle. Short windows scroll the column; narrow windows scroll the
+consoles horizontally. Public replies and displayed tool progress are silent.
+Existing conversation history is baselined when a watcher starts.
+
+Antigravity uses the installed VS Code extension's local conversation databases
+(schema verified against extension 1.10.0), restricted to root VS Code sessions.
+Grok uses current CLI `updates.jsonl` records with bound `summary.json` session
+metadata. Legacy Grok session formats are not replayed. Thinking records, user
+prompts, arbitrary raw tool objects and private binary fields are excluded.
+Restart OpenWhispr and reopen the visualizer after updating the app and extension.
+The two new consoles are desktop panels; the existing spatial VR panels remain
+Codex and Claude Code.
 
 Run the maintained regressions from the project root:
 

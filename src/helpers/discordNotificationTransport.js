@@ -26,6 +26,18 @@ function desktopHelperPath({
   return path.join(helperDirectory, "windows-discord-notification.ps1");
 }
 
+const helperArgs = () => [
+  "-NoProfile",
+  "-NonInteractive",
+  "-STA",
+  "-WindowStyle",
+  "Hidden",
+  "-ExecutionPolicy",
+  "Bypass",
+  "-File",
+  desktopHelperPath(),
+];
+
 function runDesktop(
   payload,
   { spawnImpl = spawn, platform = process.platform, timeoutMs = 12000, authorize } = {}
@@ -60,21 +72,10 @@ function runDesktop(
       finish(unavailable());
     }, timeoutMs);
     try {
-      child = spawnImpl(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-STA",
-          "-WindowStyle",
-          "Hidden",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          desktopHelperPath(),
-        ],
-        { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }
-      );
+      child = spawnImpl("powershell.exe", helperArgs(), {
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
       child.stdout.on("data", (data) => {
         if (settled) return;
         output += data.toString("utf8");
@@ -156,6 +157,183 @@ function runDesktop(
   });
 }
 
+// One warm, read-only helper serves the repeated call-state checks of one call
+// (ring polls, answer confirmation, playback gate, monitor). Every request is a
+// fresh desktop observation; nothing is cached between requests. A null result
+// means the observer is unusable and the caller should use a one-shot helper.
+function startDesktopObserver(
+  { contact, senderDisplayName = "" } = {},
+  {
+    spawnImpl = spawn,
+    platform = process.platform,
+    readyTimeoutMs = 8000,
+    readyWaitMs = 1500,
+    requestTimeoutMs = 4000,
+    idleTimeoutMs = 120000,
+    maxRequests = 2000,
+  } = {}
+) {
+  const operationId = randomUUID();
+  let child = null;
+  let state = "starting";
+  let output = "";
+  let pending = null;
+  let sequence = 0;
+  let queue = Promise.resolve();
+  let markReady;
+  const ready = new Promise((resolve) => {
+    markReady = resolve;
+  });
+  let readyTimer = null;
+  const settle = (value) => {
+    const current = pending;
+    pending = null;
+    if (!current) return;
+    clearTimeout(current.timer);
+    current.resolve(value);
+  };
+  const fail = () => {
+    if (state === "closed") return;
+    state = "closed";
+    clearTimeout(readyTimer);
+    markReady(false);
+    settle(null);
+    try {
+      child?.kill();
+    } catch {
+      /* already gone */
+    }
+  };
+  const close = () => {
+    if (state === "closed") return;
+    state = "closed";
+    clearTimeout(readyTimer);
+    markReady(false);
+    settle(null);
+    try {
+      child?.stdin.end(JSON.stringify({ kind: "exit" }) + "\n");
+    } catch {
+      /* exiting anyway */
+    }
+    const killer = setTimeout(() => {
+      try {
+        child?.kill();
+      } catch {
+        /* already gone */
+      }
+    }, 1000);
+    killer.unref?.();
+  };
+  const onLine = (line) => {
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return fail();
+    }
+    if (state === "starting") {
+      if (message?.kind === "observer_ready" && message.operationId === operationId) {
+        state = "ready";
+        clearTimeout(readyTimer);
+        markReady(true);
+        return;
+      }
+      return fail();
+    }
+    if (
+      state !== "ready" ||
+      !pending ||
+      message?.kind !== "status" ||
+      message.requestId !== pending.requestId ||
+      !message.result ||
+      typeof message.result !== "object" ||
+      Array.isArray(message.result)
+    )
+      return fail();
+    settle(message.result);
+  };
+  if (platform !== "win32") {
+    fail();
+  } else {
+    readyTimer = setTimeout(fail, readyTimeoutMs);
+    try {
+      child = spawnImpl("powershell.exe", helperArgs(), {
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      child.stdout.on("data", (data) => {
+        if (state === "closed") return;
+        output += data.toString("utf8");
+        let newline;
+        while (state !== "closed" && (newline = output.indexOf("\n")) !== -1) {
+          const line = output.slice(0, newline).trim();
+          output = output.slice(newline + 1);
+          if (line.length > 8192) return fail();
+          if (line) onLine(line);
+        }
+        if (output.length > 8192) fail();
+      });
+      child.stderr.on("data", () => {});
+      child.stdin.on("error", fail);
+      child.on("error", fail);
+      child.on("close", fail);
+      child.stdin.write(
+        JSON.stringify({
+          action: "observe",
+          operationId,
+          contact,
+          senderDisplayName,
+          idleTimeoutMs,
+          maxRequests,
+        }) + "\n"
+      );
+    } catch {
+      fail();
+    }
+  }
+  const request = async () => {
+    let waited;
+    const usable = await Promise.race([
+      ready,
+      new Promise((resolve) => {
+        waited = setTimeout(() => resolve(false), readyWaitMs);
+      }),
+    ]);
+    clearTimeout(waited);
+    // A slow start does not hold a check; that read uses a one-shot helper.
+    if (!usable || state !== "ready") return null;
+    const requestId = String(++sequence);
+    return new Promise((resolve) => {
+      pending = {
+        requestId,
+        resolve,
+        timer: setTimeout(() => {
+          // Same outcome as a one-shot helper that timed out.
+          settle({ success: false, uncertain: false, status: "unavailable" });
+          fail();
+        }, requestTimeoutMs),
+      };
+      try {
+        child.stdin.write(JSON.stringify({ kind: "status", requestId }) + "\n");
+      } catch {
+        fail();
+      }
+    });
+  };
+  return {
+    ready,
+    get alive() {
+      return state !== "closed";
+    },
+    status() {
+      const run = queue.then(request, request);
+      queue = run.catch(() => {});
+      return run;
+    },
+    close,
+  };
+}
+
 function normalizeSendResult(result, contact) {
   const stage = MESSAGE_STAGES.has(result?.errorCode) ? result.errorCode : undefined;
   const prefix = `chat-messages-${contact.channelId}-`;
@@ -200,11 +378,51 @@ function createDiscordNotificationTransport({
   openExternal,
   serialize,
   desktop = runDesktop,
+  // The persistent observer is the warm form of the real desktop helper; an
+  // injected one-shot helper (tests, other adapters) keeps one-shot reads.
+  observeDesktop = desktop === runDesktop ? startDesktopObserver : null,
   wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = Date.now,
   ringTimeoutMs = 30000,
+  ringPollMs = 750,
+  observedRingPollMs = 250,
   senderDisplayName = "",
 }) {
+  let observer = null;
+  const identity = (contact) =>
+    JSON.stringify([contact?.userId, contact?.channelId, contact?.displayName, senderDisplayName]);
+  const endObserver = () => {
+    const current = observer;
+    observer = null;
+    try {
+      current?.client.close();
+    } catch {
+      /* already closed */
+    }
+  };
+  const startObserver = (contact) => {
+    if (typeof observeDesktop !== "function") return;
+    if (observer?.key === identity(contact) && observer.client.alive) return;
+    endObserver();
+    try {
+      const client = observeDesktop({ contact, senderDisplayName });
+      if (client) observer = { key: identity(contact), client };
+    } catch {
+      observer = null;
+    }
+  };
+  const observing = (contact) =>
+    observer?.key === identity(contact) && observer.client.alive ? observer.client : null;
+  // Callers hold serialize(). A failed observer read falls back to a one-shot
+  // helper with the same result shape, so checks never depend on the observer.
+  const readStatus = async (contact) => {
+    const client = observing(contact);
+    if (client) {
+      const state = await client.status();
+      if (state) return state;
+    }
+    return desktop({ action: "status", contact, senderDisplayName }, { timeoutMs: 4000 });
+  };
   const open = async (contact) => {
     const target = buildDiscordOpenUrl(contact);
     if (target.method !== "dm-channel") throw new Error("A verified DM channel is required");
@@ -224,17 +442,14 @@ function createDiscordNotificationTransport({
     status: "unavailable",
     reason: "authorization_revoked",
   });
-  return {
+  const transport = {
     async verifyCall(contact, { token, signal, authorize } = {}) {
       if (typeof token !== "string" || !token)
         return { status: "unavailable", reason: "connection_unverified" };
       const allowed = () => !signal?.aborted && permitted(authorize, "verify_call");
       return serialize(async () => {
         if (!allowed()) return denied();
-        const state = await desktop(
-          { action: "status", contact, senderDisplayName },
-          { timeoutMs: 4000 }
-        );
+        const state = await readStatus(contact);
         if (!allowed()) return denied();
         if (state.token !== token)
           return {
@@ -248,6 +463,8 @@ function createDiscordNotificationTransport({
       const allowed = (stage) => !signal?.aborted && permitted(authorize, stage);
       let state = await serialize(async () => {
         if (!allowed("queue_acquired")) return denied();
+        // Warm the read-only observer while the DM opens and the call starts.
+        startObserver(contact);
         try {
           await open(contact);
         } catch {
@@ -311,12 +528,14 @@ function createDiscordNotificationTransport({
                 : "unavailable",
             reason: state.reason || "call_not_active",
           });
-        await wait(750);
+        // A warm observer read is cheap, so the answer is seen sooner; one-shot
+        // helper reads keep the original spacing.
+        await wait(observing(contact) ? observedRingPollMs : ringPollMs);
         // The ring delay never owns the clipboard queue. Each observation is
         // independently serialized and cannot steal focus or reopen the DM.
         state = await serialize(async () => {
           if (!allowed("poll_acquired")) return denied();
-          return desktop({ action: "status", contact, senderDisplayName }, { timeoutMs: 4000 });
+          return readStatus(contact);
         });
         observe(state);
         if (token && state.token && state.token !== token)
@@ -353,12 +572,30 @@ function createDiscordNotificationTransport({
         );
       });
     },
+    // The call conversation is over: release its observer. Later checks, if
+    // any, fall back to one-shot helpers.
+    endCall() {
+      endObserver();
+    },
   };
+  const placeCall = transport.call;
+  transport.call = async (contact, options) => {
+    let result;
+    try {
+      result = await placeCall(contact, options);
+      return result;
+    } finally {
+      // Only an answered call keeps its observer for the conversation checks.
+      if (result?.status !== "answered") endObserver();
+    }
+  };
+  return transport;
 }
 
 module.exports = {
   createDiscordNotificationTransport,
   runDesktop,
+  startDesktopObserver,
   desktopHelperPath,
   normalizeSendResult,
 };

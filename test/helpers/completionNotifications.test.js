@@ -31,7 +31,10 @@ function fixture(options = {}) {
     answerTimeoutMs: options.answerTimeoutMs ?? 1000,
     callPollMs: options.callPollMs ?? 50,
     callCheckTimeoutMs: options.callCheckTimeoutMs ?? 100,
+    prepareGreeting: options.prepareGreeting,
+    discardGreeting: options.discardGreeting,
     transport: {
+      endCall: options.endCall,
       call: async (...args) => {
         calls.push(args);
         return options.call ? options.call(...args) : { status: "answered", token: "connection" };
@@ -66,6 +69,68 @@ async function until(predicate) {
   }
 }
 
+test("greeting audio is persisted once per greeting and exposed by status", () => {
+  const f = fixture();
+  const record = { id: "audio-timing", status: "calling" };
+  f.service.records.push(record);
+  f.service.activeRecord = record;
+  f.service.now = () => 12345;
+
+  assert.equal(f.service.noteGreetingAudio(), false);
+  f.service.setState(record, "greeting");
+  assert.equal(f.service.noteGreetingAudio(), true);
+  assert.equal(f.service.noteGreetingAudio(), false);
+  assert.deepEqual(record.callTimeline, [
+    { at: 12345, phase: "greeting" },
+    { at: 12345, phase: "greeting_audio" },
+  ]);
+  assert.equal(
+    f.saved().records[0].callTimeline.filter((entry) => entry.phase === "greeting_audio").length,
+    1
+  );
+  assert.equal(
+    f.service.status().deliveries[0].callTimeline.find((entry) => entry.phase === "greeting_audio")
+      .at,
+    12345
+  );
+
+  f.service.setState(record, "awaiting_availability");
+  assert.equal(f.service.noteGreetingAudio(), false);
+  f.service.setState(record, "calling");
+  f.service.setState(record, "greeting");
+  assert.equal(f.service.noteGreetingAudio(), true);
+  assert.equal(record.callTimeline.filter((entry) => entry.phase === "greeting_audio").length, 2);
+  f.service.activeRecord = null;
+  assert.equal(f.service.noteGreetingAudio(), false);
+});
+
+test("greeting audio remains bounded and persistence failure does not throw", () => {
+  let fail = false;
+  const f = fixture({
+    onSave: () => {
+      if (fail) throw new Error("save failed");
+    },
+  });
+  const record = { id: "audio-save", status: "calling" };
+  f.service.records.push(record);
+  f.service.activeRecord = record;
+  f.service.setState(record, "greeting");
+  record.callTimeline = Array.from({ length: 32 }, (_, at) => ({
+    at,
+    phase: "monitor",
+  }));
+  const previous = record.callTimeline;
+  fail = true;
+  assert.doesNotThrow(() => assert.equal(f.service.noteGreetingAudio(), false));
+  assert.equal(record.callTimeline, previous);
+
+  fail = false;
+  assert.equal(f.service.noteGreetingAudio(), true);
+  assert.equal(record.callTimeline.length, 32);
+  assert.equal(record.callTimeline.at(-1).phase, "greeting_audio");
+  assert.equal(f.service.noteGreetingAudio(), false);
+});
+
 test("answered call greets first, waits, then reads; never invokes hangup", async () => {
   const f = fixture();
   f.service.submit(event());
@@ -80,6 +145,75 @@ test("answered call greets first, waits, then reads; never invokes hangup", asyn
   assert.deepEqual(f.speech, [GREETING, event().text]);
   assert.equal(f.service.records[0].status, "spoken");
   assert.equal(f.calls.length, 1);
+});
+
+test("the greeting is prepared before dialing and released after the conversation", async () => {
+  const order = [];
+  const f = fixture({
+    prepareGreeting: (text) => order.push(`prepare:${text}`),
+    discardGreeting: () => order.push("discard"),
+    endCall: () => order.push("endCall"),
+    call: async () => {
+      order.push("call");
+      return { status: "answered", token: "connection" };
+    },
+    speak: async (text) => {
+      order.push(`speak:${text}`);
+      return true;
+    },
+  });
+  f.service.submit(event());
+  await until(() => f.service.reply);
+  assert.deepEqual(order, [`prepare:${GREETING}`, "call", `speak:${GREETING}`]);
+  f.service.acceptTranscript("go ahead");
+  await f.service.running;
+  assert.deepEqual(order.slice(3), [`speak:${event().text}`, "discard", "endCall"]);
+  assert.equal(f.service.records[0].status, "spoken");
+});
+
+test("unanswered and failed calls still release the prepared greeting and observer", async () => {
+  for (const call of [
+    async () => ({ status: "unanswered", attempt: { started: true, ringingObserved: true } }),
+    async () => {
+      throw new Error("desktop unavailable");
+    },
+  ]) {
+    const released = [];
+    const f = fixture({
+      call,
+      discardGreeting: () => released.push("discard"),
+      endCall: () => released.push("endCall"),
+    });
+    f.service.submit(event());
+    await f.service.running;
+    assert.deepEqual(released, ["discard", "endCall"]);
+    assert.equal(f.speech.length, 0);
+    assert.equal(f.messages.length, 1, "the full result is still sent");
+  }
+});
+
+test("prepare and release failures never change delivery", async () => {
+  const fail = () => {
+    throw new Error("speech helper unavailable");
+  };
+  const f = fixture({ prepareGreeting: fail, discardGreeting: fail, endCall: fail });
+  f.service.submit(event());
+  await until(() => f.service.reply);
+  f.service.acceptTranscript("read it");
+  await f.service.running;
+  assert.equal(f.service.records[0].status, "spoken");
+  assert.deepEqual(f.speech, [GREETING, event().text]);
+});
+
+test("Busy mode and questions never prepare call speech", async () => {
+  const prepared = [];
+  const busy = fixture({ mode: "message", prepareGreeting: (text) => prepared.push(text) });
+  busy.service.submit(event());
+  await busy.service.running;
+  const question = fixture({ prepareGreeting: (text) => prepared.push(text) });
+  question.service.submit({ ...event("question-1", "Which file?"), type: "question" });
+  await question.service.running;
+  assert.deepEqual(prepared, []);
 });
 
 test("a stale answered snapshot cannot start the greeting", async () => {

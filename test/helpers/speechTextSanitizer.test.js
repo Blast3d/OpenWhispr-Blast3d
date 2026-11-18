@@ -11,6 +11,11 @@ test("leaves a plain spoken confirmation alone", () => {
   assert.equal(toSpokenText("Listening resumed."), "Listening resumed.");
 });
 
+test("drops curly double quotes the same way as straight ones", () => {
+  assert.equal(toSpokenText("He said “hello” and left."), "He said hello and left.");
+  assert.equal(toSpokenText('He said "hello" and left.'), "He said hello and left.");
+});
+
 test("returns empty for blank input", () => {
   assert.equal(toSpokenText(""), "");
   assert.equal(toSpokenText("   \n\t "), "");
@@ -19,7 +24,8 @@ test("returns empty for blank input", () => {
 });
 
 test("removes memory citation metadata while preserving the complete spoken answer", () => {
-  const input = "Here is the answer.\n<oai-mem-citation>\n" +
+  const input =
+    "Here is the answer.\n<oai-mem-citation>\n" +
     "<citation_entries>notes.md:1-4|note=[lookup]</citation_entries>\n" +
     "<rollout_ids>internal-reference</rollout_ids>\n</oai-mem-citation>\n" +
     "Here is the final sentence.";
@@ -34,7 +40,8 @@ test("an unfinished memory citation trailer is not spoken", () => {
 });
 
 test("mentioning a memory citation tag inline does not hide the rest of the answer", () => {
-  const input = "The literal tag <oai-mem-citation> starts a metadata block. " +
+  const input =
+    "The literal tag <oai-mem-citation> starts a metadata block. " +
     "This final sentence is useful explanation.";
   assert.ok(toSpokenText(input).endsWith("This final sentence is useful explanation."));
 });
@@ -47,10 +54,7 @@ test("drops markdown emphasis, headings, and bullet markers", () => {
     "- Added _tests_ for it",
   ].join("\n");
 
-  assert.equal(
-    toSpokenText(input),
-    "Summary. Fixed the speakText path. Added tests for it"
-  );
+  assert.equal(toSpokenText(input), "Summary. Fixed the speakText path. Added tests for it");
 });
 
 test("strips leaked PowerShell escape artifacts that SAPI reads as grave", () => {
@@ -73,10 +77,7 @@ test("reads a file path as its last segment only", () => {
     toSpokenText("Updated src/helpers/clipboard.js today"),
     "Updated clipboard.js today"
   );
-  assert.equal(
-    toSpokenText("See C:\\Users\\jacob\\openwhispr\\main.js"),
-    "See main.js"
-  );
+  assert.equal(toSpokenText("See C:\\Users\\jacob\\openwhispr\\main.js"), "See main.js");
 });
 
 test("keeps prose that merely contains a slash", () => {
@@ -93,10 +94,7 @@ test("drops repeated risk-level and status metadata lines", () => {
     "The handler never releases the mic.",
   ].join("\n");
 
-  assert.equal(
-    toSpokenText(input),
-    "Found one problem. The handler never releases the mic."
-  );
+  assert.equal(toSpokenText(input), "Found one problem. The handler never releases the mic.");
 });
 
 test("unwraps fenced code blocks and sanitizes their contents", () => {
@@ -109,21 +107,11 @@ test("unwraps fenced code blocks and sanitizes their contents", () => {
     "That should work.",
   ].join("\n");
 
-  assert.equal(
-    toSpokenText(input),
-    "Try this: const x = 1;. console.log(x);. That should work."
-  );
+  assert.equal(toSpokenText(input), "Try this: const x = 1;. console.log(x);. That should work.");
 });
 
 test("sanitizes back-to-back code block contents", () => {
-  const input = [
-    "```js",
-    "a();",
-    "```",
-    "```js",
-    "b();",
-    "```",
-  ].join("\n");
+  const input = ["```js", "a();", "```", "```js", "b();", "```"].join("\n");
 
   assert.equal(toSpokenText(input), "a();. b()");
 });
@@ -133,10 +121,7 @@ test("keeps link text and drops the destination", () => {
     toSpokenText("See [the docs](https://example.com/a/b) for more"),
     "See the docs for more"
   );
-  assert.equal(
-    toSpokenText("Open https://example.com/very/long/path now"),
-    "Open link now"
-  );
+  assert.equal(toSpokenText("Open https://example.com/very/long/path now"), "Open link now");
 });
 
 test("drops horizontal rules and punctuation-only lines", () => {
@@ -145,20 +130,13 @@ test("drops horizontal rules and punctuation-only lines", () => {
 });
 
 test("flattens a markdown table into spoken clauses", () => {
-  const input = [
-    "| Platform | Status |",
-    "| --- | --- |",
-    "| Windows | ready |",
-  ].join("\n");
+  const input = ["| Platform | Status |", "| --- | --- |", "| Windows | ready |"].join("\n");
 
   assert.equal(toSpokenText(input), "Platform, Status. Windows, ready");
 });
 
 test("turns dashes into pauses instead of spoken hyphens", () => {
-  assert.equal(
-    toSpokenText("It works - mostly - on Windows"),
-    "It works, mostly, on Windows"
-  );
+  assert.equal(toSpokenText("It works - mostly - on Windows"), "It works, mostly, on Windows");
   assert.equal(
     toSpokenText("It works \u2014 mostly \u2014 on Windows"),
     "It works, mostly, on Windows"
@@ -203,7 +181,10 @@ test("does not eat the first letter of inline code starting with n or r", () => 
   // Regression: a lone `n escape pattern also matched the opening backtick of
   // `npm test`, which read aloud as "pm test".
   assert.equal(toSpokenText("Run `npm test` now"), "Run npm test now");
-  assert.equal(toSpokenText("Call `normalizeSpeechText()` first"), "Call normalizeSpeechText() first");
+  assert.equal(
+    toSpokenText("Call `normalizeSpeechText()` first"),
+    "Call normalizeSpeechText() first"
+  );
   assert.equal(toSpokenText("See `refresh()` there"), "See refresh() there");
 });
 
@@ -240,7 +221,7 @@ test("speaks proposal separators as normal words", () => {
     "legal or title commitment wording and price range rules"
   );
   assert.equal(
-    toSpokenText("```text\n\"AI suggested it\" is weak. legal/title and price-range rules.\n```"),
+    toSpokenText('```text\n"AI suggested it" is weak. legal/title and price-range rules.\n```'),
     "AI suggested it is weak. legal or title and price range rules."
   );
 });
@@ -270,14 +251,51 @@ test("drops security level metadata without requiring punctuation", () => {
     toSpokenText("Security level low this is just metadata\nThe actual answer is ready."),
     "The actual answer is ready."
   );
-  assert.equal(
-    toSpokenText("Risk level low\nFeedback: keep going"),
-    "Feedback: keep going"
-  );
+  assert.equal(toSpokenText("Risk level low\nFeedback: keep going"), "Feedback: keep going");
   assert.equal(
     toSpokenText("- `risk_level`: low\nThe actual answer is ready."),
     "The actual answer is ready."
   );
+});
+
+test("keeps sentences that only begin with a metadata keyword", () => {
+  assert.equal(
+    toSpokenText("Status of the deploy is healthy."),
+    "Status of the deploy is healthy."
+  );
+  assert.equal(
+    toSpokenText("Security review passed with no findings."),
+    "Security review passed with no findings."
+  );
+  assert.equal(
+    toSpokenText("Risk is low because the change is isolated."),
+    "Risk is low because the change is isolated."
+  );
+  assert.equal(
+    toSpokenText("Impact: the readback now works after a restart."),
+    "Impact: the readback now works after a restart."
+  );
+  assert.equal(
+    toSpokenText("Confidence is high that this fixes the bug."),
+    "Confidence is high that this fixes the bug."
+  );
+  assert.equal(
+    toSpokenText("Priority one is the microphone fix."),
+    "Priority one is the microphone fix."
+  );
+  assert.equal(toSpokenText("Effort was about an hour."), "Effort was about an hour.");
+  assert.equal(toSpokenText("Status: all 6,046 tests pass."), "Status: all 6,046 tests pass.");
+  assert.equal(toSpokenText("Status: OK, everything passed."), "Status: OK, everything passed.");
+  assert.equal(
+    toSpokenText("Priority 1 is the microphone fix."),
+    "Priority 1 is the microphone fix."
+  );
+});
+
+test("drops labelled metadata values including numbers and end-of-line ok", () => {
+  assert.equal(toSpokenText("Confidence: 0.8"), "");
+  assert.equal(toSpokenText("Priority: 2/5"), "");
+  assert.equal(toSpokenText("Status: ok"), "");
 });
 
 test("drops spoken punctuation artifacts when they are standalone chatter", () => {

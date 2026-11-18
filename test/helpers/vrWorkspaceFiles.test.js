@@ -21,6 +21,58 @@ function write(directory, relative, text = "fixture text") {
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text);
 }
 
+test("workspace excludes .local names and backups but permits ordinary local names", async (t) => {
+  const directory = root(t);
+  const denied = [
+    "contacts.local.json",
+    "contacts.local.json.bak-20260910-00000000-0000-4000-8000-000000000000",
+    "CONTACTS.LOCAL.JSON",
+    "settings.local",
+    "private.local/notes.md",
+  ];
+  for (const relative of denied) write(directory, relative);
+  for (const relative of ["local.json", "localization.md"]) write(directory, relative, relative);
+
+  const workspace = createWorkspaceFiles({ root: directory });
+  const listed = await workspace.list({ path: "" });
+  assert.deepEqual(listed.entries.map(entry => entry.name).sort(), ["local.json", "localization.md"]);
+
+  for (const relative of denied) {
+    await assert.rejects(workspace.read({ path: relative }), {
+      code: "workspace_denied", status: 403,
+    });
+  }
+  await assert.rejects(workspace.list({ path: "private.local" }), {
+    code: "workspace_denied", status: 403,
+  });
+  for (const relative of ["local.json", "localization.md"]) {
+    assert.equal((await workspace.read({ path: relative })).text, relative);
+  }
+});
+
+test("workspace denies an ordinary alias whose canonical target contains .local", async (t) => {
+  const directory = root(t);
+  write(directory, "private.local/notes.md");
+  try {
+    fs.symlinkSync(path.join(directory, "private.local"), path.join(directory, "public"), "junction");
+  } catch (error) {
+    if (["EPERM", "EACCES", "ENOSYS"].includes(error.code)) {
+      t.skip("Directory links are unavailable in this test environment.");
+      return;
+    }
+    throw error;
+  }
+
+  const workspace = createWorkspaceFiles({ root: directory });
+  assert.deepEqual((await workspace.list({ path: "" })).entries, []);
+  await assert.rejects(workspace.read({ path: "public/notes.md" }), {
+    code: "workspace_denied", status: 403,
+  });
+  await assert.rejects(workspace.list({ path: "public" }), {
+    code: "workspace_denied", status: 403,
+  });
+});
+
 test("workspace listing is one directory, folders first and paged without duplicate entries", async t => {
   const directory = root(t), workspace = createWorkspaceFiles({ root: directory });
   for (let i = 0; i < 205; i++) write(directory, `file${i}.js`);

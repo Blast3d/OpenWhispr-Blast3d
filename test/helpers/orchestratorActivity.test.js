@@ -1,0 +1,306 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {
+  projectWorkerActivity,
+  workerSessionId,
+} = require("../../src/helpers/orchestratorActivity");
+const { OrchestratorActivityWatcher } = require("../../src/helpers/orchestratorActivityWatcher");
+const { CodexActivity } = require("../../src/helpers/codexActivity");
+const { AgentActivity } = require("../../src/helpers/agentActivity");
+
+const ONE = "1234567890abcdef1234567890abcdef";
+const TWO = "abcdef1234567890abcdef1234567890";
+const THREE = "33333333333333333333333333333333";
+const START = Date.parse("2026-11-13T02:00:00Z");
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ow-orchestrator-activity-"));
+  fs.mkdirSync(path.join(root, "runs", "tasks"), { recursive: true });
+  let now = START;
+  const activities = { codex: new CodexActivity(), gemini: new AgentActivity("Antigravity") };
+  const watcher = new OrchestratorActivityWatcher({
+    root,
+    activities,
+    now: () => now,
+    intervalMs: 60000,
+  });
+  t.after(() => {
+    watcher.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  function task(id = ONE, worker = "codex", answer = "", options = {}) {
+    const directory = path.join(root, "runs", "tasks", id);
+    const work = path.join(root, "runtime", "workspaces", "tasks", id);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.mkdirSync(work, { recursive: true });
+    let created = new Date(now).toISOString();
+    try {
+      created = JSON.parse(fs.readFileSync(path.join(directory, "record.json"))).created_at;
+    } catch {
+      /* First write. */
+    }
+    const record = {
+      job_id: id,
+      worker,
+      created_at: created,
+      execution_progress_path: path.join(work, "execution-progress.json"),
+      partial_response_path: path.join(work, "partial-response.txt"),
+      orchestration_context: { execution_requested: true },
+      ...options.record,
+    };
+    const progress = {
+      output_mode: "stream-json",
+      state: "answering",
+      event_count: 1,
+      retained_answer_chars: [...answer].length,
+      terminal_received: false,
+      process_status: "running",
+      ...options.progress,
+    };
+    fs.writeFileSync(path.join(directory, "record.json"), JSON.stringify(record));
+    fs.writeFileSync(path.join(work, "execution-progress.json"), JSON.stringify(progress));
+    fs.writeFileSync(path.join(work, "partial-response.txt"), answer);
+    return { record, progress, directory, work };
+  }
+  return {
+    root,
+    activities,
+    watcher,
+    task,
+    advance: () => {
+      now += 1000;
+    },
+  };
+}
+
+test("projection exposes only public answer and fixed status, never prompt, thought, or tool fields", () => {
+  const record = {
+    job_id: ONE,
+    worker: "gemini",
+    orchestration_context: { execution_requested: true },
+    prompt: "PRIVATE PROMPT",
+  };
+  const progress = {
+    output_mode: "stream-json",
+    state: "thinking",
+    event_count: 4,
+    retained_answer_chars: 2,
+    thought: "PRIVATE THOUGHT",
+    tool: "PRIVATE TOOL",
+  };
+  const projected = projectWorkerActivity(
+    record,
+    progress,
+    "🙂a",
+    ONE,
+    new Date(START).toISOString()
+  );
+  assert.equal(projected.entries[1].text, "🙂a");
+  assert.doesNotMatch(JSON.stringify(projected), /PRIVATE|thinking/);
+  assert.equal(
+    projectWorkerActivity(record, { ...progress, retained_answer_chars: 3 }, "🙂a", ONE),
+    null
+  );
+  assert.equal(projectWorkerActivity({ ...record, worker: "claude" }, progress, "🙂a", ONE), null);
+  assert.equal(projectWorkerActivity(record, { ...progress, state: "unknown" }, "🙂a", ONE), null);
+});
+
+test("watcher baselines old jobs, routes new Codex and Gemini jobs silently, and updates stable rows", (t) => {
+  const f = fixture(t);
+  f.task(ONE, "codex", "Historical answer");
+  f.watcher.start();
+  assert.equal(f.activities.codex.snapshot().sequence, 0);
+  f.advance();
+  f.task(TWO, "gemini", "First");
+  f.watcher.poll();
+  assert.equal(f.activities.gemini.snapshot().entries.at(-1).text, "First");
+  assert.equal(f.activities.codex.snapshot().sequence, 0);
+  const firstId = f.activities.gemini.snapshot().entries.at(-1).id;
+  f.task(TWO, "gemini", "First public answer", {
+    progress: { state: "finished", terminal_received: true },
+  });
+  f.task(THREE, "codex", "Codex public answer");
+  f.watcher.poll();
+  assert.equal(f.activities.gemini.snapshot().entries.length, 2);
+  assert.equal(f.activities.gemini.snapshot().entries.at(-1).id, firstId);
+  assert.equal(f.activities.gemini.snapshot().entries.at(-1).kind, "final");
+  assert.match(f.activities.codex.snapshot().sessions[0].label, /CLI worker/);
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "Codex public answer");
+  const sequence = f.activities.codex.sequence;
+  f.watcher.poll();
+  assert.equal(f.activities.codex.sequence, sequence);
+  // The adapter receives only activity stores: no readback queue or speech API exists.
+  assert.deepEqual(Object.keys(f.watcher.activities), ["codex", "gemini"]);
+});
+
+test("two concurrent Codex workers retain distinct snapshots and respect a pinned session", (t) => {
+  const f = fixture(t);
+  f.watcher.start();
+  f.advance();
+  f.task(ONE, "codex", "One");
+  f.task(TWO, "codex", "Two");
+  f.watcher.poll();
+  const one = workerSessionId("codex", ONE),
+    two = workerSessionId("codex", TWO);
+  assert.equal(f.activities.codex.snapshot().sessions.length, 2);
+  f.activities.codex.selectSession(one);
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "One");
+  f.task(TWO, "codex", "Two continued");
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().selectedSessionId, one);
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "One");
+  f.activities.codex.selectSession(two);
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "Two continued");
+  assert.equal(f.activities.codex.snapshot().entries.length, 2);
+});
+
+test("clear, unchanged polls, and watcher restarts do not replay historical answers", (t) => {
+  const f = fixture(t);
+  f.watcher.start();
+  f.advance();
+  f.task(ONE, "codex", "Answer");
+  f.watcher.poll();
+  f.activities.codex.clear();
+  f.watcher.poll();
+  assert.deepEqual(f.activities.codex.snapshot().entries, []);
+  f.watcher.stop();
+  f.advance();
+  f.watcher.start();
+  f.watcher.poll();
+  assert.deepEqual(f.activities.codex.snapshot().entries, []);
+  f.task(ONE, "codex", "A genuinely new public update");
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "A genuinely new public update");
+});
+
+test("mismatched, oversized, redirected, and incomplete artifacts fail closed and can retry", (t) => {
+  const f = fixture(t);
+  f.watcher.start();
+  f.advance();
+  const job = f.task(ONE, "codex", "Answer", { progress: { retained_answer_chars: 2 } });
+  f.watcher.poll();
+  assert.equal(f.activities.codex.sequence, 0);
+  f.task(ONE, "codex", "Answer", { record: { job_id: TWO } });
+  f.watcher.poll();
+  assert.equal(f.activities.codex.sequence, 0);
+  f.task(ONE, "codex", "Answer", {
+    record: { partial_response_path: path.join(f.root, "private.log") },
+  });
+  f.watcher.poll();
+  assert.equal(f.activities.codex.sequence, 0);
+  f.task(ONE, "codex", "x".repeat(128 * 1024 + 1));
+  f.watcher.poll();
+  assert.equal(f.activities.codex.sequence, 0);
+  f.task(ONE, "codex", "Answer");
+  fs.writeFileSync(path.join(job.work, "execution-progress.json"), "{unfinished");
+  f.watcher.poll();
+  assert.equal(f.activities.codex.sequence, 0);
+  f.task(ONE, "codex", "Answer");
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "Answer");
+});
+
+test("task identity namespaces and Codex native filters remain independent", () => {
+  const activity = new CodexActivity();
+  assert.notEqual(workerSessionId("gemini", ONE), workerSessionId("codex", ONE));
+  assert.equal(
+    activity.upsertWorker("native", { id: "worker-answer", kind: "final", text: "Invalid" }),
+    false
+  );
+  assert.equal(
+    activity.observe(
+      {
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "assistant",
+          channel: "analysis",
+          content: [{ type: "output_text", text: "Private" }],
+        },
+      },
+      { id: ONE, source: "cli" }
+    ),
+    false
+  );
+  const entry = {
+    id: "worker-answer",
+    kind: "final",
+    status: "finished",
+    text: "Safe",
+    timestamp: new Date(START).toISOString(),
+  };
+  const id = workerSessionId("codex", ONE);
+  activity.upsertWorker(id, entry, "CLI worker");
+  activity.clear();
+  assert.equal(activity.upsertWorker(id, entry, "CLI worker"), false);
+  assert.deepEqual(activity.snapshot().entries, []);
+  activity.reset();
+  assert.equal(activity.workerEntries.size, 0);
+  assert.equal(activity.workerSeen.size, 0);
+});
+
+test("a terminal progress write waits for the matching answer flush, including equal-length replacements", (t) => {
+  const f = fixture(t);
+  f.watcher.start();
+  f.advance();
+  const job = f.task(ONE, "codex", "First", { progress: { event_count: 2 } });
+  f.watcher.poll();
+  const sequence = f.activities.codex.sequence;
+  const answerPath = path.join(job.work, "partial-response.txt");
+  const progressPath = path.join(job.work, "execution-progress.json");
+  fs.writeFileSync(
+    progressPath,
+    JSON.stringify({ ...job.progress, state: "finished", terminal_received: true, event_count: 3 })
+  );
+  fs.utimesSync(answerPath, new Date(START - 1000), new Date(START - 1000));
+  f.watcher.poll();
+  assert.equal(f.activities.codex.sequence, sequence);
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).kind, "commentary");
+  fs.writeFileSync(answerPath, "Final");
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "Final");
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).kind, "final");
+});
+
+test("empty snapshots retain the last answer and failed canonical execution never displays success", (t) => {
+  const f = fixture(t);
+  f.watcher.start();
+  f.advance();
+  f.task(ONE, "codex", "Visible answer");
+  f.watcher.poll();
+  f.task(ONE, "codex", "");
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "Visible answer");
+  f.task(ONE, "codex", "Visible answer", {
+    record: { execution_status: "failed" },
+    progress: { state: "finished", terminal_received: true, process_status: "exited" },
+  });
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).status, "failed");
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).kind, "commentary");
+  assert.match(f.activities.codex.snapshot().entries[0].text, /failed/);
+});
+
+test("identity changes and repeatedly stale event sequences cannot lower the accepted watermark", (t) => {
+  const f = fixture(t);
+  f.watcher.start();
+  f.advance();
+  f.task(ONE, "codex", "Current", { progress: { event_count: 12 } });
+  f.watcher.poll();
+  f.task(ONE, "codex", "Old reset history", { progress: { event_count: 1 } });
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "Current");
+  f.watcher.poll();
+  f.task(ONE, "codex", "More stale history", { progress: { event_count: 2 } });
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "Current");
+  f.task(ONE, "gemini", "Wrong provider", { progress: { event_count: 2 } });
+  f.watcher.poll();
+  assert.equal(f.activities.gemini.sequence, 0);
+  f.task(ONE, "codex", "New update", { progress: { event_count: 13 } });
+  f.watcher.poll();
+  assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "New update");
+});

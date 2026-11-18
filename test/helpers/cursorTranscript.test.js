@@ -5,7 +5,25 @@ const {
   collectAssistantText,
   extractFinalAssistantTextFromContent,
   newContentHasSuccessfulTurnEnd,
+  extractFinalAssistantReplyFromContent,
+  cursorEventId,
 } = require("../../src/helpers/cursorTranscript");
+
+test("Cursor generation fallback agrees with a successful turn marker and does not borrow an older turn", () => {
+  const lines = [
+    { role: "assistant", content: "Done." },
+    { type: "turn_ended", status: "success", generation_id: "turn-one" },
+  ];
+  const raw = () => lines.map(JSON.stringify).join("\n");
+  assert.equal(
+    extractFinalAssistantReplyFromContent(raw(), "s").sourceEventId,
+    cursorEventId("s", "generation", "turn-one")
+  );
+  lines.push({ role: "user", content: "Again" });
+  assert.equal(extractFinalAssistantReplyFromContent(raw(), "s").sourceEventId, "");
+  assert.equal(cursorEventId("s", "message", "bad\nidentity"), "");
+  assert.equal(cursorEventId("s", "message", "x".repeat(513)), "");
+});
 
 test("collectAssistantText skips tool-only assistant entries", () => {
   assert.equal(
@@ -36,7 +54,14 @@ test("extracts the last text-bearing assistant turn after turn_ended", () => {
     }),
     JSON.stringify({
       role: "assistant",
-      message: { content: [{ type: "text", text: "Test received. If readback is working, you should hear this now." }] },
+      message: {
+        content: [
+          {
+            type: "text",
+            text: "Test received. If readback is working, you should hear this now.",
+          },
+        ],
+      },
     }),
     JSON.stringify({ type: "turn_ended", status: "success" }),
   ].join("\n");

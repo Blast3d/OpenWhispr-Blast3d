@@ -52,6 +52,26 @@ const report = {
   project: "C:\\Users\\jacob\\openwhispr",
 };
 
+test("main hook routes preserve bounded event identity for identical later answers", () => {
+  broadcasts.length = 0;
+  const bridge = new CliBridge({ databaseManager: {} });
+  for (const kind of ["claude-code", "cursor"]) {
+    const route = bridge.routes.find(
+      (entry) => entry.method === "POST" && entry.match(`/v1/readback/${kind}-response`)
+    );
+    for (const sourceEventId of [`${kind}:turn-one`, `${kind}:turn-two`, `${kind}:turn-one`]) {
+      route.handler({ body: { text: "Done.", sessionId: "session", sourceEventId } });
+      assert.equal(broadcasts.at(-1).payload.sourceEventId, sourceEventId);
+    }
+    for (const sourceEventId of ["x".repeat(257), "bad\nidentity", 42]) {
+      assert.throws(
+        () => route.handler({ body: { text: "Done.", sourceEventId } }),
+        (error) => error.code === "VALIDATION"
+      );
+    }
+  }
+});
+
 test("a Claude helper report becomes a short helper summary in the lead conversation", (t) => {
   withHelperReadback(t, "true");
   assert.deepEqual(post(report), { data: { accepted: true } });
@@ -113,7 +133,10 @@ test("malformed helper reports are rejected before anything is spoken", (t) => {
     { agentId: report.sessionId },
     { sessionId: "x".repeat(513) },
   ]) {
-    assert.throws(() => post({ ...report, ...patch }), (error) => error.code === "VALIDATION");
+    assert.throws(
+      () => post({ ...report, ...patch }),
+      (error) => error.code === "VALIDATION"
+    );
   }
   assert.equal(broadcasts.length, 0);
 });

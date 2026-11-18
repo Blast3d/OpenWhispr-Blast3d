@@ -16,11 +16,11 @@ vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
     if (name === "./debugLogger") return { error() {}, info() {}, debug() {} };
     if (name === "./windowBroadcast") return { broadcastToWindows() {} };
     if (
-      ["./codexReadbackWatcher", "./cursorReadbackWatcher", "./claudeActivityWatcher"].includes(
+      ["./codexReadbackWatcher", "./cursorReadbackWatcher", "./claudeActivityWatcher", "./antigravityActivityWatcher", "./grokActivityWatcher"].includes(
         name
       )
     )
-      return {};
+      return { start() {}, stop() {} };
     if (name === "./responseReadback") return { truncateForSpeech: (text) => text };
     if (name === "../utils/serverUtils") return {};
     return sourceRequire(name);

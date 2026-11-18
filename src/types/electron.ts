@@ -1136,6 +1136,7 @@ declare global {
       updateCompletionContext?: (value: {
         away: boolean;
         canSpeak: boolean;
+        piperOutputDevice?: string;
       }) => Promise<{ enabled: boolean }>;
       answerCompletionAvailability?: (
         text: string

@@ -363,6 +363,8 @@
     if(speaking&&actx)subtitleFlight.update(actx.currentTime);
     activityConsole.update(performance.now()/1000);
     claudeActivityConsole.update(performance.now()/1000);
+    antigravityActivityConsole.update(performance.now()/1000);
+    grokActivityConsole.update(performance.now()/1000);
     if(++frameNumber%3===0)for(const [key] of METERS) {
       meterEls[key].bar.style.transform=`scaleX(${signal[key].toFixed(3)})`;
       meterEls[key].v.textContent=signal[key].toFixed(2);

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const { EventEmitter } = require("node:events");
 
 const HOST = "127.0.0.1";
-const DEFAULT_CHANNELS = ["playback", "activity", "claude-activity"];
+const DEFAULT_CHANNELS = ["playback", "activity", "claude-activity", "antigravity-activity", "grok-activity"];
 const DEFAULT_BACKOFF_MS = [500, 1000, 2000, 5000, 10000];
 
 function coded(code, message) {

@@ -122,7 +122,10 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
   );
   const session = new HandsFreeSession();
   const calls = [];
+  const webContents = { mainFrame: {} };
+  const event = { sender: webContents, senderFrame: webContents.mainFrame };
   const handler = vm.runInNewContext(`(${source.slice(...node.arguments[1].range)})`, {
+    windowManager: { mainWindow: { webContents, isDestroyed: () => false } },
     handsFreeSession: session,
     normalizeSpeechSpeaker: normalize,
     speakText: async (text, options) => {
@@ -138,14 +141,22 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
     helperSessionId: "child",
   });
   session.ack(helper, "reading");
-  await handler({}, helper.text, {
+  await handler(event, helper.text, {
     queue: true,
     speakerRole: "helper",
     speakerKind: "claude-code",
     helperSessionId: "forged",
     speakerName: "Wrong worker",
+    piperPath: "untrusted.exe",
+    piperVoice: "untrusted.onnx",
+    parentPid: 999,
+    piperOutputDevice: "Headphones",
   });
   const first = calls.at(-1).options;
+  assert.equal(first.piperPath, undefined);
+  assert.equal(first.piperVoice, undefined);
+  assert.equal(first.parentPid, undefined);
+  assert.equal(first.piperOutputDevice, "Headphones");
   assert.equal(first.helperSessionId, "child");
   assert.equal(first.speakerName, "Echo");
   assert.equal(first.speakerKind, "codex");
@@ -156,7 +167,7 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
   session.ack(helper, "read");
   const main = session.receive("codex", { text: "Main done.", sessionId: "parent" });
   session.ack(main, "reading");
-  await handler({}, main.text, {
+  await handler(event, main.text, {
     queue: true,
     speakerRole: "helper",
     helperSessionId: "forged",
@@ -165,6 +176,10 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
   assert.equal(calls.at(-1).options.speakerRole, "main");
   assert.equal(calls.at(-1).options.speakerId, undefined);
   assert.equal(calls.at(-1).options.speakerName, undefined);
+  const count = calls.length;
+  assert.equal((await handler({}, "untrusted")).success, false);
+  assert.equal((await handler({ ...event, senderFrame: {} }, "subframe")).success, false);
+  assert.equal(calls.length, count);
 });
 
 test("the renderer's real speech options pass bounded-source metadata only on helper entries", () => {

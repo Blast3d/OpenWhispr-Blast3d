@@ -66,8 +66,9 @@ test("piper speech script runs piper, plays the wav, and cleans up", () => {
   assert.match(script, /\$piperPath = 'C:\\Tools\\Piper''s\\piper.exe'/);
   assert.match(script, /\$ErrorActionPreference = 'Continue'/);
   assert.match(script, /--model \$voicePath --output_file \$wavPath/);
-  assert.match(script, /System\.Media\.SoundPlayer/);
-  assert.match(script, /PlaySync\(\)/);
+  assert.doesNotMatch(script, /System\.Media\.SoundPlayer|PlaySync\(\)/);
+  assert.match(script, /if \(String\.IsNullOrWhiteSpace\(requested\)\) return WAVE_MAPPER/);
+  assert.match(script, /if \(!IsParentAlive\(parentPid\)\) waveOutReset\(output\)/);
   assert.match(script, /Remove-Item -LiteralPath \$wavPath/);
   assert.match(script, /Get-Process -Id \$parentPid/);
 });
@@ -91,6 +92,58 @@ test("piper speech script can target a named Windows output device", () => {
     /\[OpenWhisprWaveOut\]::Play\(\$wavPath, \$outputDevice, \$volume, \$parentPid\)/
   );
 });
+
+// Windows PowerShell 5.1 decodes redirected stdin with the OEM code page and
+// pipes to native programs as ASCII, so without an explicit UTF-8 hand-off
+// every non-ASCII character reached Piper as two or three "?" sentence breaks.
+test(
+  "piper receives the exact UTF-8 text through Windows PowerShell",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const fs = require("node:fs");
+    const os = require("node:os");
+    const path = require("node:path");
+    const { spawnSync } = require("node:child_process");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openwhispr-piper-stdin-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const received = path.join(dir, "received.bin");
+    // Records its stdin and exits non-zero, so the script stops before playback.
+    fs.writeFileSync(
+      path.join(dir, "fake-piper.js"),
+      `const c=[];process.stdin.on("data",(d)=>c.push(d)).on("end",()=>{` +
+        `require("fs").writeFileSync(${JSON.stringify(received)},Buffer.concat(c));process.exit(3)})`
+    );
+    const fakePiper = path.join(dir, "fake-piper.cmd");
+    fs.writeFileSync(
+      fakePiper,
+      `@"${process.execPath}" "${path.join(dir, "fake-piper.js")}" %*\r\n`
+    );
+    const script = buildPiperSpeechScript({
+      piperPath: fakePiper,
+      voicePath: path.join(dir, "voice.onnx"),
+      wavPath: path.join(dir, "speech.wav"),
+      volume: 85,
+      parentPid: process.pid,
+    });
+    const text = "It’s “quoted” 1920×1080 café, 5 ≥ 3… done";
+
+    const run = spawnSync(
+      path.join(
+        process.env.SystemRoot || "C:\\Windows",
+        "System32",
+        "WindowsPowerShell",
+        "v1.0",
+        "powershell.exe"
+      ),
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+      { input: Buffer.from(text, "utf8"), windowsHide: true, timeout: 30000 }
+    );
+
+    assert.equal(run.status, 20, run.stderr?.toString());
+    // PowerShell ends a piped string with a line break; no byte-order mark.
+    assert.deepEqual(fs.readFileSync(received), Buffer.from(`${text}\r\n`, "utf8"));
+  }
+);
 
 test("piper availability checks the configured binary and voice", () => {
   assert.equal(isPiperAvailable({ piperPath: __filename, piperVoice: __filename }), true);

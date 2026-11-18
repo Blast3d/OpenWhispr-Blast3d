@@ -57,8 +57,7 @@ function buildCompletionHarness(overrides = {}) {
     logger: { warn() {}, info() {}, error() {} },
     speakFeedback: async () => {},
     scheduleAlwaysListeningRestart: () => {},
-    showDictationError: (entry) =>
-      calls.toasts.push({ presentation: "dictation-error", ...entry }),
+    showDictationError: (entry) => calls.toasts.push({ presentation: "dictation-error", ...entry }),
     audioManagerRef: {
       current: {
         shouldUseStreaming: () => false,
@@ -94,6 +93,8 @@ function buildCompletionHarness(overrides = {}) {
       },
     },
   };
+  context.manager = context.audioManagerRef.current;
+  context.isCurrentManager = () => true;
   const fn = vm.runInNewContext(`(${extractOnTranscriptionComplete()})`, context);
   return { fn, calls };
 }
@@ -113,6 +114,7 @@ function buildStartHarness({ canStart, forceStopped = false, pauseMediaOnDictati
   const calls = { toasts: [], mediaPauses: 0 };
   const context = {
     appServicesShuttingDownRef: { current: false },
+    handsFreePausedRef: { current: false },
     startLockRef: { current: false },
     stopRequestedDuringStartRef: { current: false },
     forceStoppedRef: { current: forceStopped },
@@ -202,7 +204,11 @@ test("a forced-stopped assistant-routed transcript never reaches the assistant h
     text: "command ask assistant",
     rawText: "command ask assistant",
     source: "openai",
-    assistantConversation: { transcript: "ask assistant", screenContext: null, selectedContext: null },
+    assistantConversation: {
+      transcript: "ask assistant",
+      screenContext: null,
+      selectedContext: null,
+    },
   });
   assert.deepEqual(calls.assistant, []);
   assert.equal(calls.saveTranscription.length, 1);

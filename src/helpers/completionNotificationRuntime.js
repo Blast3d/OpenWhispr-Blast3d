@@ -53,9 +53,15 @@ function registerCompletionNotifications({
   clipboardManager,
   openExternal,
   transport: suppliedTransport,
+  // { prepare(text, options), discard() } from speechFeedback; optional.
+  // Also accepts onPlayback(listener), returning an unsubscribe function.
+  speech = {},
 }) {
-  let voiceContext = { away: false, canSpeak: false, updatedAt: 0 };
+  let voiceContext = { away: false, canSpeak: false, piperOutputDevice: "", updatedAt: 0 };
   const speeches = new Map();
+  let pendingGreeting = null;
+  const normalizePlaybackText = (text) =>
+    typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
   const context = () =>
     Date.now() - voiceContext.updatedAt < 10000 ? voiceContext : { away: false, canSpeak: false };
   const frame = (event) => {
@@ -90,6 +96,16 @@ function registerCompletionNotifications({
     context,
     resolveContact: (alias) => resolveApprovedContact(alias, "discord"),
     onConversation: (payload) => send("completion-conversation", payload),
+    // Same text and output device the renderer will request, so the gated
+    // greeting finds the prepared audio instead of starting Piper cold.
+    prepareGreeting: (text) => {
+      const current = context();
+      if (!current.canSpeak || typeof speech.prepare !== "function") return;
+      speech.prepare(toSpokenText(text).trim(), {
+        piperOutputDevice: current.piperOutputDevice || "",
+      });
+    },
+    discardGreeting: () => speech.discard?.(),
     onDeliveryAttention: ({ messageStatus, sentParts }) =>
       send("completion-notification-error", {
         message:
@@ -113,6 +129,7 @@ function registerCompletionNotifications({
           clearTimeout(timer);
           signal.removeEventListener("abort", abort);
           speeches.delete(id);
+          if (pendingGreeting?.speechId === id) pendingGreeting = null;
           resolve(ok);
         };
         const abort = () => {
@@ -122,14 +139,52 @@ function registerCompletionNotifications({
         const timer = setTimeout(abort, Math.min(15 * 60 * 1000, 30000 + spoken.length * 90));
         speeches.set(id, { finish, abort });
         signal.addEventListener("abort", abort, { once: true });
+        if (phase === "greeting") {
+          pendingGreeting = {
+            speechId: id,
+            text: normalizePlaybackText(spoken),
+            playbackId: null,
+          };
+        }
         if (!send("completion-speech", { id, text: spoken, phase })) finish(false);
       }),
   });
+  let unsubscribePlayback =
+    typeof speech.onPlayback === "function"
+      ? speech.onPlayback((event) => {
+          const pending = pendingGreeting;
+          if (!pending || !event) return;
+          if (event.type === "reset") {
+            pending.playbackId = null;
+          } else if (
+            event.type === "ready" &&
+            event.id != null &&
+            event.speakerRole !== "helper" &&
+            normalizePlaybackText(event.text) === pending.text
+          ) {
+            pending.playbackId = event.id;
+          } else if (
+            event.type === "playing" &&
+            pending.playbackId !== null &&
+            event.id === pending.playbackId
+          ) {
+            pendingGreeting = null;
+            notifier.noteGreetingAudio();
+          } else if (event.type === "ended" && event.id === pending.playbackId) {
+            pending.playbackId = null;
+          }
+        })
+      : null;
   ipcMain.handle("completion-context", (event, input) => {
     requireFrame(event);
+    const device = input?.piperOutputDevice;
     voiceContext = {
       away: input?.away === true,
       canSpeak: input?.canSpeak === true,
+      piperOutputDevice:
+        typeof device === "string" && device.length <= 512 && !/[\u0000-\u001f\u007f]/.test(device)
+          ? device
+          : "",
       updatedAt: Date.now(),
     };
     if (!voiceContext.away || !voiceContext.canSpeak) notifier.active?.abort();
@@ -201,9 +256,27 @@ function registerCompletionNotifications({
     submit: (input) => notifier.submit(input),
     retryCall: (input) => notifier.retryCall(input),
     stop() {
+      pendingGreeting = null;
+      const unsubscribe = unsubscribePlayback;
+      unsubscribePlayback = null;
+      try {
+        unsubscribe?.();
+      } catch {
+        /* shutdown continues */
+      }
       setCompletionNotificationObserver(null);
       notifier.stop();
-      for (const speech of speeches.values()) speech.abort();
+      for (const pending of speeches.values()) pending.abort();
+      try {
+        speech.discard?.();
+      } catch {
+        /* shutdown continues */
+      }
+      try {
+        transport.endCall?.();
+      } catch {
+        /* shutdown continues */
+      }
     },
   };
 }

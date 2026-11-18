@@ -5,6 +5,7 @@ const path=require("node:path");
 const http=require("node:http");
 const crypto=require("node:crypto");
 const {performance}=require("node:perf_hooks");
+const {spawnSync}=require("node:child_process");
 const {validateLaunchURL}=require("./open-edge.cjs");
 
 const FINGERPRINT_FILES=Object.freeze([
@@ -39,6 +40,16 @@ function metadataValid(value) {
 function processExists(pid) {
   try {process.kill(pid,0);return true;}catch(error){return error.code==="EPERM";}
 }
+function processStartedAt(pid) {
+  if(pid===process.pid)return Date.now()-process.uptime()*1000;
+  if(process.platform!=="win32")return null;
+  const executable=path.join(process.env.SystemRoot||"C:\\Windows","System32/WindowsPowerShell/v1.0/powershell.exe");
+  const result=spawnSync(executable,["-NoProfile","-NonInteractive","-Command",
+    `[DateTimeOffset]::new((Get-Process -Id ${pid} -ErrorAction Stop).StartTime).ToUnixTimeMilliseconds()`],
+    {windowsHide:true,shell:false,encoding:"utf8",timeout:2000,maxBuffer:4096});
+  const value=Number(result.stdout?.trim());
+  return result.status===0&&Number.isFinite(value)&&value>0?value:null;
+}
 function health(info,timeout) {
   return new Promise(resolve=>{
     let settled=false,request,timer;
@@ -69,6 +80,7 @@ function createEdgeLaunchRegistry(options={}) {
   const outputRoot=path.resolve(options.outputRoot||path.join(rootDir,"output/vr-visualizer"));
   const currentFile=path.join(outputRoot,"current.json"),lockFile=path.join(outputRoot,"startup.lock");
   const pidExists=options.pidExists||processExists,now=options.now||(()=>performance.now());
+  const getProcessStart=options.processStartedAt||processStartedAt,processStarts=new Map();
   const waitMs=Math.max(0,Math.min(options.waitMs??150000,180000));
   const pollMs=Math.max(1,Math.min(options.pollMs??100,1000)),healthTimeoutMs=Math.max(10,Math.min(options.healthTimeoutMs??1500,5000));
   const lockRecord=()=>({pid:process.pid,createdAt:Date.now(),nonce:crypto.randomBytes(16).toString("hex")});
@@ -78,7 +90,25 @@ function createEdgeLaunchRegistry(options={}) {
     try {fs.writeFileSync(descriptor,JSON.stringify(record)+"\n");written=true;}
     finally {fs.closeSync(descriptor);if(!written)fs.unlinkSync(file);}
   }
-  function dead(record){return plain(record)&&pidValid(record.pid)&&Number.isSafeInteger(record.createdAt)&&!pidExists(record.pid);}
+  function readLock(file) {
+    const record=boundedJSON(file);
+    if(plain(record)&&pidValid(record.pid)&&Number.isSafeInteger(record.createdAt)&&typeof record.nonce==="string")return record;
+    try {
+      const info=fs.lstatSync(file);
+      // A creator can be descheduled between wx and writing JSON. Leave a
+      // fresh partial file alone and compare its identity again under reclaim.
+      if(!info.isFile()||info.isSymbolicLink()||Date.now()-info.mtimeMs<10000)return null;
+      return {malformed:{dev:info.dev,ino:info.ino,size:info.size,mtime:info.mtimeMs,ctime:info.ctimeMs,birth:info.birthtimeMs}};
+    }catch{return null;}
+  }
+  function dead(record){
+    if(record?.malformed)return true;
+    if(!plain(record)||!pidValid(record.pid)||!Number.isSafeInteger(record.createdAt))return false;
+    if(!pidExists(record.pid))return true;
+    let sample=processStarts.get(record.pid);
+    if(!sample||now()-sample.at>2000){sample={at:now(),start:getProcessStart(record.pid)};processStarts.set(record.pid,sample);}
+    return Number.isFinite(sample.start)&&sample.start>record.createdAt+1000;
+  }
   function reclaim(file,previous,depth=0) {
     // A second wx guard serializes dead-owner removal. Without it two stale
     // readers could both unlink, with the later unlink stealing a fresh lock.
@@ -87,12 +117,12 @@ function createEdgeLaunchRegistry(options={}) {
     try {writeExclusive(guard,record);}
     catch(error) {
       if(error.code!=="EEXIST")throw error;
-      const oldGuard=boundedJSON(guard);
+      const oldGuard=readLock(guard);
       if(depth<4&&dead(oldGuard))reclaim(guard,oldGuard,depth+1);
       return false;
     }
     try {
-      const current=boundedJSON(file);
+      const current=readLock(file);
       if(current&&JSON.stringify(current)===JSON.stringify(previous)&&dead(current)) {
         try {fs.unlinkSync(file);}catch(error){if(error.code!=="ENOENT")throw error;}
         return true;
@@ -145,7 +175,7 @@ function createEdgeLaunchRegistry(options={}) {
       }catch(error) {
         if(error.code!=="EEXIST")throw error;
         if(attempts++&&now()-started>=waitMs)throw failure("vr_startup_busy");
-        const previous=boundedJSON(lockFile);
+        const previous=readLock(lockFile);
         if(dead(previous)&&reclaim(lockFile,previous))continue;
         if(now()-started>=waitMs)throw failure("vr_startup_busy");
         await new Promise(resolve=>setTimeout(resolve,pollMs));

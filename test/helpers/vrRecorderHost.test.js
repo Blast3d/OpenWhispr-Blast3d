@@ -59,6 +59,14 @@ test('a closed client lease stops capture and status heartbeat keeps a live reco
   assert.deepEqual(h.calls,['start','stop']);
 });
 
+test('logout revokes authorization even when recording cleanup rejects',async t=>{
+  const h=await fixture(t);
+  await h.request('/api/recording/start',{method:'POST',body:{}});
+  h.recorder.stop=async()=>{throw new Error('synthetic cleanup failure');};
+  await h.request('/session/logout',{method:'POST',body:{}});
+  assert.equal((await h.request('/session')).status,401);
+});
+
 test('Firefox frames and fixed input actions require the same paired origin and reject arbitrary targets',async t=>{
   const calls=[],frame={bytes:Buffer.from([255,216,255,217]),width:1280,height:720,sequence:1};
   const firefox={status:()=>({state:'closed'}),open:async()=>{calls.push('open');return {state:'open'};},

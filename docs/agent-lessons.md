@@ -1,5 +1,69 @@
 # OpenWhispr Agent Lessons
 
+## Identify composer ownership and worker transports explicitly, November 12, 2026
+
+- **Cue:** Codex paste cannot focus an open composer, or orchestration workers
+  never appear in the visualizer despite interactive provider activity working.
+- **Cause and fix:** conversation document titles entered the provider matcher;
+  a Codex conversation mentioning Claude was rejected. Use the nearest webview's
+  exact extension ID or stable provider frame, then verify the field's role.
+  Keep foreground, modifier, runtime-ID and submit checks intact. Separately,
+  ephemeral Codex CLI sessions and Antigravity CLI progress do not live in the
+  desktop session stores. Bridge the dispatcher's bounded public answer/progress
+  artifacts into silent activity stores; preserve desktop ownership filters.
+- **Evidence:** `clipboardComposerOwnership.test.js` reproduces the title failure
+  in the production PowerShell selector; `orchestratorActivity.test.js` checks
+  replay baselines, concurrent workers, snapshot updates and malformed writes.
+  After restart, real Codex and Gemini CLI smoke replies reached the authenticated
+  visualizer feed and Gemini appeared in its panel; production Codex focus-only
+  verification succeeded. A new spoken dictation/paste remains unverified.
+- **Next time:** trace the actual producer transport and accessible owner before
+  changing timing, title matching, or private-event filters.
+
+## Frame worker lanes, not momentary positions, and keep a speaker's stop collision-safe, November 12, 2026
+
+- **Cue:** worker blobs look jittery, change size as they move, twitch with the
+  main voice, or one worker cannot stop without the others stopping too.
+- **Cause:** the present-position fit rescaled every worker whenever any one of
+  them neared a view edge, so on-screen size varied up to 2.1 times within six
+  seconds with a velocity kink at each change of the limiting worker. The
+  speech-following clearance moved every route at syllable rate. Per-worker
+  clocks also let the shared slot rotation drift apart; same-band separation
+  only held in tests that gave every worker one shared time.
+- **Fix:** give each worker a latitude lane on one tilted shell, so separation
+  holds for any mix of clocks and a speaker's clock can ease to zero while the
+  rest fly past. Frame each visible lane's whole extent, eased when the visible
+  set changes, with present positions kept only as a floor. Take lane radius
+  from the resting body. Shared motion must be rigid and must pause during
+  worker speech. Advance orbit clocks by frame time: `begin()` restarts a
+  body's own elapsed time mid-frame and skipped a step.
+- **Evidence:** `persistentWorkerOrbits.test.js`, where nine of 32 checks fail
+  against the earlier sources, and an isolated muted Electron render of the
+  rebuilt page with synthetic clips: mean worker speed 170 to 212 pixels per
+  second (98 to 134 before), peak acceleration 449 to 642 pixels per second
+  squared (1,929 to 8,657 before), and a speaker at rest through its clip.
+  Whole-lane framing costs 8 to 11 percent of average on-screen size. Real
+  worker speech in the running app and the headset remain unchecked.
+- **Next time:** record on-screen paths before tuning curves. The orbit function
+  was already smooth; the kinks came from framing. This supersedes the November
+  7 guidance to fit present positions, follow live speech and slow a speaker.
+
+## Preserve lifecycle ownership and speech caveats, November 9, 2026
+
+- **Cause:** transcription callbacks crossed cleanup boundaries during awaited
+  work, and a broad metadata regex dropped ordinary caution sentences. Narrow
+  sanitizer repair also changed an older helper-summary fallback expectation.
+- **Fix:** pin the current audio manager and generation, recheck ownership after
+  awaits before the next side effect, and hold uncertain completion-question
+  delivery for recovery. Recognize bounded metadata forms; preserve ordinary
+  cautions verbatim, while an emptied caution paragraph still forces fallback.
+- **Evidence:** callback cleanup, clipboard/history recovery and question-route
+  regressions; `helperReadbackSummary.test.js` and
+  `speechTextSanitizer.test.js`; the November 9 audit's native review reports.
+- **Next time:** test unmount/disposal at each awaited boundary and run both
+  sanitizer and summary tests together. Cancellation cannot undo an external
+  action already started; tests must not claim it can.
+
 ## Preserve capture ownership and game scale through async lifecycle changes, October 24, 2026
 
 - **Cue:** a Firefox capture survives logout/reopen, or the game blob jumps or
@@ -76,6 +140,58 @@
   UTF-8 validation and byte limits rather than accepting arbitrary file paths.
   Test bootstrap exchanges only on fresh agent-owned fixture hosts, never consume
   the user's one-time launch URL during a supposedly read-only probe.
+
+## VS Code pixelation recovery and worker camera continuity, November 7, 2026
+
+The installed 0.1.8 page matched the built source byte for byte, and a fresh
+browser running the exact webview HTML rendered sharply. The user's blocky live
+tab became sharp after its window resized; the user confirmed recovery. This
+does not establish a GPU, atlas, or drawing-buffer root cause. Compare deployed
+bytes and live canvas dimensions before changing glyph shaders. Pointing the
+application-level `openwhisprVisualizer.pagePath` at the canonical checkout's
+`src/public/readback-visualizer` avoids a separately packaged page becoming stale;
+rebuild, then close and reopen only the visualizer tab.
+
+A separate worker defect was reproduced: its first visible frame fitted the
+entire settled orbit, jumping the camera from 7.5 to 20.748 units. Keep the last
+rendered distance and ease toward the existing fit using elapsed time, including
+the last worker's return. Preserve the speech distance floor, reduced-motion
+snap, and existing glyph scale. `persistentWorkerOrbits.test.js` now models the
+outer speech-camera reset and checks continuity, frame-rate independence and
+first-emergence clearance. Isolated browser animation is separate from real
+spoken-worker acceptance.
+
+The earlier wandering code was installed but only subtly varied a shared circle.
+The user's requested close, independent 3D roaming now uses seeded angular,
+vertical and radial curves. Keep same-band clearance based on the minimum radial
+distance, and lift the serialized birth/return corridor above the entire vertical
+range. Follow the parent's current deformation bound, expanding immediately for
+speech and easing inward when it quiets; reserving maximum hypothetical spikes
+made quiet workers unnecessarily distant. Camera framing must account for the
+activity-column offset at the worker's depth. The final build passed 142 focused
+checks, plus sampled separation and viewport diagnostics; broad roaming was
+observed in an isolated four-worker browser preview. Superseded November 12,
+2026: workers fly in separate lanes that clear the resting body, and framing
+covers whole lanes. See the lane lesson above.
+
+## Activity feeds and worker framing, October 28, 2026
+
+Worker framing increased `uCameraScale` to roughly 2.57 when it moved the camera
+back, enlarging additive glyphs relative to their bodies and making the cells
+look brighter. Preserve the speech camera's glyph scale while fitting workers,
+and reserve the activity column in the usable horizontal field of view. The
+worker regressions cover character scale, column clearance, smooth independent
+wandering and separation through birth/return paths.
+
+AG's installed VS Code extension stores public replies and rendered tool blocks
+in SQLite protobuf records; do not search arbitrary binary strings. Grok's
+current CLI uses public ACP updates with numeric timestamps, separate thought
+records and partial tool updates. Baseline existing files, bind session metadata,
+project only named public fields and replace streaming display rows in place.
+`agentActivity.test.js` and `agentActivityWatchers.test.js` cover these boundaries;
+an isolated Electron check opened the real sources read-only and closed both
+watchers. Browser preview checks used synthetic text; app activation remained a
+separate restart/reload check.
 
 ## Keep worker identities and the approved code blob across renderers, October 24, 2026
 
@@ -1027,6 +1143,52 @@ posted by both the user's screenshot and the matching verified receipt. This
 proves actual message submission; a live missed-call fallback was not separately
 exercised. The original uncertain test remains unreplayed.
 
+## Call greeting latency and PowerShell stdin timeouts (November 14, 2026)
+
+**Cause:** Each one-shot status read started Windows PowerShell 5.1 again:
+180-500 ms for process start, about 50-60 ms for assemblies, 65-73 ms for inline
+C# `Add-Type`, 70-100 ms for window lookup/warm/`FromHandle`, a fixed 150 ms sleep,
+then FindAll and about twelve `Where-Object` passes. Cold greeting preparation
+added work after answer detection. Separately, `[Console]::In.ReadLineAsync()`
+completed synchronously, so `.Wait(timeout)` could not enforce a timeout.
+The helper's existing 2-second `Authorize` timeout had never worked.
+
+**Evidence:** Live read-only measurements on the same Discord tree showed
+one-shot reads of 725-1,156 ms (median 750 ms). Observer startup took about
+0.76 seconds off the critical path; subsequent reads took 28-100 ms (median
+30 ms). A real-PowerShell stdin probe blocked for 3.5 seconds until input arrived;
+a `StreamReader` over `[Console]::OpenStandardInput()` honored the timeout.
+Real-PowerShell regressions cover both the helper and armed Piper script.
+These measurements do not establish live phone timing. The estimate, not a live
+measurement, is roughly 4-5 seconds down to about 1 second from detected answer
+to first sample, assuming 100-200 ms reads in the larger call view and before
+Discord's audio transport.
+
+**Fix:** Start one read-only `observe` PowerShell process per call while the DM
+opens. Reset state and perform a fresh FindAll on every request; never reuse a
+snapshot. Keep reads under the shared desktop/clipboard lock and fall back to
+one-shot reads on observer failure. Request timeouts return `unavailable`, as
+one-shot timeouts do. Poll ringing at 250 ms only while the observer is alive,
+otherwise 750 ms. Keep it for answered-call conversation checks and release it
+when the call flow ends. It never invokes controls, focus, keys or clipboard,
+and exits on EOF, `exit`, a 120-second idle timeout, a 2,000-request cap or a
+changed Discord window. Prepare Piper's greeting and compile the player while
+ringing, but play only after an exact `play` line from the matching gated request.
+Match text, executable, voice, output device, volume and parent; mismatches use
+the cold path. Discard preparation at call-flow end, runtime stop or a 90-second
+TTL; `stopSpeech` does not touch it. All helper stdin reads and the armed Piper
+script now use a shared standard-input `StreamReader` within each process.
+
+**Next time:** Measure startup and repeated fresh reads separately. Exercise
+stdin timeouts in real Windows PowerShell 5.1, including when no input arrives.
+Preserve approved-participant proof, `confirm_answer`, the fresh playback gate,
+monitoring, token pinning and sender/channel checks when reducing latency.
+Active dictation still finishes before the greeting; changing that requires the
+user's decision. The November 14 live test refused at `verify_sender` on a
+26-element Discord tree, and the HEAD helper failed identically. No call or DM
+was sent. Verify live audibility and timing with one approved call once Discord
+shows its normal view.
+
 ## Always-listening retries must exclude normal audio waits (October 9, 2026)
 
 Waiting for spoken readback or an existing start/stop transition is not a failed
@@ -1072,6 +1234,20 @@ The removed wait is source-derived, not a measured end-to-end speedup. An
 unavailable nircmd status does not establish that the native fast-paste helper is
 missing; inspect that helper's capabilities separately.
 
+## Keep worker spawning from zooming the main blob (November 7, 2026)
+
+When spawning a worker makes the main blob shrink, the shared camera is fitting
+the worker orbit. Keep the main camera at its speech-driven distance and fit only
+the worker bodies into the current view. Calculate that fit from their present
+positions, including the visible activity column, so they stay legible without
+reserving space for an entire future orbit. Give each worker its own smoothly
+changing orbit clock: fast while emerging or idle, slow while speaking. On
+2026-11-07, 28 focused orbit checks and a synthetic browser playback confirmed
+fixed camera distance and visible worker rendering; actual user playback remains
+to be checked after reopening the visualizer. The fixed main camera still
+applies. The present-position fit and the slowed speaker were superseded on
+November 12, 2026 by whole-lane framing and a speaker that stops.
+
 ## Helper isolation includes the camera, and control writes must leave the renderer immediately (October 21, 2026)
 
 Zeroing the main blob's speech uniforms is insufficient when a shared camera
@@ -1087,6 +1263,13 @@ later edit waiting behind an earlier renderer acknowledgement: closing that
 window can destroy the queued edit before it reaches the main process. Dispatch
 native patches immediately and order visible save status by request identity.
 Verify separate-process restoration, damaged-file defaults and pending-ack edits.
+
+## VS Code Team mix shows balanced and asks to restart OpenWhispr (November 7, 2026)
+
+- **Cause and fix:** The VS Code setting loaded the current checkout's visualizer page, but the installed 0.1.8 extension still embedded a bridge manifest without the three Team mix methods. The page fell back to balanced and disabled Save. Package and install extension 0.1.9 with the matching manifest, then reload the VS Code window. The missing-bridge message now names the extension when its local Open VR method identifies the VS Code shim.
+- **Evidence:** The installed 0.1.8 manifest probe failed for `getTeamMix`, `listTeamMixRuns`, and `saveTeamMix`; the 0.1.9 installed manifest has all three. The live loopback `getTeamMix` read returned the saved `code` preset, and 58 focused tests passed. Actual VS Code UI save after reload still needs observation.
+- **Next time:** When a source-backed visualizer page shows a new control but its VS Code bridge lacks the method, compare the installed extension's `api-manifest.json` with the checkout before restarting OpenWhispr. Rebuild, reinstall, and reload the extension for the new manifest.
+
 Keep silent Codex activity on a separate bounded display channel with explicit
 public message phases; never loosen the completed-answer speech gate to obtain
 progress text. The actual current rollout uses `phase: commentary/final_answer`.

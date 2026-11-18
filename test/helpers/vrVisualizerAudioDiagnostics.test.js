@@ -101,6 +101,7 @@ async function fixture(t, options = {}) {
     const setCaption=recordCaption,showError=recordError;
     const visualizerControls={reconnect:async()=>{}};
     const activityConsole={refresh:async()=>{}},claudeActivityConsole={refresh:async()=>{}};
+    const antigravityActivityConsole={refresh:async()=>{}},grokActivityConsole={refresh:async()=>{}};
     ${liveSource}
     window.fixture={finish,get speaking(){return speaking;}};
   })();`, context);

@@ -10,13 +10,24 @@
     "getClaudeActivity",
     "selectClaudeActivitySession",
     "clearClaudeActivity",
+    "getAntigravityActivity",
+    "selectAntigravityActivitySession",
+    "clearAntigravityActivity",
+    "getGrokActivity",
+    "selectGrokActivitySession",
+    "clearGrokActivity",
     "openDashboard",
-    "openWorkspaceDashboard"
+    "openWorkspaceDashboard",
+    "getTeamMix",
+    "listTeamMixRuns",
+    "saveTeamMix"
   ],
   "subscriptions": {
     "onPlayback": "playback",
     "onActivity": "activity",
-    "onClaudeActivity": "claude-activity"
+    "onClaudeActivity": "claude-activity",
+    "onAntigravityActivity": "antigravity-activity",
+    "onGrokActivity": "grok-activity"
   },
   "snapshotMethods": {
     "getPlayback": "playback",
@@ -25,6 +36,12 @@
     "clearActivity": "activity",
     "getClaudeActivity": "claude-activity",
     "selectClaudeActivitySession": "claude-activity",
-    "clearClaudeActivity": "claude-activity"
+    "clearClaudeActivity": "claude-activity",
+    "getAntigravityActivity": "antigravity-activity",
+    "selectAntigravityActivitySession": "antigravity-activity",
+    "clearAntigravityActivity": "antigravity-activity",
+    "getGrokActivity": "grok-activity",
+    "selectGrokActivitySession": "grok-activity",
+    "clearGrokActivity": "grok-activity"
   }
 }

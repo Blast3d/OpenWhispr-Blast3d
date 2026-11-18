@@ -259,7 +259,6 @@ for ($i = 0; $i -lt $all.Count; $i++) {
   if ($expectedAuthors -notcontains $authorKey) { continue }
   $body = ($parts[1..($parts.Count - 2)] -join ', ').Trim()
   if ([string]::IsNullOrWhiteSpace($body)) { continue }
-  $body = $body -replace '\b(Add Reaction|Message Actions|Click to react|Edit|Forward|More|View Thread)\b.*$', ''
   $body = ($body -replace '\\s+', ' ').Trim()
   if ($body.Length -lt 2) { continue }
   $sha = [System.Security.Cryptography.SHA256]::Create()

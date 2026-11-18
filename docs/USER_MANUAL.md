@@ -688,7 +688,8 @@ activate it there before reopening the panel.
 
 ## Use the separate VR prototype
 
-Helper blobs now stay out after speaking and orbit the main blob. Calling the
+Helper blobs now stay out after speaking and circle the main blob, each in its
+own lane. A helper holds still while it speaks, then flies on. Calling the
 same worker again reuses its body; multiple workers can remain visible together.
 After **one minute idle**, a worker returns to the main blob. Speaking keeps it
 out; another call cancels recall and starts a fresh idle minute after completion.
