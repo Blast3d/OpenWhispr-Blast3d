@@ -96,13 +96,13 @@ Paths are relative to the repository root; inspect current contents before use.
 | Hands free and Read back switches | `src/components/SettingsPage.tsx`, section marked `Hands free and Read back` |
 | Shared Electron settings and setters | `src/stores/settingsStore.ts` |
 | Helper readback controls | `src/components/settings/HelperReadbackSettings.tsx` |
-| Visualizer controls and HTML source | `examples/readback-avatar/liquid-template.html` |
-| Scene, audio, controls and menu modules | `examples/readback-avatar/`; follow `README.md` and the current builder's imports |
+| Visualizer controls and HTML source | `ui/readback-avatar/liquid-template.html` |
+| Scene, audio, controls and menu modules | `ui/readback-avatar/`; follow `README.md` and the current builder's imports |
 | Bundled app view (generated) and Three.js library | `src/public/readback-visualizer/` |
 | Electron visualizer IPC and settings | `src/helpers/readbackVisualizer.js`, `readbackVisualizerPreload.js`, `visualizerSettings.js` |
 | Authenticated external-client bridge | `src/helpers/visualizerLink.js`, `tools/vscode-voice-visualizer/README.md` |
-| Separate code-derived WebXR build and runtime | `examples/readback-avatar/build-vr.cjs`, `vr-runtime.js` |
-| World effects and independent panels | `examples/readback-avatar/vr-code-rain.js`, `vr-panels.js` |
+| Separate code-derived WebXR build and runtime | `ui/readback-avatar/build-vr.cjs`, `vr-runtime.js` |
+| World effects and independent panels | `ui/readback-avatar/vr-code-rain.js`, `vr-panels.js` |
 | Local VR browser host and session adapter | `tools/vr-visualizer/host.cjs`, `browser-bridge.js`, `run.cjs` |
 | Direct external Edge launch and project file reader | `tools/vr-visualizer/open-edge.cjs`, `Open VR in Edge.cmd`, `workspace-files.cjs` |
 | VR startup, implemented controls and validation limits | `docs/VR_DEVELOPMENT.md` |

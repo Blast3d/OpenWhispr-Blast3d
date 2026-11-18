@@ -6,8 +6,8 @@ const vm = require("node:vm");
 
 const read = (name) => fs.readFileSync(path.join(__dirname, "../../", name), "utf8");
 const bridgeSource = read("tools/vr-visualizer/browser-bridge.js");
-const liveSource = read("examples/readback-avatar/live-audio.js");
-const original = read("examples/readback-avatar/original/preview.html");
+const liveSource = read("ui/readback-avatar/live-audio.js");
+const original = read("ui/readback-avatar/original/preview.html");
 const audioFunction = original.slice(original.indexOf("  async function audio()"), original.indexOf("  function bytes("));
 const flush = () => new Promise(setImmediate);
 const plain = (value) => JSON.parse(JSON.stringify(value));

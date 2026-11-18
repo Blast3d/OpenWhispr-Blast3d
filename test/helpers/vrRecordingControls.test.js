@@ -15,7 +15,7 @@ const flush = () => new Promise(setImmediate);
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 function fixture(bridge) {
   const entry = new Element(); let now = 10000;
-  const create = vm.runInNewContext(fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-recording-controls.js'), 'utf8') + '\ncreateVisualizerRecordingControls;');
+  const create = vm.runInNewContext(fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-recording-controls.js'), 'utf8') + '\ncreateVisualizerRecordingControls;');
   const controls = create({document: {createElement: () => new Element()}, entry, bridge, now: () => now});
   return { controls, entry, advance(ms) { now += ms; } };
 }

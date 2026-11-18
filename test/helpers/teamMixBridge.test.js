@@ -139,24 +139,15 @@ test("unknown patch keys are rejected before spawn", async (t) => {
   assert.equal(calls.length, 0);
 });
 
-test("bad share sums are rejected before spawn", async (t) => {
-  const { mix, calls } = bridge(t);
-  const result = await mix.save({
-    shares: { OpenAI: 40, Anthropic: 40, xAI: 15, Google: 15 },
-  });
-  assert.equal(result.success, false);
-  assert.match(result.error, /Shares/);
-  assert.equal(calls.length, 0);
-});
-
-test("bad tiers are rejected before spawn", async (t) => {
-  const { mix, calls } = bridge(t);
-  const result = await mix.save({
-    tiers: { OpenAI: "best", Anthropic: "fast", xAI: "balanced", Google: "best" },
-  });
-  assert.equal(result.success, false);
-  assert.match(result.error, /tier/i);
-  assert.equal(calls.length, 0);
+test("Python validates numeric shares and named tiers and its error reaches the caller", async (t) => {
+  const { mix, calls } = bridge(t, {stdout: JSON.stringify({ error: "Invalid mix from Python" })});
+  for (const patch of [
+    {shares: {OpenAI: 40, Anthropic: 40, xAI: 15, Google: 15}},
+    {tiers: {OpenAI: "best", Anthropic: "fast", xAI: "balanced", Google: "best"}},
+  ]) {
+    assert.deepEqual(await mix.save(patch), {success: false, error: "Invalid mix from Python"});
+  }
+  assert.equal(calls.length, 2);
 });
 
 test("runId missing from listing fails without set", async (t) => {

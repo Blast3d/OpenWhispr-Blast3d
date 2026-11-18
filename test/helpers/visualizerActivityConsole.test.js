@@ -276,7 +276,7 @@ function harness({ bridge, reduced = false, stubbedNow = 1000 } = {}) {
 
   const modulePath = path.join(
     __dirname,
-    "../../examples/readback-avatar/activity-console.js"
+    "../../ui/readback-avatar/activity-console.js"
   );
   const code =
     fs.readFileSync(modulePath, "utf8") +

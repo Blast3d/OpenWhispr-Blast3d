@@ -102,31 +102,6 @@
   @media(max-width:600px){.dashboard-card{padding:10px 12px;}.dashboard-name{font-size:11px;}.dashboard-action{font-size:9px;}.dashboard-card::after{right:10px;font-size:12px;}.workspace-tabs button{padding:8px 15px;}}
   @media(max-width:309px){.dashboard-grid{grid-template-columns:1fr;}}
   @media(max-height:479px){.dashboard-heading{display:none;}.dashboard-grid{top:82px;bottom:70px;}}
-  .team-mix-panel{position:absolute;z-index:8;inset:72px 12px 64px;margin:auto;box-sizing:border-box;width:min(640px,calc(100% - 24px));max-height:calc(100% - 136px);overflow:auto;padding:16px 16px 18px;border:1px solid #62b8f244;border-radius:16px;background:linear-gradient(140deg,#102b32ed,#07151ef5);color:#c4d8e5;box-shadow:0 12px 36px #0007,inset 0 1px 0 #c6ffe01a;backdrop-filter:blur(14px);pointer-events:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
-  .team-mix-panel[hidden]{display:none;}
-  .team-mix-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;}
-  .team-mix-header h2{margin:0;font:500 12px 'JetBrains Mono',Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);}
-  .team-mix-close,.team-mix-actions button,.team-mix-presets button{border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;color:#d9efff;font:500 11px 'JetBrains Mono',Consolas,monospace;padding:7px 12px;cursor:pointer;}
-  .team-mix-close:hover,.team-mix-actions button:hover,.team-mix-presets button:hover{border-color:var(--accent);color:#e7f5ff;}
-  .team-mix-close:focus-visible,.team-mix-actions button:focus-visible,.team-mix-presets button:focus-visible,.team-mix-panel input:focus-visible,.team-mix-panel select:focus-visible{outline:2px solid #87cefa;outline-offset:3px;}
-  .team-mix-hint,.team-mix-total,.team-mix-status{color:#91afc3;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0 0 10px;}
-  .team-mix-scope,.team-mix-tolerance,.team-mix-tier{display:flex;flex-direction:column;gap:6px;margin:0 0 12px;font:11px 'JetBrains Mono',Consolas,monospace;color:#9bb6c9;}
-  .team-mix-scope select,.team-mix-tier select{border:1px solid #62b8f244;border-radius:10px;background:#07151ef2;color:#d8edfb;padding:8px 10px;font:12px 'IBM Plex Sans',system-ui,sans-serif;}
-  .team-mix-presets{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;}
-  .team-mix-presets button[aria-pressed="true"]{background:#17334a;box-shadow:inset 0 0 0 1px #71c5ff44;}
-  .team-mix-presets button[disabled]{opacity:.7;cursor:default;}
-  .team-mix-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.1fr) minmax(170px,1.3fr);gap:10px;align-items:center;margin:0 0 10px;padding:10px 12px;border:1px solid #62b8f233;border-radius:12px;background:#07151ecc;}
-  .team-mix-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
-  .team-mix-family{color:#d8edfb;font:500 12px 'JetBrains Mono',Consolas,monospace;}
-  .team-mix-worker{color:#91afc3;font:11px 'IBM Plex Sans',system-ui,sans-serif;}
-  .team-mix-lead{border-radius:999px;padding:2px 8px;border:1px solid var(--accent);color:var(--accent);font:500 10px 'JetBrains Mono',Consolas,monospace;}
-  .team-mix-slider{display:flex;align-items:center;gap:8px;min-width:0;}
-  .team-mix-percent{min-width:2.6em;color:#d8edfb;font:500 12px 'JetBrains Mono',Consolas,monospace;}
-  .team-mix-slider input,.team-mix-tolerance input{width:100%;accent-color:var(--accent);}
-  .team-mix-actions{display:flex;gap:8px;margin:4px 0 10px;}
-  .team-mix-actions button:disabled{opacity:.55;cursor:default;}
-  @media(max-width:360px){.team-mix-panel{inset:64px 8px 56px;width:calc(100% - 16px);padding:12px;}.team-mix-row{grid-template-columns:1fr;}}
-  @media(prefers-reduced-motion:reduce){.team-mix-panel,.team-mix-row,.dashboard-card[data-workspace-dashboard="team-mix"]{transition:none;}}
 </style>
 <div class="workspace-tabs" id="workspaceTabs" role="toolbar" aria-label="Visualizer view">
   <button type="button" id="visualizerTab" aria-pressed="true" tabindex="0">Visualizer</button>
@@ -203,46 +178,15 @@
   <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboards</h1><p>Choose a dashboard · Esc to return</p></div>
   <p id="dashboardStatus" role="status" aria-live="polite"></p>
   <div class="dashboard-grid">
-    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in your browser"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in your browser"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in your browser"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in your browser"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in your browser"><span class="dashboard-name">Contributions</span><span class="dashboard-description">Who helped and the work kept in each project.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in your browser"><span class="dashboard-name">Experiments</span><span class="dashboard-description">Saved experiment results and comparisons.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in your browser"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in OpenWhispr"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in OpenWhispr"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in OpenWhispr"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in OpenWhispr"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in OpenWhispr"><span class="dashboard-name">Contributions</span><span class="dashboard-description">Who helped and the work kept in each project.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in OpenWhispr"><span class="dashboard-name">Experiments</span><span class="dashboard-description">Saved experiment results and comparisons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in OpenWhispr"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description">Voice controls, readback, and app settings.</span><span class="dashboard-action">Open dashboard ↗</span></button>
-    <button type="button" class="dashboard-card" id="teamMixCard" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix panel" aria-expanded="false" aria-controls="teamMixPanel"><span class="dashboard-name">Team mix</span><span class="dashboard-description">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Open panel</span></button>
-  </div>
-  <div class="team-mix-panel" id="teamMixPanel" role="dialog" aria-labelledby="teamMixHeading" tabindex="-1" hidden aria-hidden="true">
-    <header class="team-mix-header">
-      <h2 id="teamMixHeading">Team mix</h2>
-      <button type="button" class="team-mix-close" id="teamMixClose">Close</button>
-    </header>
-    <p class="team-mix-hint">Shares always total 100%. Esc returns to dashboards.</p>
-    <label class="team-mix-scope">
-      <span>Scope</span>
-      <select id="teamMixScope" aria-label="Team mix scope">
-        <option value="">New runs (default)</option>
-      </select>
-    </label>
-    <div class="team-mix-presets" id="teamMixPresets" role="group" aria-label="Presets">
-      <button type="button" data-preset="balanced">balanced</button>
-      <button type="button" data-preset="code">code</button>
-      <button type="button" data-preset="visual">visual</button>
-      <button type="button" data-preset="research">research</button>
-      <button type="button" data-preset="custom" disabled>Custom</button>
-    </div>
-    <p class="team-mix-total">Total <span id="teamMixTotal">100%</span></p>
-    <div class="team-mix-families" id="teamMixFamilies"></div>
-    <label class="team-mix-tolerance">
-      <span>Tolerance (percentage points)</span>
-      <input id="teamMixTolerance" type="range" min="5" max="25" step="1" value="10" aria-label="Tolerance">
-    </label>
-    <div class="team-mix-actions">
-      <button type="button" id="teamMixSave" disabled>Save</button>
-      <button type="button" id="teamMixRevert" disabled>Revert</button>
-    </div>
-    <p class="team-mix-status" id="teamMixStatus" role="status" aria-live="polite"></p>
+    <button type="button" class="dashboard-card" id="teamMixCard" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix"><span class="dashboard-name">Team mix</span><span class="dashboard-description">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Open in workspace</span></button>
   </div>
 </section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>

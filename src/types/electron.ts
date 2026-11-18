@@ -1132,6 +1132,9 @@ declare global {
         }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
+      takeWorkspaceSelection: () => Promise<string | null>;
+      onWorkspaceSelected: (callback: () => void) => () => void;
+      setWorkspaceView: (request: {id: string; bounds: number[]; hidden?: boolean; theme?: "light" | "dark"} | null) => Promise<boolean>;
       openReadbackVisualizer?: () => Promise<{ success: boolean }>;
       updateCompletionContext?: (value: {
         away: boolean;

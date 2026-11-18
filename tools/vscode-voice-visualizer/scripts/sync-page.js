@@ -1,7 +1,7 @@
 "use strict";
 
 // Copies the built visualizer page (and its licenses) next to the extension so the .vsix is
-// self-contained. Run `node examples/readback-avatar/build.cjs` first when the visualizer changed.
+// self-contained. Run `node ui/readback-avatar/build.cjs` first when the visualizer changed.
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -22,7 +22,7 @@ for (const name of FILES) {
   const source = path.join(sourceDir, name);
   if (!fs.existsSync(source)) {
     console.error(
-      `Missing ${source}. Build the visualizer first (node examples/readback-avatar/build.cjs).`
+      `Missing ${source}. Build the visualizer first (node ui/readback-avatar/build.cjs).`
     );
     process.exit(1);
   }

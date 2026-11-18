@@ -108,7 +108,7 @@ function harness({ bridge, stored, storageError = false } = {}) {
   };
   vm.runInNewContext(
     fs.readFileSync(
-      path.join(__dirname, "../../examples/readback-avatar/control-state.js"),
+      path.join(__dirname, "../../ui/readback-avatar/control-state.js"),
       "utf8"
     ) + "\nthis.controls=visualizerControls;",
     context

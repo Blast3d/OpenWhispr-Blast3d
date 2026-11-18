@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const THREE=require('../../src/public/readback-visualizer/three.min.js');
-const read=name=>fs.readFileSync(path.join(__dirname,'../../examples/readback-avatar',name),'utf8');
+const read=name=>fs.readFileSync(path.join(__dirname,'../../ui/readback-avatar',name),'utf8');
 const orbitSource=read('worker-orbits.js');
 const {position,metrics,bound,limits,reach}=new Function(`${orbitSource};return {position:workerOrbitPosition,metrics:workerOrbitMetrics,bound:workerSurfaceRadius,limits:WORKER_ORBIT,reach:workerOrbitReach};`)();
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);

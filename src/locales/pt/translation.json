@@ -3477,6 +3477,8 @@
     }
   },
   "sidebar": {
+    "workspace": "Área de trabalho",
+    "workspaceUnavailable": "Não foi possível abrir o orquestrador local. Verifique a instalação e tente novamente.",
     "insights": "Estatísticas",
     "home": "Início",
     "notes": "Notas",

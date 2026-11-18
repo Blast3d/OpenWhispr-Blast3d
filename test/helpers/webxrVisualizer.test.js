@@ -3,14 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const THREE = require('../../src/public/readback-visualizer/three.min.js');
-const source = fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-runtime.js'), 'utf8');
-const recorderControlsSource = fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-recording-controls.js'), 'utf8');
-const invadersSource = fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-invaders.js'), 'utf8');
-const browserPanelSource = fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-browser-panel.js'), 'utf8');
-const rainSource = fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-code-rain.js'), 'utf8');
-const panelsSource = fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-panels.js'), 'utf8');
-const grabSource = fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-panel-grab.js'), 'utf8');
-const flightsSource = fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-glyph-flights.js'), 'utf8');
+const source = fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-runtime.js'), 'utf8');
+const recorderControlsSource = fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-recording-controls.js'), 'utf8');
+const invadersSource = fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-invaders.js'), 'utf8');
+const browserPanelSource = fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-browser-panel.js'), 'utf8');
+const rainSource = fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-code-rain.js'), 'utf8');
+const panelsSource = fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-panels.js'), 'utf8');
+const grabSource = fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-panel-grab.js'), 'utf8');
+const flightsSource = fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-glyph-flights.js'), 'utf8');
 
 class Element {
   constructor(tag = '') {
@@ -602,7 +602,7 @@ test('asymmetric eye viewports use full eye depth targets independently of frame
   assert.equal(rightColor.viewHeight, 700); assert.deepEqual(rightColor.viewport, [500, 60, 320, 350]);
   assert.equal(rightColor.texture, rightDepth.target.depthTexture);
   for (const name of ['liquid.js', 'speaker-visuals.js']) {
-    const shaderSource = fs.readFileSync(require.resolve('../../examples/readback-avatar/' + name), 'utf8');
+    const shaderSource = fs.readFileSync(require.resolve('../../ui/readback-avatar/' + name), 'utf8');
     assert.match(shaderSource, /screen=gl_Position\.xyz\/gl_Position\.w\*\.5\+\.5/u);
     assert.match(shaderSource, /texture2D\(uDepth,screen\.xy\)/u);
     assert.doesNotMatch(shaderSource, /gl_FragCoord/u);

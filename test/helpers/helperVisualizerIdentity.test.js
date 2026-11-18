@@ -240,7 +240,7 @@ test("VS Code feed remapping keeps canonical helper identity across a new playba
 });
 
 test("the real live adapter sends persistent identity separately from each clip without audible playback", async () => {
-  const source = read("../../examples/readback-avatar/live-audio.js");
+  const source = read("../../ui/readback-avatar/live-audio.js");
   const calls = [];
   const nodes = new Map();
   const analyser = { disconnect() {}, connect() {} };

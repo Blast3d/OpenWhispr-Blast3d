@@ -1,211 +1,119 @@
 const assert = require("node:assert/strict");
-const path = require("node:path");
+const { EventEmitter } = require("node:events");
 const test = require("node:test");
 const WorkspaceDashboards = require("../../src/helpers/workspaceDashboards");
 
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-const root = path.resolve("test-workspace", "Agent Orchestrator");
-const state = (service = "viewer", origin = "http://127.0.0.1:51329") => ({
-  service: service === "brain" ? "orchestrator-brain-dashboard" : "orchestrator-session-viewer",
-  version: 1,
-  origin,
-  reused: true,
-});
-
-function harness({ bundled = false, missing = false, openError = false } = {}) {
-  const calls = [],
-    pending = [],
-    opened = [];
-  const dashboards = new WorkspaceDashboards({
-    root,
-    existsSync: (file) => !missing && (bundled || file !== path.join(root, "python", "python.exe")),
-    execFile: (file, args, options, callback) => {
-      calls.push({ file, args, options });
-      pending.push(callback);
-    },
-    openExternal: async (url) => {
-      opened.push(url);
-      if (openError) throw new Error("Deliberate browser error");
-    },
-    logger: { warn() {} },
+function harness() {
+  const messages = [],
+    loads = [],
+    children = new Set();
+  const wc = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+    getZoomFactor: () => 1,
+    send: (...args) => messages.push(args),
   });
-  const reply = (value = state(), error = null) => {
-    assert.ok(pending.length, "A process should be waiting");
-    pending.shift()(error, typeof value === "string" ? value : JSON.stringify(value), "");
+  const owner = {
+    webContents: wc,
+    isDestroyed: () => false,
+    getContentSize: () => [800, 600],
+    contentView: {
+      addChildView: (v) => children.add(v),
+      removeChildView: (v) => children.delete(v),
+    },
   };
-  return { dashboards, calls, pending, opened, reply };
+  const session = { setPermissionCheckHandler() {}, setPermissionRequestHandler() {} };
+  const manager = { controlPanelWindow: owner, async createControlPanelWindow() {} };
+  const service = {
+    async origin() {
+      return "http://127.0.0.1:5271";
+    },
+    async stop() {},
+  };
+  function createView() {
+    return {
+      webContents: Object.assign(new EventEmitter(), {
+        session,
+        async executeJavaScript() {},
+        setWindowOpenHandler() {},
+        loadURL: async (url) => loads.push(url),
+        isDestroyed: () => false,
+        close() {},
+      }),
+      setVisible() {},
+      setBounds() {},
+    };
+  }
+  const desk = new WorkspaceDashboards({ windowManager: manager, service, createView });
+  return { desk, owner, messages, loads, children, service };
 }
 
-test("only named dashboard ids can cause a process or browser launch", async () => {
-  const h = harness();
-  for (const value of [
-    undefined,
-    null,
-    "",
-    {},
-    [],
-    2,
-    "constructor",
-    "__proto__",
-    "Brain",
-    "../brain",
-    "http://127.0.0.1:51329/",
-  ]) {
-    assert.equal((await h.dashboards.open(value)).success, false);
+test("visualizer accepts named selections and replays a cold selection to the control panel once", async () => {
+  const { desk, messages } = harness();
+  for (const id of ["constructor", "http://127.0.0.1:5271", null, {}, "../brain"]) {
+    assert.equal((await desk.open(id)).success, false);
   }
-  assert.equal((await h.dashboards.open("brain", "https://example.com")).success, false);
-  assert.deepEqual(h.calls, []);
-  assert.deepEqual(h.opened, []);
+  assert.equal((await desk.open("brain", "extra")).success, false);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(await desk.open("brain"), { success: true });
+  assert.equal(desk.takeSelection(), "brain");
+  assert.equal(desk.takeSelection(), null);
+  assert.deepEqual(messages, [["workspace-selected"]]);
 });
 
-test("Brain and Orchestrator use the maintained no-browser launchers hidden with bounded output and time", async () => {
-  const h = harness();
-  const brain = h.dashboards.open("brain");
-  assert.equal(h.calls[0].file, "python");
-  assert.deepEqual(h.calls[0].args, [
-    path.join(root, "app", "start_brain_dashboard.py"),
-    "--root",
-    root,
-    "--no-open",
-  ]);
-  assert.equal(h.calls[0].options.cwd, root);
-  assert.equal(h.calls[0].options.windowsHide, true);
-  assert.equal(h.calls[0].options.shell, false);
-  assert.ok(h.calls[0].options.timeout > 0 && h.calls[0].options.timeout <= 30000);
-  assert.ok(h.calls[0].options.maxBuffer > 0 && h.calls[0].options.maxBuffer <= 256 * 1024);
-  h.reply(state("brain"));
-  assert.deepEqual(await brain, { success: true });
-  const viewer = h.dashboards.open("orchestrator");
-  assert.equal(h.calls[1].args[0], path.join(root, "app", "start_coordinator_viewer.py"));
-  h.reply();
-  assert.deepEqual(await viewer, { success: true });
-  assert.deepEqual(h.opened, ["http://127.0.0.1:51329/", "http://127.0.0.1:51329/"]);
-});
-
-test("a portable installation uses its bundled Python and unavailable installations do not execute", async () => {
-  const h = harness({ bundled: true });
-  const opening = h.dashboards.open("brain");
-  assert.equal(h.calls[0].file, path.join(root, "python", "python.exe"));
-  h.reply(state("brain"));
-  assert.equal((await opening).success, true);
-  const absent = harness({ missing: true });
-  assert.equal((await absent.dashboards.open("brain")).success, false);
-  assert.deepEqual(absent.calls, []);
-  assert.deepEqual(absent.opened, []);
-});
-
-test("same-page clicks and different pages sharing a service coalesce only while launching", async () => {
-  const h = harness();
-  const first = h.dashboards.open("orchestrator");
-  assert.equal(h.dashboards.open("orchestrator"), first);
-  const second = h.dashboards.open("experiments");
-  const third = h.dashboards.open("tasks");
-  assert.equal(h.calls.length, 1);
-  h.reply();
-  assert.equal((await first).success, true);
-  assert.equal((await second).success, true);
-  assert.equal((await third).success, true);
-  assert.deepEqual(
-    h.opened.sort(),
-    [
-      "http://127.0.0.1:51329/",
-      "http://127.0.0.1:51329/experiments",
-      "http://127.0.0.1:51329/tasks",
-    ].sort()
-  );
-  const reopened = h.dashboards.open("orchestrator");
-  assert.equal(
-    h.calls.length,
-    2,
-    "A new click rechecks the maintained service rather than caching a stale origin"
-  );
-  h.reply();
-  assert.equal((await reopened).success, true);
-});
-
-test("every dashboard opens its fixed route and report pages generate their snapshot first", async () => {
-  const h = harness();
-  const routes = {
+test("all dashboard cards share one restricted child view, resizing preserves navigation", async () => {
+  const { desk, owner, children, loads } = harness();
+  const bounds = [10, 10, 700, 500];
+  for (const [id, path] of Object.entries({
+    orchestrator: "/",
+    brain: "/memory",
     tasks: "/tasks",
-    experiments: "/experiments",
-    "system-map": "/system-map",
     usage: "/usage",
     contributions: "/contributions",
-  };
-  for (const [id, route] of Object.entries(routes)) {
-    const before = h.calls.length;
-    const opening = h.dashboards.open(id);
-    if (id === "usage" || id === "contributions") {
-      assert.equal(
-        h.calls[before].args[0],
-        path.join(root, "app", id === "usage" ? "usage_guard.py" : "project_visuals.py")
-      );
-      assert.ok(!h.calls[before].args.includes("--open"));
-      if (id === "usage")
-        assert.deepEqual(h.calls[before].args.slice(1), [
-          "--root",
-          path.join(root, "runtime"),
-          "dashboard",
-        ]);
-      h.reply({ output: "report" });
-      await flush();
-      assert.equal(h.calls.length, before + 2);
-    }
-    h.reply();
-    assert.equal((await opening).success, true);
-    assert.equal(h.opened.at(-1), "http://127.0.0.1:51329" + route);
+    experiments: "/experiments",
+    "system-map": "/system-map",
+    skills: "/skills",
+    jev: "/jev",
+    "team-mix": "/#team-mix",
+  })) {
+    assert.equal(await desk.sync(owner, { id, bounds }), true);
+    assert.equal(loads.at(-1), "http://127.0.0.1:5271" + path);
+    assert.equal(children.size, 1);
   }
+  await desk.sync(owner, { id: "team-mix", bounds: [20, 20, 500, 400] });
+  assert.equal(loads.length, 10);
+  let blocked = false;
+  desk.view.webContents.emit(
+    "will-navigate",
+    {
+      preventDefault() {
+        blocked = true;
+      },
+    },
+    "https://example.test"
+  );
+  assert.equal(blocked, true);
+  await desk.sync(owner, null);
+  assert.equal(children.size, 0);
 });
 
-test("foreign, malformed, credentialed and redirected-looking service origins never reach the browser", async () => {
-  const invalid = [
-    "http://localhost:1234",
-    "https://127.0.0.1:1234",
-    "http://127.0.0.1:0",
-    "http://127.0.0.1:65536",
-    "http://127.0.0.1:1234/",
-    "http://127.0.0.1:1234@evil.example",
-    "http://127.0.0.1:1234?next=https://evil.example",
-    "file:///C:/a.html",
-    "http://127.0.0.1:1234\n",
-  ];
-  for (const origin of invalid) {
-    const h = harness();
-    const opening = h.dashboards.open("brain");
-    h.reply(state("brain", origin));
-    assert.equal((await opening).success, false, origin);
-    assert.deepEqual(h.opened, []);
-  }
-  for (const value of [
-    null,
-    [],
-    "not json",
-    {},
-    state("viewer"),
-    { ...state("brain"), version: 2 },
-    " ".repeat(256 * 1024 + 1),
-  ]) {
-    const h = harness();
-    const opening = h.dashboards.open("brain");
-    h.reply(value);
-    assert.equal((await opening).success, false);
-    assert.deepEqual(h.opened, []);
-  }
+test("restoring a minimized window attaches the requested page without a connection error", async () => {
+  const { desk, owner, children } = harness();
+  assert.equal(await desk.sync(owner, { id: "brain", bounds: [810, 1, 300, 300] }), true);
+  assert.equal(children.size, 0);
+  assert.equal(await desk.sync(owner, { id: "brain", bounds: [-1, 1, 300, 300] }), true);
+  assert.equal(children.size, 1);
 });
 
-test("launcher and browser failures are contained, shown plainly, and permit a retry", async () => {
-  const h = harness();
-  const first = h.dashboards.open("brain");
-  h.reply("", Object.assign(new Error("private diagnostic text"), { code: "ETIMEDOUT" }));
-  const failed = await first;
-  assert.equal(failed.success, false);
-  assert.match(failed.error, /Brain/);
-  assert.doesNotMatch(failed.error, /private|ETIMEDOUT|python/);
-  const retry = h.dashboards.open("brain");
-  h.reply(state("brain"));
-  assert.equal((await retry).success, true);
-  const browser = harness({ openError: true });
-  const opening = browser.dashboards.open("brain");
-  browser.reply(state("brain"));
-  assert.equal((await opening).success, false);
+test("leaving during service startup cannot attach a view over the next panel", async () => {
+  const { desk, service, owner, children } = harness();
+  let release;
+  service.origin = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  const open = desk.sync(owner, { id: "brain", bounds: [1, 1, 300, 300] });
+  await desk.sync(owner, null);
+  release("http://127.0.0.1:5271");
+  await open;
+  assert.equal(children.size, 0);
 });

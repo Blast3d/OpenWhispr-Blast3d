@@ -48,6 +48,7 @@ import {
   useIsNarrowWindow,
   useMeetingRecordingStore,
 } from "../stores/meetingRecordingStore";
+import WorkspacePanel from "./WorkspacePanel";
 import ControlPanelSidebar from "./ControlPanelSidebar";
 import ControlPanelTopBar from "./ControlPanelTopBar";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
@@ -133,6 +134,20 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   } | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const showDiscarded = useShowDiscarded();
+  const [workspace, setWorkspace] = useState({id: "orchestrator", revision: 0});
+  useEffect(() => {
+    let mounted = true;
+    const select = async () => {
+      const id = await window.electronAPI?.takeWorkspaceSelection?.();
+      if (id && mounted) {
+        setWorkspace(previous => ({id, revision: previous.revision + 1}));
+        setActiveView("workspace");
+      }
+    };
+    const off = window.electronAPI?.onWorkspaceSelected?.(select);
+    void select();
+    return () => { mounted = false; off?.(); };
+  }, []);
   const [activeView, setActiveView] = useState<ControlPanelView>("home");
   const handsFree = useHandsFreeState();
   const [handsFreeVisited, setHandsFreeVisited] = useState(false);
@@ -1048,6 +1063,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
               <HandsFreeStatusStrip state={handsFree.state} />
             )}
             <div className="scrollbar-hidden flex-1 overflow-y-auto">
+              {activeView === "workspace" && <WorkspacePanel key={workspace.revision} id={workspace.id} />}
               {(activeView === "hands-free" || handsFreeVisited) && (
                 <div hidden={activeView !== "hands-free"}>
                   {handsFree.error && (

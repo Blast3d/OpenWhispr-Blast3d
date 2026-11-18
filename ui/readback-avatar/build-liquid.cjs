@@ -23,7 +23,7 @@ const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.j
   .replace('__ACTIVITY__',()=>read('activity-console.js'))
   .replace('__CONTROLS__',()=>read('control-state.js'));
 new Function(liquid);
-const dashboards=read('dashboard-tabs.js')+'\n'+read('team-mix-panel.js');
+const dashboards=read('dashboard-tabs.js');
 new Function(dashboards);
 const content=read('liquid-template.html')
   .replace('__STUDIO_CSS__',()=>original.match(/<style>([\s\S]*?)<\/style>/)[1])
@@ -44,8 +44,7 @@ for(const [name,pattern] of Object.entries(idlePatterns)) {
   const before=rounded.match(pattern)?.[0].replace(/\r\n/g,'\n'),after=liquid.match(pattern)?.[0].replace(/\r\n/g,'\n');
   if(!before||before!==after)throw Error(`Approved resting ${name} changed`);
 }
-for(const filename of ['liquid.html','preview.html'])fs.writeFileSync(path.join(__dirname,filename),page);
-fs.writeFileSync(path.join(__dirname,'readback-avatar.html'),content);
+fs.writeFileSync(path.join(__dirname,'preview.html'),page);
 const evidence={syntax:'passed',originalAudioAnalyserUnchanged:true,originalSampleAudioUnchanged:true,restingFlowSurfaceOffsetsAndRotationUnchanged:true,analyserSha256:crypto.createHash('sha256').update(analyser(liquid)).digest('hex'),bytes:Buffer.byteLength(page)};
 fs.writeFileSync(path.join(__dirname,'liquid-preservation-checks.json'),JSON.stringify(evidence,null,2));
 console.log(JSON.stringify(evidence,null,2));

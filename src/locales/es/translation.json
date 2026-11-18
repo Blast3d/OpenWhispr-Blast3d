@@ -3530,6 +3530,8 @@
     }
   },
   "sidebar": {
+    "workspace": "Espacio de trabajo",
+    "workspaceUnavailable": "No se pudo abrir el orquestador local. Comprueba la instalación e inténtalo otra vez.",
     "insights": "Estadísticas",
     "home": "Inicio",
     "notes": "Notas",

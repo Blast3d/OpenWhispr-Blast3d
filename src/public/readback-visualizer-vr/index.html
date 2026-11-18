@@ -345,14 +345,15 @@ Claude Code</span><small>Silent</small></div>
   <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboards</h1><p>Choose a dashboard · Esc to return</p></div>
   <p id="dashboardStatus" role="status" aria-live="polite"></p>
   <div class="dashboard-grid">
-    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in your browser"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in your browser"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in your browser"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in your browser"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in your browser"><span class="dashboard-name">Contributions</span><span class="dashboard-description">Who helped and the work kept in each project.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in your browser"><span class="dashboard-name">Experiments</span><span class="dashboard-description">Saved experiment results and comparisons.</span><span class="dashboard-action">Open in browser ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in your browser"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in OpenWhispr"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in OpenWhispr"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in OpenWhispr"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in OpenWhispr"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in OpenWhispr"><span class="dashboard-name">Contributions</span><span class="dashboard-description">Who helped and the work kept in each project.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in OpenWhispr"><span class="dashboard-name">Experiments</span><span class="dashboard-description">Saved experiment results and comparisons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in OpenWhispr"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description">Voice controls, readback, and app settings.</span><span class="dashboard-action">Open dashboard ↗</span></button>
+    <button type="button" class="dashboard-card" id="teamMixCard" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix"><span class="dashboard-name">Team mix</span><span class="dashboard-description">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Open in workspace</span></button>
   </div>
 </section>
 <script src="./three.min.js"></script>
@@ -450,7 +451,7 @@ Claude Code</span><small>Silent</small></div>
           : bridge.openWorkspaceDashboard(id));
         if (ticket === latestRequest)
           status.textContent = result?.success
-            ? `Opened ${title}${id === "openwhispr" ? "." : " in your browser."}`
+            ? `Opened ${title}${id === "openwhispr" ? "." : " in OpenWhispr."}`
             : result?.error || `Could not open ${title}. Please try again.`;
       } catch {
         if (ticket === latestRequest) {
@@ -855,8 +856,10 @@ Claude Code</span><small>Silent</small></div>
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(event,()=>{drag.active=false;canvas.classList.remove('dragging');});
 
-    // Independent 3D routes stay inside four separated angular domains per radial band.
-  const WORKER_ORBIT={slots:4,helperRadius:.7,radialDrift:.8,verticalDrift:2.1,angularDrift:.48,gap:.25};
+    // Every worker circles the main body inside its own latitude lane of one tilted shell.
+  // Lanes stay apart for any mix of orbit clocks, so a speaking worker can stop while the rest fly on.
+  const WORKER_ORBIT={slots:4,helperRadius:.7,gap:.25,radialDrift:.12,latitudeDrift:.05,
+    latitudes:[.3,-.3,.92,-.92],entries:[.5,2.7,3.9,5.6],turn:[.95,.9,1.2,1.15],surge:.5,tilt:.5,roll:0,rock:[.12,.16]};
   function workerSurfaceRadius({morph=1,response=1,spikes=1,size=1,spikeEnergy=1}={}) {
     const surface=(1.06*(1.27+.61*morph*(1+.45*response)+.07*response)+Math.hypot(.12*morph,.08*morph))*(1+.055*response);
     const energy=Math.max(0,Math.min(1,(spikeEnergy-.025)/.875));
@@ -864,29 +867,58 @@ Claude Code</span><small>Silent</small></div>
     return Math.max(surface+needle,1.6)+.12*size;
   }
   function workerOrbitMetrics(mainRadius=1.7) {
-    const {helperRadius,radialDrift,angularDrift,gap,slots}=WORKER_ORBIT;
+    const {helperRadius,radialDrift,latitudeDrift,gap,latitudes}=WORKER_ORBIT;
     const pair=2*helperRadius+gap;
+    // Neighboring lanes clear a body emerging along either one; the highest lane leaves the pole open.
+    const spacing=Math.min(latitudes[0]-latitudes[1],latitudes[2]-latitudes[0])-2*latitudeDrift;
     return {
-      radius:Math.max(mainRadius+helperRadius+gap+radialDrift,radialDrift+pair/(2*Math.sin(Math.PI/slots-angularDrift))),
-      band:pair+2*radialDrift,
-      corridor:Math.max(mainRadius+helperRadius+gap,2*helperRadius+gap+WORKER_ORBIT.verticalDrift),
+      radius:Math.max(mainRadius+helperRadius+gap,pair/Math.sin(spacing),pair/Math.cos(latitudes[2]+latitudeDrift)),
+      band:2*pair+2*radialDrift,
+      pair,
     };
   }
-  function workerOrbitPosition(index,time,progress=1,mainRadius=1.7,motion=true,birthRadius=mainRadius) {
-    const m=workerOrbitMetrics(mainRadius),slot=index%WORKER_ORBIT.slots,band=Math.floor(index/WORKER_ORBIT.slots);
-    const clock=motion?time:0;
+  // Shell coordinates: distance from the main body, latitude from the tilted equator, angle around it.
+  // The whole shell rocks as one rigid frame (nod, lean), which leaves every spacing unchanged.
+  function workerOrbitPoint(radius,latitude,angle,nod=0,lean=0) {
+    const tilt=WORKER_ORBIT.tilt+nod,roll=WORKER_ORBIT.roll+lean,flat=radius*Math.cos(latitude),height=radius*Math.sin(latitude);
+    const x=flat*Math.cos(angle),depth=flat*Math.sin(angle),y=height*Math.cos(tilt)-depth*Math.sin(tilt);
+    return {x:x*Math.cos(roll)-y*Math.sin(roll),y:x*Math.sin(roll)+y*Math.cos(roll),z:height*Math.sin(tilt)+depth*Math.cos(tilt)};
+  }
+  // `time` is this worker's own orbit clock; `shellTime` is the rocking clock shared by every worker.
+  function workerOrbitPosition(index,time,progress=1,mainRadius=1.7,motion=true,shellTime=0) {
+    const {slots,radialDrift,latitudeDrift,latitudes,entries,turn,surge,rock}=WORKER_ORBIT;
+    const m=workerOrbitMetrics(mainRadius),lane=index%slots,band=Math.floor(index/slots);
+    const clock=motion?time:0,shell=motion?shellTime:0;
+    const nod=rock[0]*Math.sin(shell*.21),lean=rock[1]*Math.sin(shell*.13);
     const random=salt=>{const value=Math.sin((index+1)*127.1+salt*311.7)*43758.5453;return value-Math.floor(value);};
     const wave=(salt,low,high)=>Math.sin(clock*(low+(high-low)*random(salt))+random(salt+10)*Math.PI*2);
-    const wander=.68*wave(1,.24,.42)+.32*wave(2,.13,.23);
-    const angle=slot*Math.PI*2/WORKER_ORBIT.slots+clock*.025+WORKER_ORBIT.angularDrift*wander;
-    const radius=m.radius+band*m.band+WORKER_ORBIT.radialDrift*(.65*wave(3,.24,.4)+.35*wave(4,.11,.21));
-    const heightRoam=WORKER_ORBIT.verticalDrift*(.72*wave(5,.28,.46)+.28*wave(6,.14,.24));
+    // Neighboring lanes and shells fly opposite ways, each at its own pace with slow surges.
+    const direction=(lane===0||lane===3)===(band%2===0)?1:-1;
+    const phase=random(2)*Math.PI*2,surgeRate=.27+.14*random(3);
+    const angle=entries[lane]+band*2.399963+direction*(turn[lane]*(.92+.16*random(1))*clock
+      +surge*(Math.sin(clock*surgeRate+phase)-Math.sin(phase)));
+    const latitude=latitudes[lane]+latitudeDrift*(.6*wave(4,.5,.8)+.4*wave(5,.23,.37));
+    const radius=m.radius+band*m.band+radialDrift*(1+.6*wave(6,.4,.7)+.4*wave(7,.17,.29));
     const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
-    const corridor=workerOrbitMetrics(birthRadius).corridor;
-    let radial=0,height=corridor*smooth(progress/.3);
-    if(progress>=.3) {radial=radius*smooth((progress-.3)/.5);height=corridor;}
-    if(progress>=.8) {radial=radius;height=corridor+(heightRoam-corridor)*smooth((progress-.8)/.2);}
-    return {x:Math.cos(angle)*radial,y:height,z:Math.sin(angle)*radial};
+    const point=(distance,elevation)=>workerOrbitPoint(distance,elevation,angle,nod,lean);
+    // The inner shell is born straight out along its own lane, which no other lane crosses.
+    if(band===0)return point(radius*smooth(progress/.8),latitude);
+    // Outer shells leave through the open pole, then follow the clear gap beneath their shell.
+    const pole=Math.sign(latitudes[lane])*Math.PI/2,passage=m.radius+band*m.band-m.pair;
+    if(progress<.3)return point(passage*smooth(progress/.3),pole);
+    if(progress<.8)return point(passage,pole+(latitude-pole)*smooth((progress-.3)/.5));
+    return point(passage+(radius-passage)*smooth((progress-.8)/.2),latitude);
+  }
+  // Outer boundary of a worker's whole lane across the shell's rocking, so framing need not
+  // follow momentary positions.
+  function workerOrbitReach(index,mainRadius,visit) {
+    const {slots,radialDrift,latitudeDrift,latitudes,rock}=WORKER_ORBIT,m=workerOrbitMetrics(mainRadius);
+    const radius=m.radius+Math.floor(index/slots)*m.band+2*radialDrift;
+    for(const nod of [-rock[0],0,rock[0]])for(const lean of [-rock[1],0,rock[1]])
+      for(const drift of [-latitudeDrift,latitudeDrift])for(let step=0;step<48;step++) {
+        const point=workerOrbitPoint(radius,latitudes[index%slots]+drift,step*Math.PI/24,nod,lean);
+        visit(point.x,point.y,point.z);
+      }
   }
 
   function createSpeakerState(paletteOptions, reducedMotion=false,clock=()=>performance.now()) {
@@ -999,7 +1031,7 @@ Claude Code</span><small>Silent</small></div>
         uniforms:Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)])),
         glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
         nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits),uniformCopies,objectCopies,
-        updatedAt:performance.now()};
+        updatedAt:performance.now(),orbitClock:0,orbitPace:{value:0,speed:0},view:'',reach:0};
       helpers.push(helper);workers.set(id,helper);return helper;
     }
     // One reusable sleeve joins the two code surfaces until its waist closes.
@@ -1084,7 +1116,12 @@ Claude Code</span><small>Silent</small></div>
     for(const object of [neckMask,neckGlow,neckGlyphs]){object.frustumCulled=false;neckRoot.add(object);}
     const axis=new THREE.Vector3(),side=new THREE.Vector3(),up=new THREE.Vector3(),forward=new THREE.Vector3(0,0,1);
     const energyKeys=['uPulse','uFlow','uSpark','uSpikeEnergy','uNucleusPulse'];
-    let suppressMainSpeech=false,activeHelper=null,orbitClock=0;
+    let suppressMainSpeech=false,activeHelper=null;
+    // Critically damped easing: exact for any frame length, with no jump in speed.
+    function ease(state,target,stiffness,seconds) {
+      const offset=state.value-target,pull=(state.speed+stiffness*offset)*seconds,fade=Math.exp(-stiffness*seconds);
+      state.value=target+(offset+pull)*fade;state.speed=(state.speed-stiffness*pull)*fade;
+    }
     function begin(role,id,offset=0,identity) {
       offset=Number.isFinite(offset)?Math.max(0,offset):0;
       suppressMainSpeech=role==='helper';
@@ -1102,21 +1139,22 @@ Claude Code</span><small>Silent</small></div>
       helper.state.begin('helper',workerId,'#'+uniforms.uColor.value.getHexString(),offset);
       activeHelper=helper;
     }
-    let lastUpdate=performance.now(),framingDistance=camera.position.z,workerFraming=false,mainClearance=null;
+    let lastUpdate=performance.now(),workerFit=null,shellClock=0;
+    const shellPace={value:1,speed:0};
     function update() {
-      const now=performance.now(),elapsed=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
-      if(!reduced&&$('motion').checked)orbitClock+=elapsed;
+      const now=performance.now(),frameSeconds=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
+      const orbitMotion=!reduced&&$('motion').checked;
+      // The lanes' shared rocking pauses with a speaking worker, so that worker holds truly still.
+      const rocking=shellPace.value;
+      ease(shellPace,activeHelper?0:1,activeHelper?9:3.5,frameSeconds);
+      if(activeHelper&&shellPace.value<.002){shellPace.value=0;shellPace.speed=0;}
+      if(orbitMotion)shellClock+=frameSeconds*(rocking+shellPace.value)/2;
       const mainColor='#'+uniforms.uColor.value.getHexString();
       const envelope=workerSurfaceRadius({morph:uniforms.uMorph.value,response:$('response').value/100,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value});
-      const birthRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,
-        response:suppressMainSpeech?0:Math.max(uniforms.uPulse.value,uniforms.uFlow.value,uniforms.uSpark.value),
-        spikeEnergy:suppressMainSpeech?0:uniforms.uSpikeEnergy.value,
+      // Lanes clear the resting body. Following live speech shoved every worker on each syllable.
+      const mainRadius=workerSurfaceRadius({morph:uniforms.uMorph.value,response:0,spikeEnergy:0,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value})*1.1;
-      // Clear growing speech immediately, then ease inward when the main body quiets.
-      mainClearance=mainClearance===null||reduced?birthRadius:
-        Math.max(birthRadius,mainClearance+(birthRadius-mainClearance)*(1-Math.exp(-elapsed*2.5)));
-      const mainRadius=mainClearance;
       let forming=null;
       const pendingBirth=helpers.find(helper=>helper.state.present&&helper.state.progress===0&&(helper.state.idleUntil===null||helper.state.idleUntil>now))||null;
       let transition=helpers.find(helper=>helper.state.recalling||helper.state.progress>0&&helper.state.progress<1)||pendingBirth;
@@ -1129,6 +1167,12 @@ Claude Code</span><small>Silent</small></div>
         if(transition===helper&&!moving)transition=pendingBirth!==helper&&pendingBirth?.state.present?pendingBirth:null;
         if(!transition&&moving)transition=helper;
         helper.state.ensureContrast(mainColor);
+        // A speaking worker eases to a halt where it is, then eases back up to its flying pace.
+        // Frame time, not this body's own elapsed time: begin() restarts that mid-frame, which skipped a step.
+        const flying=helper!==activeHelper&&helper.state.present,pace=helper.orbitPace,before=pace.value;
+        ease(pace,flying?1:0,flying?3.5:9,frameSeconds);
+        if(!flying&&pace.value<.002){pace.value=0;pace.speed=0;}
+        if(orbitMotion)helper.orbitClock+=frameSeconds*(before+pace.value)/2;
         if(!forming&&helper.state.progress>0&&helper.state.progress<1)forming=helper;
         for(const [original,copy] of helper.uniformCopies) {
           if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
@@ -1141,21 +1185,56 @@ Claude Code</span><small>Silent</small></div>
       const division=forming?.state.division;
       const consoleWidth=innerWidth>=980&&['activityPanel','claudeActivityPanel','antigravityActivityPanel','grokActivityPanel'].some(id=>$(id)&&!$(id).hidden)?Math.min(330,Math.max(260,innerWidth*.28))+36:0;
       const halfHeight=Math.tan(THREE.MathUtils.degToRad(16));
-      const horizontal=halfHeight*camera.aspect*(1-consoleWidth/innerWidth);
-      const depthScale=1/(1-consoleWidth/innerWidth);
-      const centerOffset=z=>consoleWidth/innerWidth*z*halfHeight*camera.aspect;
+      const panelFraction=consoleWidth/innerWidth,viewHalfWidth=halfHeight*camera.aspect;
+      const horizontal=viewHalfWidth*(1-panelFraction);
+      const centerOffset=z=>panelFraction*z*viewHalfWidth;
       const consoleOffset=centerOffset(camera.position.z);
       root.position.set(consoleOffset,0,0);
       const stretch=.10*(division?.stretch||0);
       root.scale.set(1-stretch*.45,1+stretch,1-stretch*.25);
-      let lastVisibleIndex=-1;
       for(const helper of helpers) {
-        const point=workerOrbitPosition(helper.index,orbitClock,helper.state.progress,mainRadius,true,birthRadius);
+        const point=workerOrbitPosition(helper.index,helper.orbitClock,helper.state.progress,mainRadius,true,shellClock);
         helper.root.position.set(root.position.x+point.x,root.position.y+point.y,root.position.z+point.z);
         const scale=Math.min(.45,WORKER_ORBIT.helperRadius/envelope)*(.04+.96*helper.state.division.growth);
         helper.root.scale.setScalar(scale);helper.root.visible=helper.state.progress>0;
-        if(helper.root.visible)lastVisibleIndex=Math.max(lastVisibleIndex,helper.index);
         helper.uniforms.uModelScale.value=scale;
+      }
+      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
+      const speechDistance=camera.position.z,body=WORKER_ORBIT.helperRadius;
+      // Camera distance at which a body at this point stays inside the view and clear of the activity column.
+      const distanceFor=(x,y,z)=>Math.max(z+(Math.abs(y)+body)/halfHeight,
+        (x+body+viewHalfWidth*z)/horizontal,
+        (body-x-(2*panelFraction-1)*viewHalfWidth*z)/horizontal,
+        z+body+camera.near);
+      // Frame whole lanes, not momentary positions: the present-position fit resized and shifted
+      // every worker whenever any one of them neared an edge. Present positions remain a floor.
+      const view=[mainRadius,viewHalfWidth,panelFraction].join();
+      let lanes=0,present=0;
+      for(const helper of helpers)if(helper.root.visible) {
+        if(helper.view!==view) {
+          helper.view=view;helper.reach=0;
+          workerOrbitReach(helper.index,mainRadius,(x,y,z)=>{helper.reach=Math.max(helper.reach,distanceFor(x,y,z));});
+        }
+        lanes=Math.max(lanes,helper.reach);
+        const p=helper.root.position;
+        present=Math.max(present,distanceFor(p.x-root.position.x,p.y,p.z));
+      }
+      const visible=lanes>0;
+      if(!visible)workerFit=null;
+      else if(workerFit===null||reduced)workerFit={value:lanes,speed:0};
+      else ease(workerFit,lanes,lanes>workerFit.value?7:3,frameSeconds);
+      let fitted=speechDistance;
+      if(visible)fitted=Math.max(fitted,workerFit.value,present)*1.04;
+      // Contract only the satellites into the current view. Moving them toward
+      // the camera by the same ratio preserves their projected orbit and size.
+      const foreground=.5,renderScale=foreground*speechDistance/fitted;
+      for(const helper of helpers)if(helper.root.visible) {
+        helper.root.position.x=root.position.x*foreground+(helper.root.position.x-root.position.x)*renderScale;
+        helper.root.position.y*=renderScale;
+        helper.root.position.z=speechDistance*(1-foreground)+helper.root.position.z*renderScale;
+        helper.root.scale.multiplyScalar(renderScale);
+        helper.uniforms.uModelScale.value=helper.root.scale.x;
+        helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value*renderScale;
       }
       neckRoot.visible=!!division&&division.neck>0;
       if(neckRoot.visible) {
@@ -1173,37 +1252,7 @@ Claude Code</span><small>Silent</small></div>
         neckUniforms.uDaughterColor.value.copy(forming.uniforms.uColor.value);
         neckUniforms.uDaughterHighlight.value.copy(forming.uniforms.uHighlight.value);
       }
-      if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
-      const speechDistance=camera.position.z;
-      let frameRadius=mainRadius;
-      if(lastVisibleIndex>=0) {
-        workerFraming=true;
-        const metrics=workerOrbitMetrics(mainRadius),lastBand=Math.floor(lastVisibleIndex/WORKER_ORBIT.slots);
-        const radius=metrics.radius+lastBand*metrics.band+WORKER_ORBIT.radialDrift,body=WORKER_ORBIT.helperRadius;
-        frameRadius=radius+body;
-        let fitted=Math.max(radius*Math.hypot(depthScale,1/horizontal)+body*(depthScale+1/horizontal),
-          radius+body+(body+WORKER_ORBIT.verticalDrift+.8)/halfHeight);
-        for(const helper of helpers)if(helper.root.visible&&helper.state.progress<1) {
-          const p=helper.root.position;
-          fitted=Math.max(fitted,p.z+body+Math.max((Math.abs(p.x-root.position.x)+body)/horizontal,(Math.abs(p.y)+body+.8)/halfHeight));
-        }
-        camera.position.z=Math.max(camera.position.z,fitted);
-      }
-      // Keep the previous rendered distance: the speech frame resets camera.z before every update.
-      if(workerFraming&&!reduced) {
-        framingDistance+=(camera.position.z-framingDistance)*(1-Math.exp(-elapsed*6));
-        camera.position.z=Math.max(speechDistance,framingDistance);
-        if(lastVisibleIndex<0&&Math.abs(camera.position.z-speechDistance)<.001) {
-          camera.position.z=speechDistance;workerFraming=false;
-        }
-      } else if(lastVisibleIndex<0)workerFraming=false;
-      framingDistance=camera.position.z;
-      const far=Math.max(baseFar,camera.position.z+frameRadius+10);
-      if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
-      const shift=centerOffset(camera.position.z)-root.position.x;
-      root.position.x+=shift;
-      for(const helper of helpers)helper.root.position.x+=shift;
-      neckUniforms.uStart.value.x+=shift;neckUniforms.uEnd.value.x+=shift;
+      if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
       scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
     }
     function depthPass(depth) {

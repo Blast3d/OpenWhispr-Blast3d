@@ -70,7 +70,7 @@ values of `WORKER_ORBIT`.
 `persistentWorkerOrbits.test.js` has 32 checks; nine of them fail against the
 earlier sources. A 371-check visualizer run passed 370 with the existing
 Windows symlink skip. ESLint reports no errors. `node
-examples/readback-avatar/build.cjs` passed its syntax, analyser and
+ui/readback-avatar/build.cjs` passed its syntax, analyser and
 resting-geometry checks, and the rebuilt desktop page differs from the previous
 build only in those two sources. An isolated, muted, offscreen Electron render
 of that page with synthetic clips measured mean worker speed of 170 to 212
@@ -510,7 +510,7 @@ reviewed, Gemini wrote the activity-console tests).
   fall back to 2,000. Text-based dedupe identities are hashed. The page cap matches.
 - **Faster reveal.** Only the first 24 letters of a new entry fly in (0.3 s each, 6 ms apart, done by
   about 0.44 s); the rest shows at once instead of after about 1.4 s.
-- Page rebuilt with `node examples/readback-avatar/build.cjs`; extension bumped to 0.1.1.
+- Page rebuilt with `node ui/readback-avatar/build.cjs`; extension bumped to 0.1.1.
 
 Live state: the new page and extension need a normal OpenWhispr restart (feed change) and
 **Developer: Restart Extension Host** in VS Code after the 0.1.1 vsix is installed. Claude Code

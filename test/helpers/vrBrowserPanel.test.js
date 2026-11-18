@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const THREE=require('../../src/public/readback-visualizer/three.min.js');
-const source=fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-browser-panel.js'),'utf8');
+const source=fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-browser-panel.js'),'utf8');
 const flush=()=>new Promise(setImmediate);
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
 function bitmap(width=1280,height=720){return {width,height,closed:0,close(){this.closed++;}};}

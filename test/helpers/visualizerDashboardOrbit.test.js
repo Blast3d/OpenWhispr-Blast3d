@@ -58,7 +58,7 @@ function harness({ reduced = false } = {}) {
   };
   const orbit = vm.runInNewContext(
     fs.readFileSync(
-      path.join(__dirname, "../../examples/readback-avatar/dashboard-orbit.js"),
+      path.join(__dirname, "../../ui/readback-avatar/dashboard-orbit.js"),
       "utf8"
     ) + "\ndashboardOrbit;",
     context

@@ -3,9 +3,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const THREE=require('../../src/public/readback-visualizer/three.min.js');
-const source=fs.readFileSync(path.join(__dirname,'../../examples/readback-avatar/vr-code-rain.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../../ui/readback-avatar/vr-code-rain.js'),'utf8');
 const create=new Function(`${source};return createVisualizerCodeRain;`)();
-const liquid=fs.readFileSync(path.join(__dirname,'../../examples/readback-avatar/liquid.js'),'utf8');
+const liquid=fs.readFileSync(path.join(__dirname,'../../ui/readback-avatar/liquid.js'),'utf8');
 const FRAG=liquid.match(/ {2}const FRAG = `([\s\S]*?)`;/)[1];
 
 function harness(reduced=false) {

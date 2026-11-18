@@ -66,7 +66,7 @@ function runner({reusable=null,edgeError=false,buildError=false}={}) {
       acquire:async()=>{state.locks++;return ()=>state.released++;},fingerprint:()=>"b".repeat(64),findReusable:async()=>reusable,
       register:()=>state.registered++,clear:async()=>state.cleared++,
     })};
-    if (name === "../../examples/readback-avatar/build-vr.cjs") return { buildVR: () => { state.built++;if(buildError)throw new Error('fixed build failure'); } };
+    if (name === "../../ui/readback-avatar/build-vr.cjs") return { buildVR: () => { state.built++;if(buildError)throw new Error('fixed build failure'); } };
     if (name === "./build-recorder.cjs") return {ensureRecorderBuilt:()=>{}};
     throw new Error("Unexpected test import");
   };

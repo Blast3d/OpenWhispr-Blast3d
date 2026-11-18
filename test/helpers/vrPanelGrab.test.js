@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const THREE=require('../../src/public/readback-visualizer/three.min.js');
-const source=fs.readFileSync(path.join(__dirname,'../../examples/readback-avatar/vr-panel-grab.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../../ui/readback-avatar/vr-panel-grab.js'),'utf8');
 const create=new Function(`${source};return createVisualizerPanelGrab;`)();
 const close=(actual,expected,epsilon=1e-8)=>assert.ok(actual.distanceTo(expected)<epsilon,`${actual.toArray()} != ${expected.toArray()}`);
 const rotationClose=(actual,expected)=>assert.ok(1-Math.abs(actual.dot(expected))<1e-8);

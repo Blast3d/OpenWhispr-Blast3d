@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {composeVR,shaderFingerprints}=require('../../examples/readback-avatar/build-vr.cjs');
+const {composeVR,shaderFingerprints}=require('../../ui/readback-avatar/build-vr.cjs');
 const page=fs.readFileSync(path.join(__dirname,'../../src/public/readback-visualizer/index.html'),'utf8');
 
 test('VR derivative preserves the actual desktop shape, glyph shaders and source assets',()=>{

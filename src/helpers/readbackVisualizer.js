@@ -20,7 +20,7 @@ class ReadbackVisualizer {
     this.window = null;
     this.playback = null;
     this.sequence = 0;
-    this.dashboards = new WorkspaceDashboards({ logger: debugLogger });
+    this.dashboards = new WorkspaceDashboards({ windowManager, logger: debugLogger });
     this.teamMix = new TeamMixBridge({ logger: debugLogger });
     this.settings = new VisualizerSettings(
       path.join(app.getPath("userData"), "visualizer-controls.json")

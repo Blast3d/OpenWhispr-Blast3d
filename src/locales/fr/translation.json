@@ -2905,6 +2905,8 @@
     }
   },
   "sidebar": {
+    "workspace": "Espace de travail",
+    "workspaceUnavailable": "Impossible d’ouvrir l’orchestrateur local. Vérifiez l’installation et réessayez.",
     "insights": "Statistiques",
     "home": "Accueil",
     "notes": "Notes",

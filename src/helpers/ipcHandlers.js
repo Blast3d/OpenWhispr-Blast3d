@@ -1929,6 +1929,18 @@ class IPCHandlers {
       return testProviderConnection(config);
     });
 
+    const workspaceOwner = (event) => {
+      const panel = this.windowManager.controlPanelWindow;
+      return panel && !panel.isDestroyed() && event.sender === panel.webContents &&
+        event.senderFrame === panel.webContents.mainFrame ? panel : null;
+    };
+    ipcMain.handle("workspace-selection", (event) =>
+      workspaceOwner(event) ? this.windowManager.workspaceDashboards.takeSelection() : null);
+    ipcMain.handle("workspace-view", (event, request) => {
+      const panel = workspaceOwner(event);
+      return panel ? this.windowManager.workspaceDashboards.sync(panel, request) : false;
+    });
+
     ipcMain.handle("window-minimize", () => {
       if (this.windowManager.controlPanelWindow) {
         this.windowManager.controlPanelWindow.minimize();

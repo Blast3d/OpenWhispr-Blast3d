@@ -5,15 +5,8 @@ const path = require("node:path");
 
 const MAX_OUTPUT_BYTES = 256 * 1024;
 const MIX_TIMEOUT_MS = 20000;
-const FAMILIES = ["OpenAI", "Anthropic", "xAI", "Google"];
-const TIERS = new Set(["best", "balanced", "economy"]);
-const PRESETS = new Set(["balanced", "code", "visual", "research"]);
 const PATCH_KEYS = new Set(["runId", "preset", "shares", "tolerance", "tiers"]);
-const MIN_SHARE = 5;
-const MAX_SHARE = 85;
-const SHARE_SUM = 100;
-const MIN_TOLERANCE = 5;
-const MAX_TOLERANCE = 25;
+const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 const ERRORS = {
   unavailable: "Team mix installation is unavailable.",
@@ -21,8 +14,8 @@ const ERRORS = {
   invalid: "Invalid team mix response.",
   unknownField: "Unknown team mix field.",
   run: "Choose a listed run.",
-  shares: "Shares must be integers from 5 to 85 that sum to 100.",
-  tolerance: "Tolerance must be an integer from 5 to 25.",
+  shares: "Shares must map family names to whole numbers.",
+  tolerance: "Tolerance must be a whole number.",
   preset: "Choose a valid preset.",
   tiers: "Choose a valid tier for each family.",
   read: "Could not read the team mix.",
@@ -127,7 +120,7 @@ class TeamMixBridge {
     // fixes the shares itself, and the CLI accepts only one of the two.
     const preset = has("preset") ? patch.preset : null;
     if (preset !== null) {
-      if (typeof preset !== "string" || !PRESETS.has(preset)) {
+      if (typeof preset !== "string" || !IDENTIFIER.test(preset)) {
         throw new Error(ERRORS.preset);
       }
       args.push("--preset", preset);
@@ -137,11 +130,7 @@ class TeamMixBridge {
       if (preset === null) args.push("--shares", shares);
     }
     if (Object.prototype.hasOwnProperty.call(patch, "tolerance")) {
-      if (
-        !Number.isInteger(patch.tolerance) ||
-        patch.tolerance < MIN_TOLERANCE ||
-        patch.tolerance > MAX_TOLERANCE
-      ) {
+      if (!Number.isSafeInteger(patch.tolerance)) {
         throw new Error(ERRORS.tolerance);
       }
       args.push("--tolerance", String(patch.tolerance));
@@ -167,48 +156,19 @@ class TeamMixBridge {
     if (!isPlainObject(shares)) {
       throw new Error(ERRORS.shares);
     }
-    const keys = Object.keys(shares);
-    if (
-      keys.length !== FAMILIES.length ||
-      FAMILIES.some((family) => !Object.prototype.hasOwnProperty.call(shares, family))
-    ) {
-      throw new Error(ERRORS.shares);
-    }
-    let sum = 0;
-    const parts = FAMILIES.map((family) => {
-      const value = shares[family];
-      if (!Number.isInteger(value) || value < MIN_SHARE || value > MAX_SHARE) {
-        throw new Error(ERRORS.shares);
-      }
-      sum += value;
-      return `${family}=${value}`;
-    });
-    if (sum !== SHARE_SUM) {
-      throw new Error(ERRORS.shares);
-    }
-    return parts.join(",");
+    return Object.entries(shares).map(([family, value]) => {
+      if (!IDENTIFIER.test(family) || !Number.isSafeInteger(value)) throw new Error(ERRORS.shares);
+      return family + "=" + value;
+    }).join(",");
   }
 
   formatTiers(tiers) {
-    if (!isPlainObject(tiers)) {
-      throw new Error(ERRORS.tiers);
-    }
-    const keys = Object.keys(tiers);
-    if (
-      keys.length !== FAMILIES.length ||
-      FAMILIES.some((family) => !Object.prototype.hasOwnProperty.call(tiers, family))
-    ) {
-      throw new Error(ERRORS.tiers);
-    }
-    const args = [];
-    for (const family of FAMILIES) {
-      const value = tiers[family];
-      if (typeof value !== "string" || !TIERS.has(value)) {
+    if (!isPlainObject(tiers) || !Object.keys(tiers).length) throw new Error(ERRORS.tiers);
+    return Object.entries(tiers).flatMap(([family, tier]) => {
+      if (!IDENTIFIER.test(family) || typeof tier !== "string" || !IDENTIFIER.test(tier))
         throw new Error(ERRORS.tiers);
-      }
-      args.push("--tier", `${family}=${value}`);
-    }
-    return args;
+      return ["--tier", family + "=" + tier];
+    });
   }
 
   invoke(cliArgs) {

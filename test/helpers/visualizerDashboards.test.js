@@ -68,7 +68,7 @@ function harness(bridge) {
   const root = element("root");
   vm.runInNewContext(
     fs.readFileSync(
-      path.join(__dirname, "../../examples/readback-avatar/dashboard-tabs.js"),
+      path.join(__dirname, "../../ui/readback-avatar/dashboard-tabs.js"),
       "utf8"
     ),
     {
@@ -188,7 +188,7 @@ test("launch buttons route fixed ids, suppress double clicks and restore their s
   pending.shift()({ success: true });
   await flush();
   assert.equal(button.disabled, false);
-  assert.match(status.textContent, /Opened Brain in your browser/);
+  assert.match(status.textContent, /Opened Brain in OpenWhispr/);
 });
 
 test("a later dashboard request retains its status when an earlier one finishes", async () => {

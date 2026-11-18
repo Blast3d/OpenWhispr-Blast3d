@@ -43,7 +43,7 @@ async function main(args = process.argv.slice(2)) {
   };
   try {
     if (!args.includes("--no-build")) {
-      require("../../examples/readback-avatar/build-vr.cjs").buildVR();
+      require("../../ui/readback-avatar/build-vr.cjs").buildVR();
       if (process.platform === "win32") require("./build-recorder.cjs").ensureRecorderBuilt();
     }
     release?.assertOwned?.();

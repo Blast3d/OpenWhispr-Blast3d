@@ -145,10 +145,10 @@ it does not add another audible readback stream.
 
 | Source | Purpose |
 |---|---|
-| `examples/readback-avatar/build-vr.cjs` | Derives the separate VR page and checks desktop/VR shader fingerprints. |
-| `examples/readback-avatar/vr-runtime.js` | WebXR lifecycle, world scale, per-eye rendering and spatial menu. |
-| `examples/readback-avatar/worker-orbits.js` | Deformation bounds, separated flight lanes and clear emergence paths. |
-| `examples/readback-avatar/vr-code-rain.js`, `vr-panels.js` | Fixed-pool environmental glyphs and independent read-only world panels. |
+| `ui/readback-avatar/build-vr.cjs` | Derives the separate VR page and checks desktop/VR shader fingerprints. |
+| `ui/readback-avatar/vr-runtime.js` | WebXR lifecycle, world scale, per-eye rendering and spatial menu. |
+| `ui/readback-avatar/worker-orbits.js` | Deformation bounds, separated flight lanes and clear emergence paths. |
+| `ui/readback-avatar/vr-code-rain.js`, `vr-panels.js` | Fixed-pool environmental glyphs and independent read-only world panels. |
 | `tools/vr-visualizer/host.cjs` | Loopback host with fixed assets/methods and a separate browser session. |
 | `tools/vr-visualizer/browser-bridge.js` | Existing visualizer events, settings and actions through that session. |
 | `tools/vr-visualizer/open-edge.cjs`, `workspace-files.cjs` | Direct Edge launch and bounded workspace file access. |

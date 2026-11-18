@@ -2779,6 +2779,8 @@
     }
   },
   "sidebar": {
+    "workspace": "Workspace",
+    "workspaceUnavailable": "Could not open the local Agent Orchestrator. Check the installation and try again.",
     "home": "Home",
     "insights": "Insights",
     "notes": "Notes",

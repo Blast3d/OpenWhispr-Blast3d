@@ -1,8 +1,8 @@
 # Liquid code voice visualizer
 
-Run `node examples/readback-avatar/build.cjs` from the project root to generate
+Run `node ui/readback-avatar/build.cjs` from the project root to generate
 the previews and bundled app page. Then double-click `Open Avatar Preview.cmd`,
-or open `liquid.html` in Chrome or Edge.
+or open `preview.html` in Chrome or Edge.
 `preview.html` now opens the liquid version too. Choose a sample voice clip or
 load a WAV/MP3 from the bottom **Controls** button. The avatar fills the window;
 subtitles and a silent activity console remain visible with the controls closed. Escape
@@ -21,7 +21,7 @@ once open. Press **Dashboards** again, **Visualizer**, or Escape to fold them
 back. Tab makes the targets ready immediately for keyboard navigation. Narrow
 windows use two arcs; very short windows use a scrollable grid. Reduced motion
 skips the flying transition. In the app and VS Code, each shortcut keeps its
-existing browser or OpenWhispr control-panel action.
+destination inside the OpenWhispr control panel.
 
 A bright red nucleus and soft red halo glow inside the code during speech.
 Their size and brightness follow linear audio amplitude with a fast attack and
@@ -135,7 +135,7 @@ the camera retreat during speech so the code remains readable.
 - `liquid-template.html`: preview layout.
 - `build-liquid.cjs`: copies the original audio player/analyser and clips from
   `original/preview.html`, then embeds everything in the output HTML.
-- `node build.cjs`: builds `preview.html`, `liquid.html`, and `readback-avatar.html`.
+- `node build.cjs`: builds the interactive preview and bundled control-panel visualizer.
 - `liquid-preservation-checks.json`: generated syntax and audio analyser results
   from the latest build; kept local by Git ignore rules.
 - `build-live.cjs`: builds the bundled OpenWhispr window without demo clips.
@@ -184,25 +184,16 @@ returns to the app. Closing the visualizer does not stop speech; reopening it
 during a Piper clip resumes visualization at the current playback position.
 
 The floating **Dashboards** menu opens Brain, Orchestrator, Usage, Tasks, Contributions,
-Experiments, and System map in your browser. It starts or reuses the maintained
-Agent Orchestrator services automatically, so no launcher files need to be found.
-**OpenWhispr** opens the app's control panel. Readback and the blob continue
-while the shortcuts are open. Press **Visualizer**, **Dashboards** again, or
-Escape to fold them away. Arrow keys move between the view buttons; Tab enters
-the shortcuts.
+Experiments, and System map inside the OpenWhispr control panel. The Workspace sidebar entry opens the same local service. Team mix uses the Orchestrator’s settings page.
 
-The launcher uses the saved `Documents/Agent-Orchestrator` installation. Its
-hidden Python commands have output and time limits, accept only named dashboards,
-and validate the local service response before opening a browser. Report pages
-refresh through their maintained generators. Browser embedding protections on
-the dashboards remain in place.
+OpenWhispr owns the workspace service while it is in use. If a CLI viewer is already listening, the app can share that service. Usage and contribution reports render when opened.
 
 Native Piper playback remains the audible source and retains its device routing.
 The visualizer receives a muted copy of each generated WAV, its actual playback
 start timestamp, and caption text. Stop, cancellation and completion clear the
 active caption/speech animation; retained worker bodies remain. SAPI fallback
 does not currently provide amplitude visualization.
-Run `node examples/readback-avatar/build.cjs` from the project root after editing
+Run `node ui/readback-avatar/build.cjs` from the project root after editing
 the visualizer, then build the renderer for packaged output.
 
 ## Verification and scope

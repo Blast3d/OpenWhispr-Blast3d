@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 function fixture(bridge) {
   const button={hidden:true,disabled:false,addEventListener(_name,callback){this.click=callback;}},status={hidden:true,textContent:''};
-  const source=fs.readFileSync(require.resolve('../../examples/readback-avatar/live-audio.js'),'utf8').split('  let liveSequence')[0];
+  const source=fs.readFileSync(require.resolve('../../ui/readback-avatar/live-audio.js'),'utf8').split('  let liveSequence')[0];
   vm.runInNewContext(source,{window:{openWhisprVisualizer:bridge},$:id=>id==='openVR'?button:id==='vrLaunchStatus'?status:null});
   return {button,status};
 }

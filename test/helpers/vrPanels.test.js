@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const THREE=require('../../src/public/readback-visualizer/three.min.js');
-const source=fs.readFileSync(require.resolve('../../examples/readback-avatar/vr-panels.js'),'utf8');
+const source=fs.readFileSync(require.resolve('../../ui/readback-avatar/vr-panels.js'),'utf8');
 const flush=()=>new Promise(setImmediate);
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
 function fixture(options={}) {
@@ -152,7 +152,7 @@ test('fixed errors reveal no backend details and a new request recovers',async()
 
 test('Claude header reuses the desktop Clawd silhouette and color without moving its controls',async()=>{
   const h=fixture();await h.finish();
-  const canonical=fs.readFileSync(require.resolve('../../examples/readback-avatar/clawd.svg'),'utf8').match(/<path d="([^"]+)"/)[1];
+  const canonical=fs.readFileSync(require.resolve('../../ui/readback-avatar/clawd.svg'),'utf8').match(/<path d="([^"]+)"/)[1];
   const claude=h.surface('claude'),codex=h.surface('codex'),drawing=claude.card.context.paths.at(-1);
   assert.equal(drawing.value,canonical);assert.equal(drawing.color,'#D97757');assert.equal(h.pathConstructions,1);
   assert.equal(codex.card.context.paths.length,0);

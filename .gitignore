@@ -354,12 +354,12 @@ src/public/*
 !src/public/readback-visualizer-vr/
 
 # Generated visualizer previews and local validation output.
-/examples/readback-avatar/output/
-/examples/readback-avatar/*verification.json
-/examples/readback-avatar/*preservation-checks.json
-/examples/readback-avatar/preview.html
-/examples/readback-avatar/liquid.html
-/examples/readback-avatar/readback-avatar.html
+/ui/readback-avatar/output/
+/ui/readback-avatar/*verification.json
+/ui/readback-avatar/*preservation-checks.json
+/ui/readback-avatar/preview.html
+/ui/readback-avatar/liquid.html
+/ui/readback-avatar/readback-avatar.html
 
 # Local Playwright CLI snapshots and scratch output.
 /.playwright-cli/

@@ -12,6 +12,12 @@ This manual includes the dashboard and long-session safeguards committed in
 An upstream OpenWhispr installer does not necessarily contain this fork's features.
 For the original-versus-fork comparison, see [Collaborator features](../COLLABORATOR_FEATURES.md).
 
+## Orchestrator workspace
+
+Open **Workspace** in the control-panel sidebar. **Orchestrator** shows runs, **Tasks** opens the review inbox, and **Memory** opens project-scoped Brain search and review. **Reports** contains Usage, Contributions, Experiments and System map. **Tools** contains Skill packs, Jev and Team mix. The visualizer dashboard shortcuts open the same screens inside the control panel.
+
+From the Windows source checkout, **Open Workspace.cmd** opens this view directly. A running OpenWhispr instance receives the selection. The Python installation defaults to `Documents/Agent-Orchestrator` and also accepts the existing `OPENWHISPR_RELAY_ORCHESTRATOR_ROOT` override. Both project branches must be installed for the desktop workspace.
+
 ## Find what you need
 
 - [Browse older dictations](#browse-older-dictations)

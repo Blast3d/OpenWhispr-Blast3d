@@ -11,7 +11,7 @@ const liveCss=`
   .rail .block:nth-child(2){display:none;}
   #openDashboard{justify-content:center;}
 `;
-let html=fs.readFileSync(path.join(__dirname,'liquid.html'),'utf8')
+let html=fs.readFileSync(path.join(__dirname,'preview.html'),'utf8')
   .replace(/<script type="application\/json" id="clip-data">[\s\S]*?<\/script>/,'<script type="application/json" id="clip-data">[]</script>')
   .replace(/<link[^>]*(?:fonts.googleapis.com|fonts.gstatic.com)[^>]*>/g,'')
   .replace('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js','./three.min.js')

@@ -51,7 +51,7 @@ module.exports = [
     },
   },
   {
-    files: ["examples/readback-avatar/*.js"],
+    files: ["ui/readback-avatar/*.js"],
     languageOptions: {
       globals: {
         ...globals.browser,

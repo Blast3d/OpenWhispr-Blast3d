@@ -3477,6 +3477,8 @@
     }
   },
   "sidebar": {
+    "workspace": "工作区",
+    "workspaceUnavailable": "无法打开本地编排器。请检查安装后重试。",
     "insights": "统计",
     "home": "首页",
     "notes": "笔记",

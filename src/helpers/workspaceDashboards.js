@@ -1,143 +1,167 @@
-const { execFile } = require("node:child_process");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
+const WorkspaceService = require("./workspaceService");
 
-const MAX_OUTPUT_BYTES = 256 * 1024;
-const LAUNCH_TIMEOUT_MS = 25000;
-const SERVICES = {
-  brain: { script: "start_brain_dashboard.py", name: "orchestrator-brain-dashboard" },
-  viewer: { script: "start_coordinator_viewer.py", name: "orchestrator-session-viewer" },
-};
-const DASHBOARDS = new Map([
-  ["brain", { title: "Brain", service: "brain", route: "/" }],
-  ["orchestrator", { title: "Orchestrator", service: "viewer", route: "/" }],
-  ["usage", { title: "Usage", service: "viewer", route: "/usage", report: "usage_guard.py" }],
-  ["tasks", { title: "Tasks", service: "viewer", route: "/tasks" }],
-  [
-    "contributions",
-    {
-      title: "Contributions",
-      service: "viewer",
-      route: "/contributions",
-      report: "project_visuals.py",
-    },
-  ],
-  ["experiments", { title: "Experiments", service: "viewer", route: "/experiments" }],
-  ["system-map", { title: "System map", service: "viewer", route: "/system-map" }],
-]);
+const routes = new Map(
+  Object.entries({
+    orchestrator: "/",
+    brain: "/memory",
+    tasks: "/tasks",
+    usage: "/usage",
+    contributions: "/contributions",
+    experiments: "/experiments",
+    "system-map": "/system-map",
+    skills: "/skills",
+    jev: "/jev",
+    "team-mix": "/#team-mix",
+  })
+);
 
 class WorkspaceDashboards {
-  constructor(options = {}) {
-    this.root = options.root || path.join(os.homedir(), "Documents", "Agent-Orchestrator");
-    this.execFile = options.execFile || execFile;
-    this.existsSync = options.existsSync || fs.existsSync;
-    this.openExternal =
-      options.openExternal || ((url) => require("electron").shell.openExternal(url));
-    this.logger = options.logger || { warn() {} };
-    this.openings = new Map();
-    this.services = new Map();
+  constructor({ windowManager, service, createView, logger = {} } = {}) {
+    this.manager = windowManager;
+    this.service = service || new WorkspaceService({ pidFile: require("./sidecarPidFile") });
+    this.createView =
+      createView ||
+      (() => {
+        const { WebContentsView } = require("electron");
+        return new WebContentsView({
+          webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            webSecurity: true,
+            partition: "openwhispr-workspace",
+            navigateOnDragDrop: false,
+          },
+        });
+      });
+    this.logger = logger;
+    this.generation = 0;
+    this.pending = null;
   }
 
-  open(id, ...extra) {
-    const entry = !extra.length && typeof id === "string" && DASHBOARDS.get(id);
-    if (!entry) return Promise.resolve({ success: false, error: "Unknown dashboard." });
-    if (this.openings.has(id)) return this.openings.get(id);
-    const opening = this.launch(entry)
-      .then(() => ({ success: true }))
-      .catch((error) => {
-        this.logger.warn("Workspace dashboard could not open", { dashboard: id, code: error.code });
-        return {
-          success: false,
-          error: `Could not open ${entry.title}. Check Agent Orchestrator and try again.`,
-        };
-      })
-      .finally(() => this.openings.delete(id));
-    this.openings.set(id, opening);
-    return opening;
+  takeSelection() {
+    const id = this.pending;
+    this.pending = null;
+    return id;
   }
 
-  async launch(entry) {
-    if (entry.report) {
-      const args =
-        entry.report === "usage_guard.py"
-          ? ["--root", path.join(this.root, "runtime"), "dashboard"]
-          : [];
-      await this.run(entry.report, args);
+  async open(id, ...extra) {
+    if (extra.length || !routes.has(id)) return { success: false };
+    try {
+      this.pending = id;
+      await this.manager.createControlPanelWindow();
+      this.manager.controlPanelWindow.webContents.send("workspace-selected");
+      return { success: true };
+    } catch {
+      return { success: false };
     }
-    const origin = await this.service(entry.service);
-    await this.openExternal(origin + entry.route);
   }
 
-  service(id) {
-    if (this.services.has(id)) return this.services.get(id);
-    const entry = SERVICES[id];
-    const launching = this.run(entry.script, ["--root", this.root, "--no-open"])
-      .then((state) => {
-        const match =
-          typeof state.origin === "string" &&
-          /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(state.origin);
-        if (
-          state.service !== entry.name ||
-          state.version !== 1 ||
-          !match ||
-          Number(match[1]) > 65535
-        ) {
-          throw new Error("Invalid dashboard service response");
-        }
-        return state.origin;
-      })
-      .finally(() => this.services.delete(id));
-    this.services.set(id, launching);
-    return launching;
+  detach() {
+    this.generation++;
+    if (!this.view) return;
+    if (!this.owner.isDestroyed()) this.owner.contentView.removeChildView(this.view);
+    if (!this.view.webContents.isDestroyed()) this.view.webContents.close();
+    this.ownerContents.removeListener("destroyed", this.onDestroyed);
+    this.ownerContents.removeListener("render-process-gone", this.onDestroyed);
+    this.view = this.owner = this.page = this.ownerContents = null;
   }
 
-  run(scriptName, args) {
-    return new Promise((resolve, reject) => {
-      const script = path.join(this.root, "app", scriptName);
-      if (!this.existsSync(script)) {
-        reject(new Error("Dashboard installation is unavailable"));
-        return;
-      }
-      const bundledPython = path.join(this.root, "python", "python.exe");
-      const python = this.existsSync(bundledPython) ? bundledPython : "python";
-      this.execFile(
-        python,
-        [script, ...args],
-        {
-          cwd: this.root,
-          windowsHide: true,
-          shell: false,
-          encoding: "utf8",
-          timeout: LAUNCH_TIMEOUT_MS,
-          maxBuffer: MAX_OUTPUT_BYTES,
-        },
-        (error, stdout) => {
-          if (error) return reject(error);
+  async sync(owner, request) {
+    if (request === null) {
+      this.detach();
+      return true;
+    }
+    if (
+      !request ||
+      !routes.has(request.id) ||
+      !Array.isArray(request.bounds) ||
+      request.bounds.length !== 4 ||
+      !request.bounds.every(Number.isFinite)
+    )
+      return false;
+    const [x, y, width, height] = request.bounds.map((value) =>
+      Math.round(value * owner.webContents.getZoomFactor())
+    );
+    const [maxW, maxH] = owner.getContentSize();
+    const left = Math.max(0, x),
+      top = Math.max(0, y);
+    const bounds = {
+      x: left,
+      y: top,
+      width: Math.min(maxW, x + width) - left,
+      height: Math.min(maxH, y + height) - top,
+    };
+    if (bounds.width < 1 || bounds.height < 1) {
+      this.generation++;
+      this.view?.setVisible(false);
+      return true;
+    }
+    if (this.owner !== owner) this.detach();
+    const generation = ++this.generation;
+    try {
+      const origin = await this.service.origin();
+      if (generation !== this.generation || owner.isDestroyed()) return true;
+      if (!this.view || this.origin !== origin) {
+        if (this.view) this.detach();
+        this.origin = origin;
+        this.owner = owner;
+        const view = this.createView();
+        this.view = view;
+        this.onDestroyed = () => this.detach();
+        this.ownerContents = owner.webContents;
+        this.ownerContents.once("destroyed", this.onDestroyed);
+        this.ownerContents.once("render-process-gone", this.onDestroyed);
+        const wc = view.webContents;
+        const applyTheme = () => {
+          if (!wc.isDestroyed())
+            wc.executeJavaScript(
+              "document.documentElement.dataset.workspaceTheme = " + JSON.stringify(this.theme)
+            ).catch(() => {});
+        };
+        wc.on("dom-ready", applyTheme);
+        this.applyTheme = applyTheme;
+        this.theme = null;
+        const permitted = (url) => {
           try {
-            if (
-              typeof stdout !== "string" ||
-              Buffer.byteLength(stdout, "utf8") > MAX_OUTPUT_BYTES
-            ) {
-              throw new Error("Dashboard response exceeds its limit");
-            }
-            const state = JSON.parse(stdout);
-            if (
-              !state ||
-              typeof state !== "object" ||
-              Array.isArray(state) ||
-              state.status === "error"
-            ) {
-              throw new Error("Invalid dashboard response");
-            }
-            resolve(state);
-          } catch (failure) {
-            reject(failure);
+            return new URL(url).origin === origin;
+          } catch {
+            return false;
           }
+        };
+        for (const event of ["will-navigate", "will-redirect"]) {
+          wc.on(event, (e, url) => {
+            if (!permitted(url)) e.preventDefault();
+          });
         }
-      );
-    });
+        wc.setWindowOpenHandler(() => ({ action: "deny" }));
+        wc.session.setPermissionRequestHandler((_wc, _permission, respond) => respond(false));
+        wc.session.setPermissionCheckHandler(() => false);
+        owner.contentView.addChildView(view);
+      }
+      const theme = request.theme === "dark" ? "dark" : "light";
+      if (this.theme !== theme) {
+        this.theme = theme;
+        this.applyTheme();
+      }
+      this.view.setBounds(bounds);
+      this.view.setVisible(!request.hidden);
+      if (this.page !== request.id) {
+        this.page = request.id;
+        await this.view.webContents.loadURL(origin + routes.get(request.id));
+      }
+      return true;
+    } catch (error) {
+      if (generation !== this.generation) return true;
+      this.detach();
+      this.logger.warn?.("Workspace view could not open", { code: error.code });
+      return false;
+    }
+  }
+
+  stop() {
+    this.detach();
+    return this.service.stop();
   }
 }
-
 module.exports = WorkspaceDashboards;

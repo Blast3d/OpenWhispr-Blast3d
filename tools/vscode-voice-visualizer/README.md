@@ -115,7 +115,7 @@ After rebuilding, close and reopen **Voice Visualizer** to load the updated page
 the rest of VS Code can stay open. Changes to the extension's bridge code still
 require packaging and installing the extension.
 
-Rebuild the page (`node examples/readback-avatar/build.cjs`), then either repackage
+Rebuild the page (`node ui/readback-avatar/build.cjs`), then either repackage
 (`npm run package`) or, while iterating, set `openwhisprVisualizer.pagePath` to
 `<repo>\src\public\readback-visualizer` and run **Developer: Reload Webviews**.
 

@@ -17,7 +17,7 @@ export async function buildVisualizer({
   repoRoot = path.resolve(here, "../../.."),
   outputDir = path.resolve(here, "../public/visualizer"),
 } = {}) {
-  const sourceDir = path.join(repoRoot, "examples/readback-avatar");
+  const sourceDir = path.join(repoRoot, "ui/readback-avatar");
   const desktopAssets = path.join(repoRoot, "src/public/readback-visualizer");
   let liquid;
   try {

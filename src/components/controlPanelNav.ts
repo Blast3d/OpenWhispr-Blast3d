@@ -14,6 +14,7 @@ export type ControlPanelView =
   | "dictionary"
   | "upload"
   | "integrations"
+  | "workspace"
   | "hands-free";
 
 export interface ControlPanelNavItem {
@@ -37,6 +38,7 @@ export function useControlPanelNavItems(): ControlPanelNavItem[] {
     ...(getCachedPlatform() === "win32"
       ? [{ id: "hands-free" as const, label: "Hands Free", icon: Headphones }]
       : []),
+    { id: "workspace", label: t("sidebar.workspace"), icon: Blocks },
     { id: "insights", label: t("sidebar.insights"), icon: BarChart3 },
     ...(agentAllowed
       ? [{ id: "chat" as const, label: t("sidebar.chat"), icon: MessageSquare }]

@@ -12,7 +12,7 @@ const repoRoot = path.resolve(here, "../../..");
 
 test("mobile renderer reuses the desktop shape shader when desktop source is available", async (t) => {
   let desktop;
-  try { desktop = await fs.readFile(path.join(repoRoot, "examples/readback-avatar/liquid.js"), "utf8"); }
+  try { desktop = await fs.readFile(path.join(repoRoot, "ui/readback-avatar/liquid.js"), "utf8"); }
   catch (error) {
     if (error.code === "ENOENT") { t.skip("Desktop source absent in companion-only Mac handoff"); return; }
     throw error;

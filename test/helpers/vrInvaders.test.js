@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const THREE=require('../../src/public/readback-visualizer/three.min.js');
-const source=fs.readFileSync(path.join(__dirname,'../../examples/readback-avatar/vr-invaders.js'),'utf8');
+const source=fs.readFileSync(path.join(__dirname,'../../ui/readback-avatar/vr-invaders.js'),'utf8');
 const create=new Function(`${source};return createVisualizerInvaders;`)();
 
 function fixture(options={}) {

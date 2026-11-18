@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const source = fs.readFileSync(
-  path.join(__dirname, "../../examples/readback-avatar/subtitle-timing.js"),
+  path.join(__dirname, "../../ui/readback-avatar/subtitle-timing.js"),
   "utf8"
 );
 const plan = new Function(`${source}\nreturn planSubtitle;`)();

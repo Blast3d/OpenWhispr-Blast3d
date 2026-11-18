@@ -7,6 +7,7 @@ const EXPECTED_BINARY_FRAGMENTS = {
   whisper: ["whisper-server"],
   llama: ["llama-server"],
   qdrant: ["qdrant"],
+  workspace: ["workspace_desktop.py"],
   diarization: ["sherpa-onnx-diarize"],
 };
 
@@ -26,9 +27,26 @@ function isProcessAlive(pid) {
   }
 }
 
-function processCommand(pid) {
+function processCommand(pid, name) {
   try {
     if (process.platform === "win32") {
+      if (name === "workspace") {
+        if (!Number.isSafeInteger(pid) || pid <= 0) return "";
+        const query =
+          "(Get-CimInstance Win32_Process -Filter 'ProcessId=" +
+          pid +
+          "' | Where-Object Name -in 'python.exe','python3.exe').CommandLine";
+        return execFileSync(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-Command", query],
+          {
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 3000,
+            stdio: ["ignore", "pipe", "ignore"],
+          }
+        ).trim();
+      }
       const out = execFileSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], {
         stdio: ["ignore", "pipe", "ignore"],
         windowsHide: true,
@@ -92,8 +110,18 @@ async function reapStaleSidecars({
     entries.map(async ({ name, pid }) => {
       const fragments = EXPECTED_BINARY_FRAGMENTS[name];
       if (fragments && isProcessAlive(pid)) {
-        const command = processCommand(pid);
-        if (fragments.some((fragment) => command.includes(fragment))) {
+        const command = processCommand(pid, name);
+        const script =
+          name === "workspace" &&
+          require("path").join(
+            require("./relayTarget").orchestratorRoot(),
+            "app",
+            "workspace_desktop.py"
+          );
+        const matches = script
+          ? command.includes(script + '"') || command.includes(script + " ")
+          : fragments.some((fragment) => command.includes(fragment));
+        if (matches) {
           const dead = await killStaleSidecar(name, pid, { sigtermGraceMs, sigkillGraceMs });
           if (!dead) return;
         }

@@ -449,6 +449,7 @@ function initializeCoreManagers() {
 
   windowManager = new WindowManager();
   readbackVisualizer = new ReadbackVisualizer(windowManager);
+  windowManager.workspaceDashboards = readbackVisualizer.dashboards;
   hotkeyManager = windowManager.hotkeyManager;
   databaseManager = new DatabaseManager();
   // Restore the last validated account scope before any window, IPC handler,
@@ -581,6 +582,7 @@ function initializeCoreManagers() {
 }
 
 function registerSidecars() {
+  sidecarRegistry.register("workspace", () => readbackVisualizer?.dashboards.stop());
   if (whisperManager) sidecarRegistry.register("whisper", () => whisperManager.stopServer());
   if (parakeetManager) sidecarRegistry.register("parakeet", () => parakeetManager.stopServer());
   if (diarizationManager) {
@@ -1128,7 +1130,9 @@ async function startApp() {
       }
     }
   }
-  if (!startMinimized) {
+  if (process.argv.includes("--workspace")) {
+    await readbackVisualizer.dashboards.open("orchestrator");
+  } else if (!startMinimized) {
     await windowManager.createControlPanelWindow();
     await readbackVisualizer.open({ focus: false });
   }
@@ -1906,6 +1910,10 @@ ipcMain.handle("shutdown-app-services", async () => {
 if (gotSingleInstanceLock) {
   app.on("second-instance", async (_event, commandLine) => {
     await app.whenReady();
+    if (commandLine.includes("--workspace") && readbackVisualizer) {
+      await readbackVisualizer.dashboards.open("orchestrator");
+      return;
+    }
     if (!windowManager) {
       return;
     }
