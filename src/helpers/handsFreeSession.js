@@ -6,6 +6,7 @@ const RESPONSE_CHANNELS = {
   "codex-response-ready": "codex",
   "claude-code-response-ready": "claude-code",
   "cursor-response-ready": "cursor",
+  "antigravity-response-ready": "antigravity",
   "hermes-response-ready": "hermes",
   "orchestrator-response-ready": "orchestrator",
   "relay-response-ready": "relay",
@@ -35,6 +36,22 @@ function helperMetadata(kind, payload) {
     speakerName: payload.speakerName.trim(),
     helperSessionId: payload.helperSessionId.trim(),
   };
+}
+
+function readbackSpeakerModel(kind, payload) {
+  if (
+    kind !== "codex" ||
+    payload.speakerRole === "helper" ||
+    payload.remoteDelivery === true ||
+    payload.recovered === true ||
+    (payload.responseType !== undefined && payload.responseType !== "final")
+  ) {
+    return undefined;
+  }
+  const { speakerModel } = payload;
+  return speakerModel === "gpt-6-astra" || speakerModel === "gpt-6.2-astra"
+    ? speakerModel
+    : undefined;
 }
 
 class HandsFreeSession extends EventEmitter {
@@ -86,6 +103,15 @@ class HandsFreeSession extends EventEmitter {
     });
   }
 
+  markCodexQuestionAnswered(sessionId, { id, prompt }) {
+    const item = this.items.find((entry) =>
+      entry.kind === "codex" && entry.responseType === "question" &&
+      entry.sessionId === sessionId && entry.sourceEventId === `codex-question:${sessionId}:${id}` &&
+      entry.questionCount === 1 && entry.questionPrompt === prompt
+    );
+    if (item) item.questionAnswered = true;
+  }
+
   receive(kind, payload = {}) {
     let text = boundReadbackText(payload.text);
     if (!Object.values(RESPONSE_CHANNELS).includes(kind) || !text) return null;
@@ -104,6 +130,7 @@ class HandsFreeSession extends EventEmitter {
     const speaker = helperMetadata(kind, payload);
     // Never turn a malformed helper summary into an ordinary lead reply.
     if (!speaker) return null;
+    const speakerModel = readbackSpeakerModel(kind, payload);
     const sessionId =
       clean(payload.sessionId) ||
       (kind === "discord" ? clean(payload.contactAlias) : "unidentified");
@@ -147,6 +174,7 @@ class HandsFreeSession extends EventEmitter {
       sessionId,
       conversationId,
       ...speaker,
+      ...(speakerModel ? { speakerModel } : {}),
       project: clean(payload.project),
       contactAlias: clean(payload.contactAlias),
       contactUserId: clean(payload.contactUserId, 20),
@@ -166,7 +194,7 @@ class HandsFreeSession extends EventEmitter {
         // an app restart until the user reads or deliberately skips it.
         item.archiveKey = this.archive.save(item);
       } catch (error) {
-        this.archiveError = `${kind === "relay" ? "A Relay" : "An Orchestrator"} reply could not be saved. Check local readback storage.`;
+        this.archiveError = `${kind === "relay" ? "A Cogo" : "An Orchestrator"} reply could not be saved. Check local readback storage.`;
         this.changed();
         throw error;
       }
@@ -197,9 +225,13 @@ class HandsFreeSession extends EventEmitter {
   // speech, so the latest such reply, if its text matches, is the one playing.
   readingSpeaker(text) {
     const item = this.readingRef && this.find(this.readingRef);
-    return item?.status === "reading" && item.text === text
-      ? { kind: item.kind, speakerRole: item.speakerRole || "main" }
-      : null;
+    if (item?.status !== "reading" || item.text !== text) return null;
+    const speakerModel = readbackSpeakerModel(item.kind, item);
+    return {
+      kind: item.kind,
+      speakerRole: item.speakerRole || "main",
+      ...(speakerModel ? { speakerModel } : {}),
+    };
   }
 
   canRead(ref) {
@@ -382,4 +414,9 @@ class HandsFreeSession extends EventEmitter {
   }
 }
 
-module.exports = { HandsFreeSession, handsFreeSession: new HandsFreeSession(), RESPONSE_CHANNELS };
+module.exports = {
+  HandsFreeSession,
+  handsFreeSession: new HandsFreeSession(),
+  RESPONSE_CHANNELS,
+  readbackSpeakerModel,
+};

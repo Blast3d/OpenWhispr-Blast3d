@@ -32,7 +32,7 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
   const raycaster=new THREE.Raycaster(),rotation=new THREE.Matrix4(),origin=new THREE.Vector3(),direction=new THREE.Vector3();
   const ranges=[['flow','Flow',20,180],['morph','Deformation',30,140],['response','Voice response',0,180],['spikes','Speech protrusions',0,160],['size','Character size',65,150]];
   const paletteIds=['vesper','halcyon','nyx','aurelia'];
-  const dashboardIds=['brain','orchestrator','usage','tasks','contributions','experiments','system-map','openwhispr'];
+  const dashboardIds=['brain','orchestrator','usage','tasks','contributions','experiments','system-map','openwhispr','boise-drone-map'];
   const transportLabels={waiting:'waiting',fetching:'fetching waveform','audio-ready':'wave ready','audio-failed':'wave failed',idle:'idle'};
   const playbackLabels={waiting:'waiting',decoding:'decoding',playing:'playing',idle:'idle','sync-failed':'sync failed'};
   const contextStates=new Set(['running','suspended','closed','unavailable']);

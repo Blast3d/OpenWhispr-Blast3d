@@ -134,6 +134,14 @@ test("main ticket focuses the verified Code window while retaining the captured 
   assert.equal(h.calls[0].hwnd, "B0BF6");
 });
 
+test("a question answered during readback cannot reclaim dictation when playback finishes", async () => {
+  const h = harness();
+  assert.equal((await h.prepare()).success, true);
+  h.item.questionAnswered = true;
+  assert.equal((await h.focusPrepared()).blocked, true);
+  assert.equal(h.calls.length, 0);
+});
+
 test("preparation failures log bounded reason codes without prompt or native diagnostics", async () => {
   for (const [error, expected] of [
     ["question_prompt_mismatch", "question_prompt_mismatch"],

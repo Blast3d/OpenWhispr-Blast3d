@@ -596,6 +596,17 @@ export const useAudioRecording = (toast, options = {}) => {
 
       if (!command) return { text };
 
+      if (command.type === "openWorkspaceDashboard") {
+        const label = { tasks: "Tasks", brain: "Memory", orchestrator: "Orchestrator" }[command.id];
+        const requested = await window.electronAPI?.openVscodeWorkspaceDashboard?.(command.id)
+          .catch(() => false);
+        await speakFeedback(
+          requested ? `Opening ${label} in VS Code.` : `I couldn't open ${label} in VS Code.`,
+          settings
+        );
+        return { discard: true };
+      }
+
       if (command.type === "answerQuestion") {
         const result = await window.electronAPI?.pasteText?.("command answer question", {
           spokenCommandOnly: true,
@@ -1136,11 +1147,11 @@ export const useAudioRecording = (toast, options = {}) => {
         const result = await speakFeedback(text, getSettings(), {
           queue: kind !== "completion",
           interrupt: kind === "completion",
-          ...(kind === "completion" ? { backend: "piper-only" } : {}),
+          readbackVoiceProvider: getSettings().readbackVoiceProvider,
+          ...(kind === "completion" ? { backend: "piper-only" } : { speakerKind: kind }),
           ...(entry?.speakerRole === "helper"
             ? {
                 speakerRole: "helper",
-                speakerKind: entry.kind,
                 helperSessionId: entry.helperSessionId,
                 speakerName: entry.speakerName,
               }
@@ -2360,6 +2371,24 @@ export const useAudioRecording = (toast, options = {}) => {
       speakPushedTargetResponse(text, "cursor", payload);
     });
 
+    const disposeAntigravityReadback = window.electronAPI.onAntigravityResponseReady?.(
+      (payload) => {
+        if (appServicesShuttingDownRef.current || payload?.remoteDelivery) return;
+        const settings = getSettings();
+        if (
+          !settings.handsFreeSpokenCommands ||
+          !settings.spokenFeedbackEnabled ||
+          !settings.responseReadbackEnabled ||
+          handsFreePausedRef.current
+        ) {
+          return;
+        }
+        const text = String(payload?.text || "").trim();
+        if (!text) return;
+        speakPushedTargetResponse(text, "antigravity", payload);
+      }
+    );
+
     const disposeDiscordReadback = window.electronAPI.onDiscordResponseReady?.((payload) => {
       if (appServicesShuttingDownRef.current) return;
       const settings = getSettings();
@@ -2492,6 +2521,7 @@ export const useAudioRecording = (toast, options = {}) => {
       disposeOrchestratorFailure?.();
       disposeCodexReadback?.();
       disposeCursorReadback?.();
+      disposeAntigravityReadback?.();
       disposeDiscordReadback?.();
       disposeAppServicesShutdown?.();
       void window.electronAPI?.stopDiscordContactReadback?.();

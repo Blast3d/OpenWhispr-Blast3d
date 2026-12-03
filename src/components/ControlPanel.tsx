@@ -140,12 +140,14 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     const select = async () => {
       const id = await window.electronAPI?.takeWorkspaceSelection?.();
       if (id && mounted) {
+        setShowSettings(false);
+        setShowSearch(false);
         setWorkspace(previous => ({id, revision: previous.revision + 1}));
         setActiveView("workspace");
       }
     };
     const off = window.electronAPI?.onWorkspaceSelected?.(select);
-    void select();
+    queueMicrotask(() => { if (mounted) void select(); });
     return () => { mounted = false; off?.(); };
   }, []);
   const [activeView, setActiveView] = useState<ControlPanelView>("home");

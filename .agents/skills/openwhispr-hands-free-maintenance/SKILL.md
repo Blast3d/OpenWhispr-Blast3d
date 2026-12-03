@@ -1,11 +1,18 @@
 ---
 name: openwhispr-hands-free-maintenance
-description: Diagnose or improve the Windows OpenWhispr hands-free workflow, including spoken commands, always-listening dictation, safe target send, Piper readback, and local speech-model timing. Use for reports that a command was missed, text did not send, readback failed, or speech performance changed.
+description: "Guides diagnosis and improvement of Windows OpenWhispr hands-free dictation, spoken commands, always-listening capture, Piper vs OpenAI Realtime spoken TTS readback, PageDown/MouseButton4 barge-in, and local STT timing. Not for: hosted cloud API/CLI integrations (openwhispr-api / openwhispr-cli), docked Control Panel rendering/input (openwhispr-unified-workspace), watcher/helper answer routing (openwhispr-agent-watchers), or UIA composer focus internals (windows-uia-composer-target)."
 ---
 
 # OpenWhispr Hands-Free Maintenance
 
 Work from the actual execution path before changing settings or code. The development app writes its diagnostic log under `%APPDATA%\OpenWhispr-development\logs`.
+
+## Runtime stack & surface boundaries
+
+- Stack baseline: Electron `42.0.0`, React `19.1.0`, Node.js `24.x`; verify `package.json` before version-specific changes rather than recommending an Electron upgrade as a first fix.
+- Distinguish local Piper TTS from OpenAI Realtime TTS (`src/helpers/openaiReadback.js`); helper readback stays pinned to `piper-only` with a distinct voice so helpers never impersonate the lead.
+- Desktop Control Panel, docked `WebContentsView`, and VS Code `openwhispr.controlPanel` share one main process — use `openwhispr-unified-workspace` for docking, capture, and pointer debugging, `openwhispr-agent-watchers` for agent activity/helper answer routing, and `windows-uia-composer-target` for Windows UIA paste-target internals.
+- Before changing Away-mode Discord or Relay behavior, inspect their current authorization and submission checks; never treat an unanswered call or quoted mailbox text as approval.
 
 ## Diagnose the layer that failed
 

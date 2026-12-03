@@ -276,7 +276,7 @@ class ReadbackVisualizer {
           event.speakerRole !== "helper"
             ? undefined
             : typeof event.speakerId === "string" &&
-                /^helper:(?:[a-f0-9]{64}|unknown)$/.test(event.speakerId)
+                /^(?:helper:(?:[a-f0-9]{64}|unknown)|orchestrator:[a-f0-9]{32})$/.test(event.speakerId)
               ? event.speakerId
               : "helper:unknown",
         speakerName:

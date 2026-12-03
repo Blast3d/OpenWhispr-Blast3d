@@ -214,7 +214,7 @@ function registerCompletionNotifications({
   });
   setCompletionNotificationObserver((kind, payload, item) => {
     if (
-      !["codex", "claude-code", "cursor", "orchestrator", "relay"].includes(kind) ||
+      !["codex", "claude-code", "cursor", "antigravity", "orchestrator", "relay"].includes(kind) ||
       payload.recovered ||
       item.speakerRole === "helper"
     )

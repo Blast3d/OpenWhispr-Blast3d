@@ -48,6 +48,7 @@ class WindowManager {
   constructor() {
     this.mainWindow = null;
     this.controlPanelWindow = null;
+    this._controlPanelCreatedHidden = false;
     this._resizeMaskTokenCounter = 0;
     this._controlPanelVisibilityTimer = null;
     this._onboardingRestoreBounds = null;
@@ -1326,8 +1327,10 @@ class WindowManager {
     });
   }
 
-  async createControlPanelWindow() {
+  async createControlPanelWindow({ show = true } = {}) {
     if (this.controlPanelWindow && !this.controlPanelWindow.isDestroyed()) {
+      if (!show) return;
+      this._controlPanelCreatedHidden = false;
       if (this.controlPanelWindow.isMinimized()) {
         this.controlPanelWindow.restore();
       }
@@ -1339,6 +1342,9 @@ class WindowManager {
       return;
     }
 
+    // A tray launch may first need the panel for its VS Code surface. Let the
+    // renderer settle onboarding size without bringing a native window forward.
+    this._controlPanelCreatedHidden = !show;
     this.controlPanelWindow = new BrowserWindow(CONTROL_PANEL_CONFIG);
     this._onboardingRestoreBounds = null;
     this._onboardingWindowMode = null;
@@ -1416,6 +1422,7 @@ class WindowManager {
     });
 
     this.controlPanelWindow.on("show", () => {
+      this._controlPanelCreatedHidden = false;
       if (this.controlPanelWindow.webContents.isCrashed()) {
         debugLogger.error("Control panel crashed, reloading on show", undefined, "window");
         this.loadControlPanel();
@@ -1686,6 +1693,7 @@ class WindowManager {
     // Cancel the backstop either way: once the window has been shown on purpose,
     // a later timer firing could pull it back out of the tray.
     this._clearControlPanelVisibilityTimer();
+    if (this._controlPanelCreatedHidden) return;
     if (win.isVisible()) return;
     win.show();
     win.focus();

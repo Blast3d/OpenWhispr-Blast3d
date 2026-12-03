@@ -222,6 +222,26 @@ for (const kind of ["codex", "claude-code"])
     assert.equal(archive.count, 0, "only successful acknowledgement removes the saved helper");
   });
 
+test("a saved local Astra final keeps its accent attribution for explicit replay", (t) => {
+  const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
+  const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-astra-readback-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const session = new HandsFreeSession({ maxActive: 1, archive: new ReadbackArchive(dir) });
+  session.receive("codex", { text: "Queued reply.", sessionId: "parent" });
+  const saved = session.receive("codex", {
+    text: "Archived reply.",
+    sessionId: "parent",
+    speakerModel: "gpt-6-astra",
+  });
+  assert.equal(saved.status, "saved");
+  const restarted = new HandsFreeSession({ archive: new ReadbackArchive(dir) });
+  restarted.loadSaved();
+  const item = restarted.replay(saved.id);
+  restarted.ack(item, "reading");
+  assert.equal(restarted.readingSpeaker(item.text).speakerModel, "gpt-6-astra");
+});
+
 test("Relay replies remain available after restart with their type and source event", (t) => {
   const { ReadbackArchive } = require("../../src/helpers/readbackArchive");
   const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");

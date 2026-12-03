@@ -1,5 +1,8 @@
+const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
+const { PassThrough } = require("stream");
+const { pipeline } = require("stream/promises");
 const { TIMEOUTS, killProcess } = require("../utils/process");
 
 const TAR_KILL_GRACE_MS = 1000;
@@ -116,7 +119,37 @@ function runSystemTar(
   });
 }
 
+async function extractTarBz2Stream(archivePath, destDir) {
+  const unbzip2 = require("unbzip2-stream");
+  const tar = require("tar");
+  const decompressed = new PassThrough();
+  const pump = pipeline(fs.createReadStream(archivePath), unbzip2(), decompressed);
+  pump.catch(() => {});
+  const iterator = decompressed[Symbol.asyncIterator]();
+  const input = {
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => iterator.next(),
+        return: async () => ({ value: undefined, done: true }),
+      };
+    },
+  };
+  try {
+    await tar.x({ cwd: destDir, input });
+    // Drain trailing tar EOF block padding so unbzip2 reaches natural EOF without premature close.
+    for await (const _chunk of input) {
+      // discard trailing zero padding
+    }
+    await pump;
+  } catch (err) {
+    decompressed.destroy(err);
+    await pump.catch(() => {});
+    throw err;
+  }
+}
+
 module.exports = {
   resolveSystemTarExecutable,
   runSystemTar,
+  extractTarBz2Stream,
 };

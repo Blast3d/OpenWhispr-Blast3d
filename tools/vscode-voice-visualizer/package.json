@@ -1,8 +1,8 @@
 {
   "name": "openwhispr-voice-visualizer",
   "displayName": "OpenWhispr Voice Visualizer",
-  "description": "Dock the OpenWhispr liquid-code voice visualizer in VS Code as an editor tab or side-bar view.",
-  "version": "0.1.9",
+  "description": "Use the OpenWhispr control panel and voice visualizer side by side in VS Code.",
+  "version": "0.2.4",
   "publisher": "local-openwhispr",
   "license": "MIT",
   "private": true,
@@ -17,8 +17,10 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
+    "onUri",
     "onStartupFinished",
-    "onWebviewPanel:openwhispr.voiceVisualizer"
+    "onWebviewPanel:openwhispr.voiceVisualizer",
+    "onWebviewPanel:openwhispr.controlPanel"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -28,6 +30,11 @@
   },
   "contributes": {
     "commands": [
+      {
+        "command": "openwhispr.voiceVisualizer.openControlPanel",
+        "title": "Open Control Panel",
+        "category": "OpenWhispr"
+      },
       {
         "command": "openwhispr.voiceVisualizer.openVR",
         "title": "Open VR",

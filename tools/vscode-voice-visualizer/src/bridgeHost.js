@@ -1,6 +1,7 @@
 "use strict";
 
 const defaultManifest = require("../api-manifest.json");
+const { isDockedWorkspace } = require("./controlPanelTab");
 
 const DEFAULT_CONNECT_GRACE_MS = 4000;
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 2000;
@@ -20,13 +21,15 @@ function friendlyError(error) {
 // number of webviews. A "webview" here is the small subset of the VS Code Webview API it needs:
 // `postMessage(message)` and `onDidReceiveMessage(listener)`.
 class BridgeHost {
-  constructor({ client, state, manifest = defaultManifest, logger, connectGraceMs, openVR } = {}) {
+  constructor({ client, state, manifest = defaultManifest, logger, connectGraceMs, openVR, openDashboard, openDockedWorkspace } = {}) {
     this.client = client;
     this.state = state;
     this.manifest = manifest;
     this.logger = logger || silentLogger();
     this.connectGraceMs = connectGraceMs ?? DEFAULT_CONNECT_GRACE_MS;
     this.openVR = openVR;
+    this.openDashboard = openDashboard;
+    this.openDockedWorkspace = openDockedWorkspace;
     this.views = new Set();
     this.firstWaiters = new Map();
     this.playbackTicket = 0;
@@ -100,6 +103,14 @@ class BridgeHost {
     }
     if (typeof method !== "string" || !this.manifest.methods.includes(method)) {
       throw new Error(`Unknown visualizer method '${method}'`);
+    }
+    if (this.openDashboard && (method === "openDashboard" ||
+        (method === "openWorkspaceDashboard" && args.length === 1 && args[0] === "openwhispr"))) {
+      return this.openDashboard();
+    }
+    if (this.openDockedWorkspace && method === "openWorkspaceDashboard" &&
+        args.length === 1 && isDockedWorkspace(args[0])) {
+      return this.openDockedWorkspace(args[0]);
     }
     if (method === "getPlayback") return this.playbackForPage();
     await this.client.whenConnected(this.connectGraceMs);

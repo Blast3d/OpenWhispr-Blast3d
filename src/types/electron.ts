@@ -8,7 +8,13 @@ import type { ModelDefinition } from "../models/ModelRegistry";
 import type { TinfoilCatalogModel } from "../models/tinfoilModels";
 import type { UsageResponse } from "../lib/usageStore";
 import type { OrgPolicy } from "./policy";
-import type { HandsFreeState, HandsFreeAction, ReadbackItem, ContactDocument } from "./handsFree";
+import type {
+  HandsFreeState,
+  HandsFreeAction,
+  ReadbackItem,
+  ContactDocument,
+  ReadbackVoiceProvider,
+} from "./handsFree";
 import type {
   ManagedEnterpriseConfig,
   ManagedEnterpriseRequestContext,
@@ -1125,6 +1131,7 @@ declare global {
           volume?: number;
           timeoutMs?: number;
           piperOutputDevice?: string;
+          readbackVoiceProvider?: ReadbackVoiceProvider;
           speakerRole?: "helper";
           speakerKind?: string;
           helperSessionId?: string;
@@ -1133,6 +1140,7 @@ declare global {
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
       takeWorkspaceSelection: () => Promise<string | null>;
+      openVscodeWorkspaceDashboard: (id: "tasks" | "brain" | "orchestrator") => Promise<boolean>;
       onWorkspaceSelected: (callback: () => void) => () => void;
       setWorkspaceView: (request: {id: string; bounds: number[]; hidden?: boolean; theme?: "light" | "dark"} | null) => Promise<boolean>;
       openReadbackVisualizer?: () => Promise<{ success: boolean }>;
@@ -1235,6 +1243,7 @@ declare global {
       // Pushed by a Cursor `stop` hook when an agent turn finishes
       // (see scripts/cursor-stop-hook.js).
       onCursorResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
+      onAntigravityResponseReady?: (callback: (payload: { text: string }) => void) => () => void;
       pasteText: (
         text: string,
         options?: {

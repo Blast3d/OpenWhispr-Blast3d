@@ -256,7 +256,18 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .dashboard-orbit[data-phase="open"] .dashboard-card{pointer-events:auto;will-change:auto;}
   #dashboardStatus{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 36px);width:max-content;color:#b7cfe0;background:#07151ef2;border:1px solid #62b8f244;border-radius:10px;padding:9px 14px;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;text-align:center;}
   #dashboardStatus:empty{display:none;}
-  .dashboards-open .activity-panels,.dashboards-open .rail,.dashboards-open .controls-toggle{visibility:hidden;pointer-events:none;}
+  .dashboards-open .rail,.dashboards-open .controls-toggle{visibility:hidden;pointer-events:none;}
+  .dashboards-open:has(.activity-panel:not([hidden]) .activity-entry){--dashboard-text-gutter:clamp(190px,30vw,350px);}
+  .dashboards-open .dashboards-workspace{left:var(--dashboard-text-gutter,0px);top:var(--dashboard-text-band,0px);}
+  .dashboards-open .activity-panels{left:16px;top:76px;bottom:90px;width:calc(var(--dashboard-text-gutter,0px) - 28px);height:auto;flex-direction:column;gap:12px;overflow:auto;}
+  .dashboards-open .activity-panel{flex:1 1 0;min-height:64px;border:0;border-radius:0;background:none;box-shadow:none;}
+  .dashboards-open .activity-panel:not(:has(.activity-entry)),.dashboards-open .activity-head,.dashboards-open .activity-tools{display:none;}
+  .dashboards-open .activity-log{padding:0 4px;overscroll-behavior:auto;overflow-wrap:anywhere;text-shadow:0 1px 4px #000;}
+  .dashboards-open .activity-char{visibility:visible;}
+  @media(max-width:639px){
+    .dashboards-open:has(.activity-panel:not([hidden]) .activity-entry){--dashboard-text-gutter:0px;--dashboard-text-band:clamp(64px,20dvh,140px);}
+    .dashboards-open .activity-panels{top:62px;bottom:auto;width:calc(100vw - 32px);height:var(--dashboard-text-band,0px);}
+  }
   .activity-panels{top:max(8vh,78px);}
   @media(max-width:979px){.activity-panels{top:82px;}}
   @media(max-width:600px){.dashboard-card{padding:10px 12px;}.dashboard-name{font-size:11px;}.dashboard-action{font-size:9px;}.dashboard-card::after{right:10px;font-size:12px;}.workspace-tabs button{padding:8px 15px;}}
@@ -345,7 +356,7 @@ Claude Code</span><small>Silent</small></div>
   <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboards</h1><p>Choose a dashboard · Esc to return</p></div>
   <p id="dashboardStatus" role="status" aria-live="polite"></p>
   <div class="dashboard-grid">
-    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in OpenWhispr"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Memory" aria-label="Open Memory dashboard in OpenWhispr"><span class="dashboard-name">Memory</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in OpenWhispr"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in OpenWhispr"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in OpenWhispr"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in workspace ↗</span></button>
@@ -354,6 +365,7 @@ Claude Code</span><small>Silent</small></div>
     <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in OpenWhispr"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description">Voice controls, readback, and app settings.</span><span class="dashboard-action">Open dashboard ↗</span></button>
     <button type="button" class="dashboard-card" id="teamMixCard" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix"><span class="dashboard-name">Team mix</span><span class="dashboard-description">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Open in workspace</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="boise-drone-map" data-dashboard-title="Boise Drone Map" aria-label="Open the Boise Drone Leads Command Center"><span class="dashboard-name">Boise Drone Map</span><span class="dashboard-description">Boise Drone Leads Command Center.</span><span class="dashboard-action">Open in browser ↗</span></button>
   </div>
 </section>
 <script src="./three.min.js"></script>
@@ -451,7 +463,7 @@ Claude Code</span><small>Silent</small></div>
           : bridge.openWorkspaceDashboard(id));
         if (ticket === latestRequest)
           status.textContent = result?.success
-            ? `Opened ${title}${id === "openwhispr" ? "." : " in OpenWhispr."}`
+            ? result.message || `Opened ${title}${id === "openwhispr" ? "." : " in OpenWhispr."}`
             : result?.error || `Could not open ${title}. Please try again.`;
       } catch {
         if (ticket === latestRequest) {
@@ -1122,22 +1134,66 @@ Claude Code</span><small>Silent</small></div>
       const offset=state.value-target,pull=(state.speed+stiffness*offset)*seconds,fade=Math.exp(-stiffness*seconds);
       state.value=target+(offset+pull)*fade;state.speed=(state.speed-stiffness*pull)*fade;
     }
-    function begin(role,id,offset=0,identity) {
+    function showHelper(workerId,name,offset=0) {
       offset=Number.isFinite(offset)?Math.max(0,offset):0;
-      suppressMainSpeech=role==='helper';
-      activeHelper?.state.end();activeHelper=null;
-      if(role!=='helper')return;
-      const workerId=typeof identity?.id==='string'&&identity.id.trim()&&identity.id.length<=256?identity.id:'helper:unknown';
       let helper=workers.get(workerId);
-      if(!helper) {
-        helper=makeHelper(workerId,typeof identity?.name==='string'?identity.name.slice(0,80):'Worker');
-      } else {
+      if(!helper&&workerId.startsWith('orchestrator:')) {
+        // A dispatch has a new ID every time. Reuse its orbit and GPU buffers once it has returned.
+        helper=helpers.find(item=>item.dispatch&&!item.state.present);
+        if(helper) {
+          workers.delete(helper.id);helper.state.reset();
+          helper.id=workerId;helper.name=name;helper.dispatch=null;helper.orbitClock=0;
+          helper.orbitPace.value=helper.orbitPace.speed=0;workers.set(workerId,helper);
+        }
+      }
+      if(!helper)helper=makeHelper(workerId,name);
+      else {
         const now=performance.now();
         helper.state.update(Math.max(0,(now-helper.updatedAt)/1000),{recall:false});helper.updatedAt=now;
       }
       if(!helper.state.present)helper.state.wait=0;
       helper.state.begin('helper',workerId,'#'+uniforms.uColor.value.getHexString(),offset);
-      activeHelper=helper;
+      return helper;
+    }
+    function begin(role,id,offset=0,identity) {
+      suppressMainSpeech=role==='helper';
+      end();
+      if(role!=='helper')return;
+      const workerId=typeof identity?.id==='string'&&identity.id.trim()&&identity.id.length<=256?identity.id:'helper:unknown';
+      activeHelper=showHelper(workerId,typeof identity?.name==='string'?identity.name.slice(0,80):'Worker',offset);
+    }
+    function end() {
+      if(activeHelper&&!activeHelper.dispatch?.active)activeHelper.state.end();
+      activeHelper=null;
+    }
+    function syncWorkers(provider,name,sessions,observedSince) {
+      const running=new Set(),now=performance.now();
+      for(const session of sessions) {
+        const job=session?.worker;
+        if(job?.provider!==provider||typeof job.id!=='string'||!/^[a-f\d]{32}$/.test(job.id))continue;
+        const id='orchestrator:'+job.id;
+        const active=job.status==='in_progress';
+        if(!active&&job.status!=='finished'&&job.status!=='failed')continue;
+        if(active)running.add(id);
+        let helper=workers.get(id);
+        if(!helper) {
+          // Recover running work on connection. Only animate a first-seen terminal job if it
+          // actually started between live snapshots (a fast job can finish between two polls).
+          if(!active&&(job.restored||!(Date.parse(job.startedAt)>=observedSince)))continue;
+          helper=showHelper(id,name);
+        } else if(active&&!helper.dispatch?.active)showHelper(id,name);
+        if(helper.dispatch?.active===active&&helper.dispatch.status===job.status&&helper.dispatch.updatedAt===job.updatedAt)continue;
+        helper.dispatch={provider,active,status:job.status,updatedAt:job.updatedAt,
+          pulseAt:job.restored||!Number.isFinite(observedSince)?-Infinity:now};
+        if(!active&&helper!==activeHelper)helper.state.end();
+      }
+      for(const helper of helpers) {
+        const job=helper.dispatch;
+        if(job?.provider===provider&&job.active&&!running.has(helper.id)) {
+          job.active=false;
+          if(helper!==activeHelper)helper.state.end();
+        }
+      }
     }
     let lastUpdate=performance.now(),workerFit=null,shellClock=0;
     const shellPace={value:1,speed:0};
@@ -1181,6 +1237,10 @@ Claude Code</span><small>Silent</small></div>
         helper.uniforms.uHighlight.value.set(helper.state.palette.highlight);
         for(const [original,copy] of helper.objectCopies)copy.quaternion.copy(original.quaternion);
         if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
+        if(helper.dispatch&&!reduced&&orbitMotion) {
+          const pulse=Math.max(0,1-(now-helper.dispatch.pulseAt)/700);
+          helper.uniforms.uNucleusPulse.value=Math.max(helper.uniforms.uNucleusPulse.value,pulse*.65);
+        }
       }
       const division=forming?.state.division;
       const consoleWidth=innerWidth>=980&&['activityPanel','claudeActivityPanel','antigravityActivityPanel','grokActivityPanel'].some(id=>$(id)&&!$(id).hidden)?Math.min(330,Math.max(260,innerWidth*.28))+36:0;
@@ -1277,7 +1337,7 @@ Claude Code</span><small>Silent</small></div>
       camera.far=baseFar;camera.updateProjectionMatrix();
       for(const listener of resetListeners)listener();
     }
-    return {main,helpers,neck:{root:neckRoot,uniforms:neckUniforms},begin,end:()=>{activeHelper?.state.end();activeHelper=null;},update,depthPass,reset,
+    return {main,helpers,neck:{root:neckRoot,uniforms:neckUniforms},begin,end,syncWorkers,update,depthPass,reset,
       onReset(listener){resetListeners.add(listener);return()=>resetListeners.delete(listener);},
       get helper(){return helpers[0]||null;},
       get active(){return activeHelper||main;},
@@ -1736,18 +1796,22 @@ function planSubtitle(text, buffer) {
     const sample=createSurfaceSampler(speaker.geometry,speaker.uniforms);
     const cards=Array.from(panel.querySelectorAll('[data-workspace-dashboard]'),button=>({button,index:0,pose:null,from:null,target:null}));
     let phase='closed',startedAt=0,layoutDirty=true,anchorsDirty=true,fallback=false;
-    let center={x:0,y:0},radius=160;
+    let center={x:0,y:0},radius=160,viewport;
     const ease=value=>1-Math.pow(1-clamp(value,0,1),3);
     const mix=(a,b,t)=>a+(b-a)*t;
     const project=point=>{
       const screen=point.project(camera);
-      return {x:(screen.x*.5+.5)*innerWidth,y:(.5-screen.y*.5)*innerHeight};
+      return {x:(screen.x*.5+.5)*innerWidth-viewport.left,y:(.5-screen.y*.5)*innerHeight-viewport.top};
     };
     function layout() {
-      const width=innerWidth,height=innerHeight;
+      viewport=panel.getBoundingClientRect();
+      const {width,height}=viewport;
       const cardWidth=width<700?clamp((width-56)/2,116,156):168;
       panel.style.setProperty('--dashboard-width',cardWidth+'px');
-      fallback=width<310||height<600;
+      const rows=Math.ceil(cards.length/2);
+      const rowGaps=Math.max(1,rows-1);
+      const top=172,bottom=height-206;
+      fallback=width<310||height<600||bottom-top-16<rowGaps*62;
       panel.classList.toggle('dashboard-orbit',!fallback);
       layoutDirty=false;
       if(fallback)return;
@@ -1755,18 +1819,18 @@ function planSubtitle(text, buffer) {
       center=project(world.clone());
       const edge=project(world.clone().add(new THREE.Vector3(1.35*speaker.root.scale.x,0,0)));
       radius=Math.max(70,Math.abs(edge.x-center.x));
-      const top=172,bottom=height-206;
       const compact=width<900||height<650;
-      const rx=Math.min(width/2-cardWidth/2-20,Math.max((cardWidth+12)*Math.SQRT2,radius*1.18+42));
-      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(70*Math.SQRT2,radius*1.05+28));
+      const angleStep=2*Math.PI/cards.length;
+      const rx=Math.min(width/2-cardWidth/2-20,Math.max((cardWidth+12)/Math.sin(angleStep),radius*1.18+42));
+      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(rowGaps*32,radius*1.05+28));
       const cx=clamp(center.x,rx+cardWidth/2+16,width-rx-cardWidth/2-16);
       const cy=clamp(center.y,top+ry,bottom-ry);
       cards.forEach((card,i)=>{
         let x,y;
         if(compact) {
           const row=Math.floor(i/2),side=i%2===0?-1:1;
-          x=side*(row===0||row===3?Math.max(rx*.78,(cardWidth+12)/2):rx);
-          y=(row/3*2-1)*ry;
+          x=side*(row===0||row===rows-1?Math.max(rx*.78,(cardWidth+12)/2):rx);
+          y=(row/rowGaps*2-1)*ry;
         } else {
           const angle=-Math.PI/2+i*Math.PI*2/cards.length;
           x=Math.cos(angle)*rx;y=Math.sin(angle)*ry;
@@ -1859,6 +1923,8 @@ function planSubtitle(text, buffer) {
       }
     }
     window.addEventListener('resize',()=>{layoutDirty=true;});
+    // Activity can gain or lose its reading area while the menu is already open.
+    new ResizeObserver(()=>{layoutDirty=true;}).observe(panel);
     menu.attach({setOpen,settle});
     return {update};
   })();
@@ -1873,11 +1939,12 @@ function planSubtitle(text, buffer) {
   function showClaudeActivity(open) {setActivityOpen('claude',open);}
   function showAntigravityActivity(open) {setActivityOpen('antigravity',open);}
   function showGrokActivity(open) {setActivityOpen('grok',open);}
-  function createActivityConsole({prefix='',name='Codex',color=null,api}) {
+  function createActivityConsole({prefix='',provider=prefix||'codex',name='Codex',color=null,api}) {
     const get=id=>$(prefix?prefix+id[0].toUpperCase()+id.slice(1):id);
     const panel=get('activityPanel'),log=get('activityLog'),menu=get('activitySession'),followButton=get('followActivity');
     const overlay=get('activityFlights'),ctx=overlay.getContext('2d');
     let sequence=-1,session=null,following=true,rows=new Map(),arrivals=[],lastSnapshot=null,unavailable=false;
+    let observedAt=Infinity;
     function settle() {
       for(const item of arrivals)item.node.style.visibility='visible';
       arrivals=[];ctx.clearRect(0,0,innerWidth,innerHeight);
@@ -1925,6 +1992,8 @@ function planSubtitle(text, buffer) {
     function receive(packet,initial=false) {
       if(!packet||!Number.isSafeInteger(packet.sequence)||packet.sequence<=sequence)return;
       sequence=packet.sequence;lastSnapshot=packet;
+      if(Array.isArray(packet.sessions))speakerVisuals.syncWorkers(provider,name,packet.sessions,initial?Infinity:observedAt);
+      observedAt=Date.now();
       // A panel that booted while OpenWhispr was unreachable drops its notice on the first real snapshot.
       if(unavailable){unavailable=false;clearView();}
       const changed=session!==packet.selectedSessionId;
@@ -1999,7 +2068,7 @@ function planSubtitle(text, buffer) {
     selectActivitySession:activityBridge.selectClaudeActivitySession,
     clearActivity:activityBridge.clearClaudeActivity,
   }});
-  const antigravityActivityConsole=createActivityConsole({prefix:'antigravity',name:'Antigravity',color:'#a78bfa',api:activityBridge&&{
+  const antigravityActivityConsole=createActivityConsole({prefix:'antigravity',provider:'gemini',name:'Antigravity',color:'#a78bfa',api:activityBridge&&{
     getActivity:activityBridge.getAntigravityActivity,
     onActivity:activityBridge.onAntigravityActivity,
     selectActivitySession:activityBridge.selectAntigravityActivitySession,
@@ -3179,7 +3248,7 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
   const raycaster=new THREE.Raycaster(),rotation=new THREE.Matrix4(),origin=new THREE.Vector3(),direction=new THREE.Vector3();
   const ranges=[['flow','Flow',20,180],['morph','Deformation',30,140],['response','Voice response',0,180],['spikes','Speech protrusions',0,160],['size','Character size',65,150]];
   const paletteIds=['vesper','halcyon','nyx','aurelia'];
-  const dashboardIds=['brain','orchestrator','usage','tasks','contributions','experiments','system-map','openwhispr'];
+  const dashboardIds=['brain','orchestrator','usage','tasks','contributions','experiments','system-map','openwhispr','boise-drone-map'];
   const transportLabels={waiting:'waiting',fetching:'fetching waveform','audio-ready':'wave ready','audio-failed':'wave failed',idle:'idle'};
   const playbackLabels={waiting:'waiting',decoding:'decoding',playing:'playing',idle:'idle','sync-failed':'sync failed'};
   const contextStates=new Set(['running','suspended','closed','unavailable']);

@@ -86,13 +86,30 @@ const CURSOR_AUTO_SUBMIT_EXES = new Set(["cursor.exe"]);
 const VS_CODE_CHAT_AUTO_SUBMIT_MODES = new Set([
   "vscode-codex-chat",
   "vscode-claude-code",
+  "vscode-antigravity",
   CURSOR_AGENT_AUTO_SUBMIT_MODE,
 ]);
 
 const VS_CODE_CHAT_MODE_LABELS = {
   "vscode-claude-code": "Claude Code",
+  "vscode-antigravity": "Antigravity",
   [CURSOR_AGENT_AUTO_SUBMIT_MODE]: "Cursor",
 };
+
+function isNotepadTarget(exes) {
+  return exes.length === 1 && exes[0] === "notepad.exe";
+}
+
+function isAntigravityTarget(exes) {
+  return exes.length === 1 && exes[0] === "antigravity.exe";
+}
+
+function getAntigravityDefaultLaunchPath() {
+  const override = String(process.env.OPENWHISPR_ANTIGRAVITY_PATH || "").trim();
+  if (override) return override;
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localAppData, "Programs", "antigravity", "Antigravity.exe");
+}
 
 function normalizeWindowsWindowHandle(value) {
   if (typeof value !== "string") return null;
@@ -123,7 +140,7 @@ function chatModeMatchesWindowExe(targetMode, exeName) {
   const exe = String(exeName || "").toLowerCase();
   if (!mode || !exe) return false;
   if (mode === CURSOR_AGENT_AUTO_SUBMIT_MODE) return CURSOR_AUTO_SUBMIT_EXES.has(exe);
-  if (mode === "vscode-codex-chat" || mode === "vscode-claude-code") {
+  if (VS_CODE_CHAT_AUTO_SUBMIT_MODES.has(mode)) {
     return VS_CODE_AUTO_SUBMIT_EXES.has(exe);
   }
   return false;
@@ -1235,6 +1252,12 @@ class ClipboardManager {
     const targetMode = normalizeVsCodeAutoSubmitMode(shouldAutoSubmit?.targetMode);
     const windowExe = (shouldAutoSubmit?.exeName || "").toLowerCase();
     const configuredExes = this._getConfiguredWindowsAutoSubmitTargetExes();
+    if (isNotepadTarget(configuredExes) && windowExe !== "notepad.exe") {
+      throw new Error("Notepad is unavailable. Your text is on the clipboard.");
+    }
+    if (isAntigravityTarget(configuredExes) && windowExe !== "antigravity.exe") {
+      throw new Error("Antigravity is unavailable. Your text is on the clipboard.");
+    }
     const configuredMode = normalizeVsCodeAutoSubmitMode(
       process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE
     );
@@ -1282,13 +1305,30 @@ class ClipboardManager {
 
   async _focusWindowsChatTarget(autoSubmitInfo) {
     const { targetMode, targetWindow } = autoSubmitInfo;
+    const isAntigravityEditor = targetMode === "vscode-antigravity";
+    let canRestoreCodex =
+      targetMode === "vscode-codex-chat" &&
+      normalizeVsCodeAutoSubmitMode(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE) === targetMode &&
+      autoSubmitInfo.exeName?.toLowerCase() === "code.exe";
     const tryWindow = async (hwnd) => {
       let focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
       if (
+        !focus.success && focus.error === "ERROR target_not_foreground" &&
+        (isAntigravityEditor || canRestoreCodex)
+      ) {
+        canRestoreCodex = false;
+        const restored = await this._restoreWindowsTargetWindow(
+          hwnd,
+          isAntigravityEditor ? VS_CODE_AUTO_SUBMIT_EXES : new Set(["code.exe"]),
+          isAntigravityEditor ? "focus-antigravity-editor" : "focus-codex-editor"
+        );
+        if (restored) focus = await this._focusWindowsVsCodeChatComposer(hwnd, targetMode);
+      }
+      if (
         !focus.success &&
-        normalizeVsCodeAutoSubmitMode(targetMode) === "vscode-codex-chat" &&
+        ["vscode-codex-chat", "vscode-antigravity"].includes(targetMode) &&
         /^ERROR (composer_not_found|composer_focus_not_confirmed)\b/.test(focus.error || "") &&
-        (await this._openWindowsCodexChatPane(hwnd))
+        (await this._openWindowsVsCodeChatPane(hwnd, targetMode))
       ) {
         // A newly revealed webview may mount after the palette closes.
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -1355,6 +1395,45 @@ class ClipboardManager {
     return this.focusWindowsConfiguredChatComposer(capturedWindow, "vscode-codex-chat");
   }
 
+  _focusWindowsSingleExeTarget(exeName, lookupLabel) {
+    const targetExe = String(exeName || "").toLowerCase();
+    const isExpectedTarget = () => {
+      const exes = this._getConfiguredWindowsAutoSubmitTargetExes();
+      return exes.length === 1 && exes[0] === targetExe;
+    };
+    return this.runClipboardOperation(async () => {
+      if (!isExpectedTarget()) return false;
+      const hwnd = normalizeWindowsWindowHandle(
+        await this.resolveWindowsConfiguredAutoSubmitTargetWindow()
+      );
+      if (!hwnd || !isExpectedTarget()) return false;
+      return this._restoreWindowsTargetWindow(hwnd, new Set([targetExe]), lookupLabel);
+    });
+  }
+
+  async _restoreWindowsTargetWindow(targetWindow, allowedExes, lookupLabel) {
+    const hwnd = normalizeWindowsWindowHandle(targetWindow);
+    const binary = this.resolveWindowsFastPasteBinary();
+    if (!hwnd || !binary) return false;
+    // Detect-only reports the actual foreground window without sending input.
+    const output = await this._runWindowsLookup(
+      binary,
+      ["--detect-only", "--restore-window", hwnd],
+      WINDOWS_NATIVE_LOOKUP_TIMEOUT_MS,
+      lookupLabel
+    );
+    const exe = output?.match(/^EXE_NAME (.+)$/m)?.[1]?.trim().toLowerCase();
+    return normalizeWindowsWindowHandle(output?.match(/^TARGET (\S+)/m)?.[1]) === hwnd && allowedExes.has(exe);
+  }
+
+  focusWindowsNotepad() {
+    return this._focusWindowsSingleExeTarget("notepad.exe", "focus-notepad");
+  }
+
+  focusWindowsAntigravity() {
+    return this._focusWindowsSingleExeTarget("antigravity.exe", "focus-antigravity");
+  }
+
   focusWindowsConfiguredChatComposer(capturedWindow, expectedMode) {
     return this.runClipboardOperation(async () => {
       const targetWindow =
@@ -1364,7 +1443,7 @@ class ClipboardManager {
       });
       if (
         !target.enabled ||
-        !["vscode-codex-chat", "vscode-claude-code"].includes(expectedMode) ||
+        !chatModeMatchesWindowExe(expectedMode, target.exeName) ||
         normalizeVsCodeAutoSubmitMode(target.targetMode) !== expectedMode
       ) {
         throw new Error(
@@ -1375,9 +1454,14 @@ class ClipboardManager {
     });
   }
 
-  async _openWindowsCodexChatPane(targetWindow) {
+  async _openWindowsVsCodeChatPane(targetWindow, targetMode) {
     const hwndHex = normalizeWindowsWindowHandle(targetWindow);
     if (!hwndHex) return false;
+    const paneCommand = {
+      "vscode-codex-chat": "Codex: Open Codex Sidebar",
+      "vscode-antigravity": "Antigravity: Focus on Antigravity View",
+    }[targetMode];
+    if (typeof paneCommand !== "string") return false;
     const script = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
@@ -1437,7 +1521,7 @@ try {
   # Set only this verified palette input, so focus drift cannot scatter text
   # into another field. Chromium dispatches filtering for ValuePattern.SetValue.
   $inputValue = $inputs[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-  $inputValue.SetValue('>Codex: Open Codex Sidebar')
+  $inputValue.SetValue('>${paneCommand}')
   $listCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
   $deadline = [DateTime]::UtcNow.AddMilliseconds(1000)
   do {
@@ -1445,11 +1529,11 @@ try {
     Assert-TargetInput
     $palette = Get-FocusedPalette
     if ($null -eq $palette -or ($palette.GetRuntimeId() -join ',') -ne $ownedPalette) { exit 0 }
-    $commands = @($palette.FindAll([System.Windows.Automation.TreeScope]::Descendants, $listCondition) | Where-Object { $_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and $_.Current.Name -match '^Codex: Open Codex Sidebar(?:, recently used)?$' })
+    $commands = @($palette.FindAll([System.Windows.Automation.TreeScope]::Descendants, $listCondition) | Where-Object { $_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and $_.Current.Name -in @('${paneCommand}', '${paneCommand}, recently used') })
   } while ($commands.Count -eq 0 -and [DateTime]::UtcNow -lt $deadline)
   if ($commands.Count -ne 1) { exit 0 }
   Assert-TargetInput
-  if ($inputValue.Current.Value -ne '>Codex: Open Codex Sidebar') { exit 0 }
+  if ($inputValue.Current.Value -ne '>${paneCommand}') { exit 0 }
   # Invoke the exact command row. UIA exposes an active descendant instead of
   # the input as focused; moving focus to a row can strand the palette there.
   $commands[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -1478,7 +1562,7 @@ try {
       "powershell.exe",
       [...WINDOWS_POWERSHELL_ARGS, script],
       5000,
-      "codex-pane"
+      targetMode
     );
     return output?.trim() === "OPENED";
   }
@@ -1594,7 +1678,7 @@ Write-Output 'opened'
   hasWindowsCodexQuestionRoute() {
     const route = this.codexQuestionRoute;
     if (!route) return false;
-    if (route.targetSignature !== questionTargetSignature()) {
+    if (route.targetSignature !== questionTargetSignature() || (route.automatic && route.isAnswered?.())) {
       this.clearWindowsCodexQuestionRoute();
       return false;
     }
@@ -1618,6 +1702,7 @@ Write-Output 'opened'
         targetSignature: questionTargetSignature(),
         automatic: true,
         blocked: true,
+        isAnswered: options.isAnswered,
       };
       const preferred = normalizeWindowsWindowHandle(capturedWindow);
       const windows = [
@@ -1671,7 +1756,8 @@ Write-Output 'opened'
       }
       // A failed or expired answer attempt stays blocked until the user repeats
       // this command or switches targets. A later answer must not fall into chat.
-      const route = { targetSignature: questionTargetSignature(), blocked: true, automatic };
+      const route = { targetSignature: questionTargetSignature(), blocked: true, automatic,
+        isAnswered: automatic ? options.isAnswered : undefined };
       this.codexQuestionRoute = route;
       const windows = (
         await this._findWindowsTargetWindowsByExe(this._getConfiguredWindowsAutoSubmitTargetExes())
@@ -1861,13 +1947,18 @@ Write-Output 'opened'
 
   /**
    * Starts the configured target application and waits for its main window.
-   * Only runs when the target declared a launch path
-   * (OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH), so switching to an app that
-   * happens to be closed never silently launches something unexpected.
+   * Notepad uses its Windows system launcher and Antigravity falls back to its
+   * per-user install path, including for previously saved targets. Other apps
+   * must declare OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH.
    */
   async _launchWindowsAutoSubmitTarget(targetExes) {
     if (process.platform !== "win32") return null;
-    const launchPath = String(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH || "").trim();
+    const notepad = isNotepadTarget(targetExes);
+    const antigravity = isAntigravityTarget(targetExes);
+    const launchPath = notepad
+      ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "notepad.exe")
+      : String(process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH || "").trim() ||
+        (antigravity ? getAntigravityDefaultLaunchPath() : "");
     if (!launchPath) return null;
     if (!fs.existsSync(launchPath)) {
       this.safeLog("Auto-submit target launch path missing", { launchPath });
@@ -1882,6 +1973,10 @@ Write-Output 'opened'
         detached: true,
         stdio: "ignore",
         windowsHide: false,
+      });
+      await new Promise((resolve, reject) => {
+        child.once("error", reject);
+        child.once("spawn", resolve);
       });
       child.unref();
     } catch (error) {
@@ -1901,7 +1996,8 @@ Write-Output 'opened'
         });
         // The window exists but its webview may still be mounting; the
         // composer search runs against an empty tree otherwise.
-        await new Promise((resolve) => setTimeout(resolve, AUTO_SUBMIT_LAUNCH_SETTLE_MS));
+        if (!notepad)
+          await new Promise((resolve) => setTimeout(resolve, AUTO_SUBMIT_LAUNCH_SETTLE_MS));
         return hwnd;
       }
     }
@@ -2342,6 +2438,7 @@ $mouseLeftUp = 0x0004
 $targetMode = '${escapedTargetMode}'
 switch ($targetMode) {
   'vscode-claude-code' { $targetTabName = 'Claude Code'; $targetLabel = 'Claude Code' }
+  'vscode-antigravity' { $targetTabName = 'Antigravity'; $targetLabel = 'Antigravity' }
   # Cursor's agent lives in a side pane, not an editor tab, so there is no tab
   # to click. Select-TargetTab returns tab_not_found and the composer search
   # below runs against the whole window, which is the intended path here.
@@ -2362,10 +2459,19 @@ if ($null -eq $root) { Write-Output "ERROR root_not_found"; exit 0 }
 function Get-ElementContext($element) {
   $parts = New-Object System.Collections.Generic.List[string]
   $provider = ''
+  $insideAntigravityComposer = $false
   $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  $maxDepth = 24
+  if ($targetMode -eq 'vscode-antigravity') {
+    # Chromium can omit the composer group from the control view while the
+    # raw tree retains its exact ID and the owning webview several levels up.
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $maxDepth = 64
+  }
   $current = $element
-  for ($depth = 0; $depth -lt 24 -and $null -ne $current; $depth++) {
+  for ($depth = 0; $depth -lt $maxDepth -and $null -ne $current; $depth++) {
     if ($current.Equals($root) -or $current.Current.ClassName -match 'monaco-workbench') { break }
+    if ($current.Current.AutomationId -eq 'antigravity.agentSidePanelInputBox') { $insideAntigravityComposer = $true }
     # Conversation titles and group labels are user content, not ownership.
     # Keep structural ancestry for exclusions such as request-card fields.
     $bits = @($current.Current.ClassName, $current.Current.AutomationId)
@@ -2381,6 +2487,7 @@ function Get-ElementContext($element) {
             switch ([Uri]::UnescapeDataString($Matches[1])) {
               'openai.chatgpt' { $provider = 'codex' }
               'anthropic.claude-code' { $provider = 'claude' }
+              'google.google-antigravity' { $provider = 'antigravity' }
               'github.copilot-chat' { $provider = 'copilot' }
               default { $provider = 'unknown' }
             }
@@ -2394,6 +2501,7 @@ function Get-ElementContext($element) {
         switch -Exact ($current.Current.Name) {
           'Codex' { $provider = 'codex' }
           'Claude Code' { $provider = 'claude' }
+          'Antigravity' { $provider = 'antigravity' }
           'GitHub Copilot' { $provider = 'copilot' }
           'Copilot' { $provider = 'copilot' }
           'Cursor' { $provider = 'cursor' }
@@ -2404,7 +2512,7 @@ function Get-ElementContext($element) {
     }
     $current = $walker.GetParent($current)
   }
-  return [pscustomobject]@{ Context=($parts -join ' <- '); Provider=$provider }
+  return [pscustomobject]@{ Context=($parts -join ' <- '); Provider=$provider; InsideAntigravityComposer=$insideAntigravityComposer }
 }
 function Select-TargetTab($rootElement, $tabName) {
   $tabCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
@@ -2474,7 +2582,8 @@ switch ($targetMode) {
     $negativeContextPattern = 'Claude|Claude Code|Copilot|GitHub Copilot|Cursor'
   }
 }
-$editCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+$fieldType = if ($targetMode -eq 'vscode-antigravity') { [System.Windows.Automation.ControlType]::ComboBox } else { [System.Windows.Automation.ControlType]::Edit }
+$editCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $fieldType)
 $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $editCondition)
 $candidateEdits = @()
 for ($i = 0; $i -lt $edits.Count; $i++) {
@@ -2486,6 +2595,12 @@ for ($i = 0; $i -lt $edits.Count; $i++) {
   $elementContext = Get-ElementContext $el
   $context = $elementContext.Context
   if ($context -match '@container/request-card') { continue }
+  if ($targetMode -eq 'vscode-antigravity') {
+    if ($name -eq 'Message input' -and $elementContext.InsideAntigravityComposer -and $elementContext.Provider -eq 'antigravity') {
+      $candidateEdits += [pscustomobject]@{ Element=$el; Name=$name }
+    }
+    continue
+  }
   # Terminals, source editors and search fields must never win on a provider
   # word in their name. The Agents window's generic Monaco input is not the
   # selected provider's extension composer either.
@@ -2513,6 +2628,7 @@ for ($i = 0; $i -lt $edits.Count; $i++) {
   }
 }
 $match = $candidateEdits | Sort-Object @{ Expression = 'Score'; Descending = $true }, @{ Expression = 'Index'; Descending = $true } | Select-Object -First 1
+if ($targetMode -eq 'vscode-antigravity' -and $candidateEdits.Count -ne 1) { $match = $null }
 if ($null -eq $match) {
   # List what was actually on screen. Without this a wrong name/class pattern
   # is indistinguishable from "the pane was closed", and tuning it turns into

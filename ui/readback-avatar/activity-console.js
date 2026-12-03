@@ -7,11 +7,12 @@
   function showClaudeActivity(open) {setActivityOpen('claude',open);}
   function showAntigravityActivity(open) {setActivityOpen('antigravity',open);}
   function showGrokActivity(open) {setActivityOpen('grok',open);}
-  function createActivityConsole({prefix='',name='Codex',color=null,api}) {
+  function createActivityConsole({prefix='',provider=prefix||'codex',name='Codex',color=null,api}) {
     const get=id=>$(prefix?prefix+id[0].toUpperCase()+id.slice(1):id);
     const panel=get('activityPanel'),log=get('activityLog'),menu=get('activitySession'),followButton=get('followActivity');
     const overlay=get('activityFlights'),ctx=overlay.getContext('2d');
     let sequence=-1,session=null,following=true,rows=new Map(),arrivals=[],lastSnapshot=null,unavailable=false;
+    let observedAt=Infinity;
     function settle() {
       for(const item of arrivals)item.node.style.visibility='visible';
       arrivals=[];ctx.clearRect(0,0,innerWidth,innerHeight);
@@ -59,6 +60,8 @@
     function receive(packet,initial=false) {
       if(!packet||!Number.isSafeInteger(packet.sequence)||packet.sequence<=sequence)return;
       sequence=packet.sequence;lastSnapshot=packet;
+      if(Array.isArray(packet.sessions))speakerVisuals.syncWorkers(provider,name,packet.sessions,initial?Infinity:observedAt);
+      observedAt=Date.now();
       // A panel that booted while OpenWhispr was unreachable drops its notice on the first real snapshot.
       if(unavailable){unavailable=false;clearView();}
       const changed=session!==packet.selectedSessionId;
@@ -133,7 +136,7 @@
     selectActivitySession:activityBridge.selectClaudeActivitySession,
     clearActivity:activityBridge.clearClaudeActivity,
   }});
-  const antigravityActivityConsole=createActivityConsole({prefix:'antigravity',name:'Antigravity',color:'#a78bfa',api:activityBridge&&{
+  const antigravityActivityConsole=createActivityConsole({prefix:'antigravity',provider:'gemini',name:'Antigravity',color:'#a78bfa',api:activityBridge&&{
     getActivity:activityBridge.getAntigravityActivity,
     onActivity:activityBridge.onAntigravityActivity,
     selectActivitySession:activityBridge.selectAntigravityActivitySession,

@@ -3,8 +3,25 @@ const os = require("node:os");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { codexActivity } = require("./codexActivity");
+const { claudeActivity } = require("./claudeActivity");
 const { antigravityActivity } = require("./antigravityActivity");
-const { TASK_ID, projectWorkerActivity } = require("./orchestratorActivity");
+const { grokActivity } = require("./grokActivity");
+const { TASK_ID, WORKERS, projectWorkerActivity } = require("./orchestratorActivity");
+
+const RECENT_WORKER_MS = 60 * 60 * 1000;
+
+function runLabel(record) {
+  const { run_id: id, run_path: location } = record;
+  if (
+    !/^[a-zA-Z0-9][\w.-]{0,159}$/.test(id || "") ||
+    typeof location !== "string" ||
+    !path.isAbsolute(location) ||
+    path.basename(location) !== id ||
+    path.basename(path.dirname(location)) !== ".orchestration"
+  )
+    return "";
+  return id.replace(/-\d{8}T\d{6}Z-[a-f\d]{8}$/, "").replace(/[-_]+/g, " ");
+}
 
 class OrchestratorActivityWatcher {
   constructor(options = {}) {
@@ -12,7 +29,12 @@ class OrchestratorActivityWatcher {
     this.root = path.resolve(
       options.root || path.join(os.homedir(), "Documents", "Agent-Orchestrator")
     );
-    this.activities = options.activities || { codex: codexActivity, gemini: antigravityActivity };
+    this.activities = options.activities || {
+      codex: codexActivity,
+      claude: claudeActivity,
+      gemini: antigravityActivity,
+      grok: grokActivity,
+    };
     this.intervalMs = options.intervalMs || 1500;
     this.now = options.now || Date.now;
     this.seen = new Map();
@@ -81,11 +103,25 @@ class OrchestratorActivityWatcher {
     } catch {
       return;
     }
+    const updates = [];
     for (const candidate of candidates) {
       try {
-        this.readTask(candidate, baseline);
+        const update = this.readTask(candidate, baseline);
+        if (update) updates.push(update);
       } catch {
         /* Producer writes may still be incomplete. */
+      }
+    }
+    // The last published session is auto-selected. Use actual execution order even when
+    // a review rewrote an older record or several workers updated during the same poll.
+    updates.sort((a, b) => a.lifecycle.updatedAt.localeCompare(b.lifecycle.updatedAt));
+    for (const { worker, sessionId, project, entries, lifecycle } of updates) {
+      const activity = this.activities[worker];
+      if (!activity) continue;
+      for (const entry of entries) {
+        if (worker === "codex" || worker === "claude")
+          activity.upsertWorker(sessionId, entry, project, lifecycle);
+        else activity.upsert(sessionId, entry, project, lifecycle);
       }
     }
   }
@@ -102,6 +138,10 @@ class OrchestratorActivityWatcher {
         job_id: raw.job_id,
         worker: raw.worker,
         created_at: raw.created_at,
+        started_at: raw.started_at,
+        ended_at: raw.ended_at,
+        run_id: raw.run_id,
+        run_path: raw.orchestration_startup?.run_path,
         execution_status: raw.execution_status,
         execution_progress_path: raw.execution_progress_path,
         partial_response_path: raw.partial_response_path,
@@ -119,7 +159,7 @@ class OrchestratorActivityWatcher {
       }
     }
     const record = cached.record;
-    if (!record || !["codex", "gemini"].includes(record.worker) || record.job_id !== id) return;
+    if (!record || !WORKERS.has(record.worker) || record.job_id !== id) return;
     const work = path.join(this.root, "runtime", "workspaces", "tasks", id);
     const progressFile = path.join(work, "execution-progress.json");
     const answerFile = path.join(work, "partial-response.txt");
@@ -149,33 +189,51 @@ class OrchestratorActivityWatcher {
     if (this.read(progressFile, 16384) !== progressText) return;
     const progress = JSON.parse(progressText);
     if (previous && progress.event_count < previous.eventCount) return;
-    const projected = projectWorkerActivity(
-      record,
-      progress,
-      answer,
-      id,
-      new Date(this.now()).toISOString()
-    );
+    const now = this.now();
+    const started = Date.parse(record.started_at) || created;
+    const ended = Date.parse(record.ended_at);
+    const elapsed =
+      Number.isFinite(progress.elapsed_s) && progress.elapsed_s >= 0
+        ? progress.elapsed_s * 1000
+        : 0;
+    const observed = Number.isFinite(ended) ? ended : Math.min(now, started + elapsed);
+    if (started < created || started > now || observed < started || observed > now) return;
+    const updatedAt = new Date(observed).toISOString();
+    const projected = projectWorkerActivity(record, progress, answer, id, updatedAt);
     if (!projected) return;
+    const status = projected.entries[0].status;
+    if (previous && previous.status !== "in_progress" && status === "in_progress") return;
     this.artifacts.set(id, artifactSignature);
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(projected.entries.map(({ timestamp: _time, ...entry }) => entry)))
       .digest("hex");
+    const restored = baseline || (!previous && created < this.startedAt);
+    const answerFingerprint = createHash("sha256").update(answer).digest("hex");
+    const baselineAnswer = restored ? answerFingerprint : previous?.baselineAnswer;
     this.seen.delete(id);
-    this.seen.set(id, { fingerprint, identity, eventCount: progress.event_count });
+    this.seen.set(id, {
+      fingerprint,
+      identity,
+      status,
+      eventCount: progress.event_count,
+      baselineAnswer: baselineAnswer === answerFingerprint ? baselineAnswer : undefined,
+    });
     while (this.seen.size > 512) this.seen.delete(this.seen.keys().next().value);
-    if (
-      baseline ||
-      previous?.fingerprint === fingerprint ||
-      (previous === undefined && created < this.startedAt)
-    )
-      return;
-    const activity = this.activities[projected.worker];
-    for (const entry of projected.entries) {
-      if (projected.worker === "codex")
-        activity.upsertWorker(projected.sessionId, entry, projected.project);
-      else activity.upsert(projected.sessionId, entry, projected.project);
-    }
+    if (previous?.fingerprint === fingerprint) return;
+    const label = runLabel(record);
+    if (restored && (!label || now - observed > RECENT_WORKER_MS)) return;
+    if (label) projected.project += ` · ${label}`;
+    // Repopulate only run-bound status. A past answer must never be replayed on attachment.
+    if (baselineAnswer === answerFingerprint) projected.entries = projected.entries.slice(0, 1);
+    projected.lifecycle = {
+      id,
+      provider: record.worker,
+      status,
+      startedAt: new Date(started).toISOString(),
+      updatedAt,
+      restored,
+    };
+    return projected;
   }
 
   stop() {

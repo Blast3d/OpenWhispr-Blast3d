@@ -25,11 +25,9 @@ const CliBridge = require("../../src/helpers/cliBridge.js");
 
 // The helper route never touches the database, so a stub keeps this test
 // independent of the native SQLite binding.
-function post(body) {
+function post(body, path = "/v1/readback/claude-code-helper") {
   const bridge = new CliBridge({ databaseManager: {} });
-  const route = bridge.routes.find(
-    (entry) => entry.method === "POST" && entry.match("/v1/readback/claude-code-helper")
-  );
+  const route = bridge.routes.find((entry) => entry.method === "POST" && entry.match(path));
   return route.handler({ params: {}, query: new URLSearchParams(), body });
 }
 
@@ -102,6 +100,36 @@ test("simultaneous helpers stay distinct; an identical repeat keeps its event id
   assert.notEqual(first.sourceEventId, second.sourceEventId);
   assert.equal(repeat.sourceEventId, first.sourceEventId);
   assert.equal(second.speakerName, "Gemini worker");
+});
+
+test("dispatch completions use the owning lead and the same helper as the activity cards", (t) => {
+  withHelperReadback(t, "true");
+  const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+  const job = "f".repeat(32);
+  const worker = { ...report, agentId: job, agentType: "orchestrator-worker" };
+  for (const kind of ["antigravity", "codex", "claude-code"]) {
+    const session = new HandsFreeSession();
+    const path = "/v1/readback/orchestrator-worker";
+    const run = `helper-run:${"b".repeat(64)}`;
+    const main = session.receive(kind, { text: "Lead answer", sessionId: report.sessionId });
+    session.selectConversation(main.conversationId);
+    assert.deepEqual(post({ ...worker, leadKind: kind }, path), { data: { accepted: true } });
+    const { channel, payload } = broadcasts.at(-1);
+    assert.equal(channel, `${kind}-response-ready`);
+    assert.equal(payload.helperSessionId, `orchestrator:${job}`);
+    assert.equal(session.receive(kind, payload).speakerRole, "helper");
+    assert.equal(session.receive(kind, payload), null);
+    const unrelated = { ...worker, agentId: "a".repeat(32), sessionId: run, leadKind: kind };
+    post(unrelated, path);
+    assert.equal(session.receive(kind, broadcasts.at(-1).payload).status, "filtered");
+  }
+  assert.throws(() => post({ ...worker, leadKind: "cursor" }, "/v1/readback/orchestrator-worker"));
+  assert.throws(() =>
+    post(
+      { ...worker, leadKind: "codex", sessionId: "unidentified" },
+      "/v1/readback/orchestrator-worker"
+    )
+  );
 });
 
 test("helper summaries stay silent while the setting is off", (t) => {

@@ -55,6 +55,12 @@ test("helper keys prefer stable provider/session identity, then name, then one b
   assert.notEqual(first.speakerId, normalize({ ...helper, speakerKind: "claude-code" }).speakerId);
   assert.equal(first.helperSessionId, "child-1");
   assert.equal(first.speakerName, "Echo");
+  const dispatched = `orchestrator:${"c".repeat(32)}`;
+  for (const speakerKind of ["codex", "claude-code", "antigravity"])
+    assert.equal(
+      normalize({ ...helper, helperSessionId: dispatched, speakerKind }).speakerId,
+      dispatched
+    );
   const named = normalize({ speakerRole: "helper", speakerKind: "codex", speakerName: " Echo " });
   assert.equal(
     named.speakerId,
@@ -126,6 +132,7 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
   const event = { sender: webContents, senderFrame: webContents.mainFrame };
   const handler = vm.runInNewContext(`(${source.slice(...node.arguments[1].range)})`, {
     windowManager: { mainWindow: { webContents, isDestroyed: () => false } },
+    environmentManager: { getOpenAIKey: () => "main-process-key" },
     handsFreeSession: session,
     normalizeSpeechSpeaker: normalize,
     speakText: async (text, options) => {
@@ -151,12 +158,16 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
     piperVoice: "untrusted.onnx",
     parentPid: 999,
     piperOutputDevice: "Headphones",
+    readbackVoiceProvider: "openai",
+    speakerModel: "gpt-6-astra",
   });
   const first = calls.at(-1).options;
   assert.equal(first.piperPath, undefined);
   assert.equal(first.piperVoice, undefined);
   assert.equal(first.parentPid, undefined);
   assert.equal(first.piperOutputDevice, "Headphones");
+  assert.equal(first.backend, undefined);
+  assert.equal(first.speakerModel, undefined);
   assert.equal(first.helperSessionId, "child");
   assert.equal(first.speakerName, "Echo");
   assert.equal(first.speakerKind, "codex");
@@ -172,17 +183,48 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
     speakerRole: "helper",
     helperSessionId: "forged",
     speakerName: "Wrong worker",
+    readbackVoiceProvider: "openai",
+    openAIKey: "renderer-key",
+    speakerModel: "gpt-6-astra",
   });
   assert.equal(calls.at(-1).options.speakerRole, "main");
   assert.equal(calls.at(-1).options.speakerId, undefined);
   assert.equal(calls.at(-1).options.speakerName, undefined);
+  assert.equal(calls.at(-1).options.backend, "openai");
+  assert.equal(calls.at(-1).options.openAIKey, "main-process-key");
+  assert.equal(calls.at(-1).options.speakerModel, undefined);
+  await handler(event, main.text, { queue: true, readbackVoiceProvider: "piper" });
+  assert.equal(calls.at(-1).options.backend, undefined);
+  await handler(event, "Unowned text.", {
+    queue: true,
+    readbackVoiceProvider: "openai",
+    speakerModel: "gpt-6-astra",
+  });
+  assert.equal(calls.at(-1).options.backend, undefined);
+  assert.equal(calls.at(-1).options.speakerModel, undefined);
+  session.ack(main, "read");
+  const astra = session.receive("codex", {
+    text: "Astra done.",
+    sessionId: "parent",
+    speakerModel: "gpt-6.2-astra",
+  });
+  session.ack(astra, "reading");
+  await handler(event, astra.text, {
+    queue: true,
+    readbackVoiceProvider: "openai",
+    speakerModel: "gpt-6-sol",
+  });
+  assert.equal(calls.at(-1).options.speakerModel, "gpt-6.2-astra");
+  await handler(event, astra.text, { queue: true, readbackVoiceProvider: "piper" });
+  assert.equal(calls.at(-1).options.backend, undefined);
+  assert.equal(calls.at(-1).options.speakerModel, undefined);
   const count = calls.length;
   assert.equal((await handler({}, "untrusted")).success, false);
   assert.equal((await handler({ ...event, senderFrame: {} }, "subframe")).success, false);
   assert.equal(calls.length, count);
 });
 
-test("the renderer's real speech options pass bounded-source metadata only on helper entries", () => {
+test("renderer speech options carry each lead's kind and reserve helper identity for helpers", () => {
   const source = read("../../src/hooks/useAudioRecording");
   const node = findOne(
     ast(source),
@@ -193,8 +235,12 @@ test("the renderer's real speech options pass bounded-source metadata only on he
       item.arguments[1]?.callee?.name === "getSettings" &&
       item.arguments[2]?.type === "ObjectExpression"
   );
-  const options = (entry) =>
-    vm.runInNewContext(`(${source.slice(...node.arguments[2].range)})`, { entry, kind: "codex" });
+  const options = (entry, kind = "codex") =>
+    vm.runInNewContext(`(${source.slice(...node.arguments[2].range)})`, {
+      entry,
+      kind,
+      getSettings: () => ({ readbackVoiceProvider: "openai" }),
+    });
   const helper = options({
     kind: "codex",
     speakerRole: "helper",
@@ -205,8 +251,12 @@ test("the renderer's real speech options pass bounded-source metadata only on he
   assert.equal(helper.speakerKind, "codex");
   assert.equal(helper.helperSessionId, "worker-1");
   assert.equal(helper.speakerName, "Echo");
-  const main = options({ kind: "codex", helperSessionId: "spoof", speakerName: "spoof" });
-  for (const key of ["speakerRole", "speakerKind", "helperSessionId", "speakerName"])
+  const main = options({ helperSessionId: "spoof", speakerName: "spoof" }, "antigravity");
+  assert.equal(main.speakerKind, "antigravity");
+  assert.equal(main.readbackVoiceProvider, "openai");
+  assert.equal(options(undefined, "claude-code").speakerKind, "claude-code");
+  assert.equal(options(undefined, "completion").speakerKind, undefined);
+  for (const key of ["speakerRole", "helperSessionId", "speakerName"])
     assert.equal(Object.hasOwn(main, key), false);
 });
 

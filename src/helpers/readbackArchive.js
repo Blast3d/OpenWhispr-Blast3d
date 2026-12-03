@@ -2,12 +2,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { HELPER_READBACK_KINDS, MAX_READBACK_CHARS } = require("./readbackText");
+const { readbackSpeakerModel } = require("./handsFreeSession");
 
 const KEY = /^\d{13}-[a-f0-9-]{36}\.json$/;
 const KINDS = new Set([
   "codex",
   "claude-code",
   "cursor",
+  "antigravity",
   "hermes",
   "orchestrator",
   "relay",
@@ -370,6 +372,7 @@ class ReadbackArchive {
       conversationId = item.conversationId;
     }
 
+    const speakerModel = readbackSpeakerModel(item.kind, item);
     const loaded = {
       id: item.id,
       attempt,
@@ -378,6 +381,7 @@ class ReadbackArchive {
       sessionId,
       conversationId,
       ...speaker,
+      ...(speakerModel ? { speakerModel } : {}),
       project,
       contactAlias,
       contactUserId,

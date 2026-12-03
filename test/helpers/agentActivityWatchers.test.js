@@ -91,6 +91,68 @@ function readOnly(file) {
   };
 }
 
+test("AG restores recent public tool rows silently and updates the same row on completion", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-ag-restore-"));
+  const writer = database(path.join(dir, uuid + ".db"), uuid, 22);
+  function varint(n) {
+    const parts = [];
+    while (n >= 128) {
+      parts.push((n % 128) + 128);
+      n = Math.floor(n / 128);
+    }
+    return Buffer.from([...parts, n]);
+  }
+  function field(n, value) {
+    if (typeof value === "number") return Buffer.concat([varint(n * 8), varint(value)]);
+    const b = Buffer.from(value);
+    return Buffer.concat([varint(n * 8 + 2), varint(b.length), b]);
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const insert = writer.prepare("INSERT INTO steps VALUES(?,132,2,?,NULL)");
+  function tool(idx, seconds, title, hidden = 0) {
+    const display = Buffer.concat([field(1, title), field(4, hidden)]);
+    insert.run(
+      idx,
+      Buffer.concat([
+        field(1, 132),
+        field(5, field(1, field(1, seconds))),
+        field(140, field(2, field(3, display))),
+      ])
+    );
+  }
+  tool(1, now - 3600, "Old tool");
+  tool(2, now, "Hidden tool", 1);
+  tool(3, now, "Checking files");
+  writer.prepare("INSERT INTO steps VALUES(4,15,3,?,NULL)").run(reply("Old final answer"));
+  const activity = new AgentActivity("AG");
+  const spoken = [];
+  const watcher = new AntigravityActivityWatcher({
+    directory: dir,
+    activity,
+    openDatabase: readOnly,
+    onResponse: (response) => spoken.push(response),
+  });
+  t.after(() => {
+    watcher.stop();
+    writer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  watcher.start();
+  const [entry] = activity.snapshot().entries;
+  assert.deepEqual(
+    activity.snapshot().entries.map((item) => item.text),
+    ["Checking files"]
+  );
+  assert.equal(entry.timestamp, new Date(now * 1000).toISOString());
+  assert.equal(entry.status, "in_progress");
+  writer.exec("UPDATE steps SET status=3 WHERE idx=3");
+  watcher.poll();
+  assert.equal(activity.snapshot().entries.length, 1);
+  assert.equal(activity.snapshot().entries[0].id, entry.id);
+  assert.equal(activity.snapshot().entries[0].status, "finished");
+  assert.deepEqual(spoken, []);
+});
+
 test("AG baselines old rows, observes WAL streaming updates once, and preserves clear", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-ag-activity-"));
   const writer = database(path.join(dir, uuid + ".db"));
@@ -142,7 +204,7 @@ test("AG baselines old rows, observes WAL streaming updates once, and preserves 
   assert.equal(activity.snapshot().sessions.length, 0);
 });
 
-test("AG rejects non-VS Code roots, child trajectories, oversized rows and file replacements", (t) => {
+test("AG accepts VS Code and Desktop roots while rejecting other sources, child trajectories, oversized rows and file replacements", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-ag-boundary-"));
   const writers = [];
   const activity = new AgentActivity("AG");
@@ -168,14 +230,21 @@ test("AG rejects non-VS Code roots, child trajectories, oversized rows and file 
     1,
     "new files after start are not baselined away"
   );
+  const desktopUuid = "12345678-1234-1234-1234-123456789001";
+  const desktop = database(path.join(dir, desktopUuid + ".db"), desktopUuid, 1);
+  writers.push(desktop);
+  desktop.prepare("INSERT INTO steps VALUES(?,15,3,?,NULL)").run(1, reply("Desktop reply"));
+  watcher.poll();
+  assert.equal(activity.snapshot().sessions.length, 2, "Desktop root (source 1) is accepted");
+  assert.equal(activity.snapshot(desktopUuid).entries[0]?.text, "Desktop reply");
   const other = database(path.join(dir, uuid2 + ".db"), uuid2, 16);
   writers.push(other);
   other.prepare("INSERT INTO steps VALUES(?,15,3,?,NULL)").run(1, reply("Private child output"));
   watcher.poll();
-  assert.equal(activity.snapshot().sessions.length, 1);
+  assert.equal(activity.snapshot().sessions.length, 2, "non-IDE/Desktop source 16 stays rejected");
   writer.prepare("INSERT INTO steps VALUES(?,15,3,?,NULL)").run(2, Buffer.alloc(300000));
   watcher.poll();
-  assert.equal(activity.snapshot().entries.length, 1);
+  assert.equal(activity.snapshot(uuid).entries.length, 1);
   writer.close();
   writers.splice(writers.indexOf(writer), 1);
   fs.renameSync(file, path.join(dir, "replaced.db"));
@@ -185,7 +254,7 @@ test("AG rejects non-VS Code roots, child trajectories, oversized rows and file 
     .prepare("INSERT INTO steps VALUES(?,15,3,?,NULL)")
     .run(1, reply("Replacement history"));
   watcher.poll();
-  assert.equal(activity.snapshot().entries.length, 1, "replacement starts a new baseline");
+  assert.equal(activity.snapshot(uuid).entries.length, 1, "replacement starts a new baseline");
 });
 
 test("Grok tails only bound public session updates, combines chunks, and cleans up on stop", (t) => {
@@ -240,4 +309,135 @@ test("Grok tails only bound public session updates, combines chunks, and cleans 
   watcher.readFile(resolved, oldGeneration);
   assert.equal(activity.snapshot().entries.length, 0);
   assert.equal(watcher.reader.files.size, 0);
+});
+
+test("AG emits Piper readback only once when a non-tool final reply finishes (status 3) and skips baseline/streaming/tool turns", (t) => {
+  const { HandsFreeSession } = require("../../src/helpers/handsFreeSession");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-ag-readback-"));
+  const desktopFile = path.join(dir, uuid + ".db");
+  const writer = database(desktopFile, uuid, 1);
+  // Existing finished step before startup must be baselined and never spoken.
+  writer.prepare("INSERT INTO steps VALUES(?,15,3,?,NULL)").run(1, reply("Old history answer"));
+
+  const replyWithToolCall = (text) => {
+    const textBytes = Buffer.from(text);
+    const toolBytes = Buffer.from("tool");
+    const planner = Buffer.concat([
+      Buffer.from([10, textBytes.length]),
+      textBytes,
+      Buffer.from([58, toolBytes.length]), // field 7 (7*8 + 2 = 58) = tool_calls
+      toolBytes,
+    ]);
+    return Buffer.concat([Buffer.from([8, 15, 162, 1, planner.length]), planner]);
+  };
+
+  const emitted = [];
+  const session = new HandsFreeSession();
+  const activity = new AgentActivity("AG");
+  const watcher = new AntigravityActivityWatcher({
+    directory: dir,
+    activity,
+    intervalMs: 60000,
+    openDatabase: readOnly,
+    onResponse: (payload) => {
+      emitted.push(payload);
+      session.receive("antigravity", payload);
+    },
+  });
+  t.after(() => {
+    watcher.stop();
+    writer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  assert.equal(watcher.start(), true);
+  assert.equal(emitted.length, 0, "baselined history is never spoken");
+
+  // Mid-turn commentary with tool call (status 3 + field 7) updates visualizer but does not speak.
+  writer
+    .prepare("INSERT INTO steps VALUES(?,15,3,?,NULL)")
+    .run(2, replyWithToolCall("Checking files..."));
+  watcher.poll();
+  assert.equal(emitted.length, 0, "tool-calling planner step is not spoken");
+
+  // Streaming final turn (status 2) updates visualizer but waits for status 3 before speaking.
+  writer.prepare("INSERT INTO steps VALUES(?,15,2,?,NULL)").run(3, reply("Partial streaming"));
+  watcher.poll();
+  assert.equal(emitted.length, 0, "streaming step waits for completion");
+
+  // Turn completes (status 3, no tool calls) -> spoken once!
+  writer
+    .prepare("UPDATE steps SET status=3, step_payload=? WHERE idx=3")
+    .run(reply("Final completed **Antigravity** answer."));
+  watcher.poll();
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].sessionId, uuid);
+  assert.equal(emitted[0].sourceEventId, `antigravity:${uuid}:step.3`);
+  assert.match(emitted[0].text, /Final completed Antigravity answer/);
+  assert.equal(session.snapshot().items.length, 1);
+  assert.equal(session.snapshot().items[0].kind, "antigravity");
+
+  // Subsequent poll or minor payload update on an already-completed step does not double-speak.
+  writer
+    .prepare("UPDATE steps SET step_payload=? WHERE idx=3")
+    .run(reply("Final completed **Antigravity** answer. "));
+  watcher.poll();
+  assert.equal(emitted.length, 1, "completed step is never spoken twice");
+});
+
+test("AG skips unreadable db entries on stat errors and caches unchanged ignored subagent dbs", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-ag-cache-"));
+  const validFile = path.join(dir, uuid + ".db");
+  const subagentFile = path.join(dir, uuid2 + ".db");
+  const lockedUuid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const lockedFile = path.join(dir, lockedUuid + ".db");
+  const validWriter = database(validFile);
+  const subagentWriter = database(subagentFile, uuid2, 16);
+  fs.writeFileSync(lockedFile, "");
+  validWriter.prepare("INSERT INTO steps VALUES(?,15,3,?,NULL)").run(1, reply("Valid root update"));
+  subagentWriter.prepare("INSERT INTO steps VALUES(?,15,3,?,NULL)").run(1, reply("Ignored child"));
+
+  const openCounts = new Map();
+  const wrappedFs = {
+    readdirSync: (...args) => fs.readdirSync(...args),
+    statSync(target, options) {
+      if (target === lockedFile) {
+        const err = new Error("EBUSY");
+        err.code = "EBUSY";
+        throw err;
+      }
+      return fs.statSync(target, options);
+    },
+  };
+  const activity = new AgentActivity("AG");
+  const watcher = new AntigravityActivityWatcher({
+    directory: dir,
+    fs: wrappedFs,
+    activity,
+    intervalMs: 60000,
+    openDatabase(file) {
+      openCounts.set(file, (openCounts.get(file) || 0) + 1);
+      return readOnly(file);
+    },
+  });
+  t.after(() => {
+    watcher.stop();
+    validWriter.close();
+    subagentWriter.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  watcher.running = true;
+  watcher.poll();
+  assert.equal(activity.snapshot(uuid).entries[0]?.text, "Valid root update");
+  assert.equal(openCounts.get(subagentFile), 1);
+
+  watcher.poll();
+  watcher.poll();
+  assert.equal(
+    openCounts.get(subagentFile),
+    1,
+    "unchanged non-root DB is not re-opened every poll"
+  );
+  assert.equal(openCounts.get(validFile), 1);
 });

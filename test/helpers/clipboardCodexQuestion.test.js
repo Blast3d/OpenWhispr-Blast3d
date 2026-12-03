@@ -410,6 +410,22 @@ test(
 );
 
 test(
+  "a failed automatic probe releases its hold once the exact question is answered on screen",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const manager = setup(t);
+    let answered = false;
+    manager._runWindowsCodexQuestion = async () => ({ success: false, error: "question_missing_or_ambiguous" });
+    await manager.prepareWindowsCodexQuestion("A001", { expectedQuestionText: "Which fixture?",
+      validate: async () => !answered, isAnswered: () => answered });
+    assert.equal(manager.hasWindowsCodexQuestionRoute(), true);
+    answered = true;
+    assert.equal(manager.hasWindowsCodexQuestionRoute(), false);
+    assert.equal(manager.codexQuestionRoute, null);
+  }
+);
+
+test(
   "automatic preparation does not install a held route for ineligible calls or replace a manual route",
   { skip: process.platform !== "win32" },
   async (t) => {

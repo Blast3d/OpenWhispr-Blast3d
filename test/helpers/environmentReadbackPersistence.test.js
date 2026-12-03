@@ -167,6 +167,8 @@ for (const enabled of ["true", "false"]) {
     const expected = {
       OPENWHISPR_HELPER_READBACK_ENABLED: enabled,
       OPENWHISPR_HELPER_PIPER_VOICE: "C:\\Test Voices\\helper-lessac.onnx",
+      OPENWHISPR_CLAUDE_PIPER_VOICE: "C:\\Test Voices\\ryan.onnx",
+      OPENWHISPR_ANTIGRAVITY_PIPER_VOICE: "C:\\Test Voices\\ljspeech.onnx",
       OPENWHISPR_TTS_BACKEND: "piper-only",
       OPENWHISPR_PIPER_PATH: "C:\\Test Piper\\piper.exe",
       OPENWHISPR_PIPER_VOICE: "C:\\Test Voices\\main-cori.onnx",

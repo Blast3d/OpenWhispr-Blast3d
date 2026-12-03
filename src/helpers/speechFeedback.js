@@ -17,9 +17,13 @@ const DEFAULT_ARM_TIMEOUT_MS = 90000;
 const DEFAULT_PIPER_DIR = path.resolve(__dirname, "../../resources/tts/piper");
 const DEFAULT_PIPER_EXE = path.join(DEFAULT_PIPER_DIR, "piper", "piper.exe");
 const DEFAULT_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-lessac-high.onnx");
-// Claude Code's own replies (its voice as orchestrator) use a male voice when one
-// is installed locally. RyanSpeech is CC BY-NC-SA 4.0: download it, never bundle it.
-const DEFAULT_CLAUDE_PIPER_VOICE = path.join(DEFAULT_PIPER_DIR, "voices", "en_US-ryan-high.onnx");
+const LEAD_VOICES = new Map([
+  ["claude-code", { setting: "OPENWHISPR_CLAUDE_PIPER_VOICE", model: "en_US-ryan-high.onnx" }],
+  [
+    "antigravity",
+    { setting: "OPENWHISPR_ANTIGRAVITY_PIPER_VOICE", model: "en_US-ljspeech-high.onnx" },
+  ],
+]);
 const SPEAKER_KIND = /^[a-z][a-z-]{0,31}$/;
 
 function normalizeSpeechSpeaker(options = {}) {
@@ -35,25 +39,20 @@ function normalizeSpeechSpeaker(options = {}) {
   const helperSessionId =
     speakerRole === "helper" ? field(options.helperSessionId, 512) : undefined;
   const speakerName = speakerRole === "helper" ? field(options.speakerName, 80) : undefined;
-  const speakerId =
-    speakerRole !== "helper"
-      ? undefined
-      : helperSessionId || speakerName
-        ? `helper:${createHash("sha256")
-            .update(
-              JSON.stringify([
-                speakerKind || "unknown",
-                helperSessionId ? "session" : "name",
-                helperSessionId || speakerName,
-              ])
-            )
-            .digest("hex")}`
-        : "helper:unknown";
+  let speakerId;
+  if (speakerRole === "helper") {
+    if (/^orchestrator:[a-f0-9]{32}$/.test(helperSessionId || "")) speakerId = helperSessionId;
+    else if (helperSessionId || speakerName) {
+      const identity = [speakerKind || "unknown", helperSessionId ? "session" : "name", helperSessionId || speakerName];
+      speakerId = `helper:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`;
+    } else speakerId = "helper:unknown";
+  }
   return { speakerRole, speakerKind, helperSessionId, speakerId, speakerName };
 }
 
 const POWERSHELL_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const activeSpeechProcesses = new Set();
+const activeOpenAISynthesis = new Set();
 const activePromptSpeech = new Set();
 const SPEECH_PIPER_CONFIG = Symbol("speechPiperConfig");
 let queuedSpeech = Promise.resolve();
@@ -271,16 +270,20 @@ function stopSpeech() {
   // cancelled readback could begin speaking as soon as the current child exits.
   speechQueueGeneration += 1;
   notifySpeechPlayback({ type: "reset" });
+  const synthesis = Array.from(activeOpenAISynthesis);
+  synthesis.forEach((controller) => controller.abort());
   const children = Array.from(activeSpeechProcesses);
   children.forEach((child) => killProcess(child, "SIGKILL"));
   activeSpeechProcesses.clear();
-  return { success: true, stopped: children.length > 0 };
+  return { success: true, stopped: children.length > 0 || synthesis.length > 0 };
 }
 
-function claudePiperVoice() {
+function installedLeadVoice(kind) {
+  const lead = LEAD_VOICES.get(kind);
+  if (!lead) return "";
   const voice =
-    String(process.env.OPENWHISPR_CLAUDE_PIPER_VOICE || "").trim() || DEFAULT_CLAUDE_PIPER_VOICE;
-  // A missing model or config keeps Claude on the main voice instead of failing.
+    String(process.env[lead.setting] || "").trim() ||
+    path.join(DEFAULT_PIPER_DIR, "voices", lead.model);
   return fs.existsSync(voice) && fs.existsSync(`${voice}.json`) ? voice : "";
 }
 
@@ -288,8 +291,7 @@ function resolvePiperConfig(options = {}) {
   if (options[SPEECH_PIPER_CONFIG]) return options[SPEECH_PIPER_CONFIG];
   const exePath = options.piperPath || process.env.OPENWHISPR_PIPER_PATH || DEFAULT_PIPER_EXE;
   const mainVoicePath = process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE;
-  const leadVoicePath =
-    (options.speakerKind === "claude-code" && claudePiperVoice()) || mainVoicePath;
+  const leadVoicePath = installedLeadVoice(options.speakerKind) || mainVoicePath;
   const voicePath =
     options.speakerRole === "helper"
       ? String(process.env.OPENWHISPR_HELPER_PIPER_VOICE || "").trim()
@@ -313,13 +315,20 @@ function helperPiperConfigError({ exePath, voicePath, mainVoicePath }) {
   if (
     sameVoice(mainVoicePath) ||
     sameVoice(process.env.OPENWHISPR_PIPER_VOICE || DEFAULT_PIPER_VOICE) ||
-    sameVoice(claudePiperVoice())
+    Array.from(LEAD_VOICES.keys()).some((kind) => sameVoice(installedLeadVoice(kind)))
   ) {
     return "helper_piper_voice_not_distinct";
   }
-  if (!fs.existsSync(exePath)) return "helper_piper_executable_unavailable";
-  if (!fs.existsSync(voicePath)) return "helper_piper_voice_unavailable";
-  if (!fs.existsSync(`${voicePath}.json`)) return "helper_piper_voice_config_unavailable";
+  const isFile = (file) => {
+    try {
+      return fs.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  };
+  if (!isFile(exePath)) return "helper_piper_executable_unavailable";
+  if (!isFile(voicePath)) return "helper_piper_voice_unavailable";
+  if (!isFile(`${voicePath}.json`)) return "helper_piper_voice_config_unavailable";
   return null;
 }
 
@@ -643,6 +652,23 @@ ${piperScriptAddTypeBlock()}
 `;
 }
 
+function buildWavPlaybackScript({ wavPath, outputDevice, volume, parentPid }) {
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    "$wavPath = '" + escapePowerShellSingleQuoted(wavPath) + "'",
+    "$outputDevice = '" + escapePowerShellSingleQuoted(outputDevice) + "'",
+    "$volume = " + volume,
+    "$parentPid = " + parentPid,
+    piperScriptSupportFunctions(),
+    "if (-not (Test-OpenWhisprAlive)) { exit 0 }",
+    "$durationMs = Get-OpenWhisprWaveDurationMs $wavPath",
+    "[Console]::Out.WriteLine('OPENWHISPR_PIPER_READY:' + $durationMs)",
+    "[Console]::Out.Flush()",
+    piperScriptAddTypeBlock(),
+    "[OpenWhisprWaveOut]::Play($wavPath, $outputDevice, $volume, $parentPid)",
+  ].join("\n");
+}
+
 function buildArmedPiperSpeechScript({
   piperPath,
   voicePath,
@@ -765,9 +791,10 @@ function runPowerShellSpeech(
     let timer;
     let playbackStarted = false;
     let playbackNotified = false;
-    const playbackId = label === "piper" ? ++playbackSequence : null;
+    const usesWavePlayer = label === "piper" || label === "openai";
+    const playbackId = usesWavePlayer ? ++playbackSequence : null;
     const playbackGeneration = speechQueueGeneration;
-    const followWaveDuration = label === "piper" && timeoutMs === undefined;
+    const followWaveDuration = usesWavePlayer && timeoutMs === undefined;
 
     const finish = (result) => {
       if (settled) return;
@@ -805,7 +832,7 @@ function runPowerShellSpeech(
     );
 
     child.stdout?.on("data", (data) => {
-      if (label !== "piper" || settled || playbackGeneration !== speechQueueGeneration) return;
+      if (!usesWavePlayer || settled || playbackGeneration !== speechQueueGeneration) return;
       // Only retain enough ASCII output to recognize our own stage marker.
       stdout = (stdout + data.toString()).slice(-4096);
       const ready = stdout.match(/(?:^|\n)OPENWHISPR_PIPER_READY:(\d+)\r?\n/);
@@ -830,13 +857,13 @@ function runPowerShellSpeech(
               : {}),
           });
           debugLogger.debug(
-            "Piper playback ready",
-            { durationMs, textLength: message.length },
+            "Readback WAV ready",
+            { backend: label, durationMs, textLength: message.length },
             "clipboard"
           );
         } else {
           killProcess(child, "SIGKILL");
-          finish({ success: false, backend: label, error: "piper_audio_duration_unavailable" });
+          finish({ success: false, backend: label, error: label + "_audio_duration_unavailable" });
         }
       }
       if (
@@ -870,7 +897,7 @@ function runPowerShellSpeech(
         child.stdin.write("play\n");
         child.stdin.end();
       } else {
-        child.stdin?.end(message);
+        child.stdin?.end(label === "openai" ? undefined : message);
       }
     } catch (error) {
       killProcess(child, "SIGKILL");
@@ -944,6 +971,49 @@ function speakWithPiper(message, options, timeoutMs) {
   );
 }
 
+async function speakWithOpenAI(message, options, timeoutMs, generation) {
+  const controller = new AbortController();
+  activeOpenAISynthesis.add(controller);
+  let wavPath;
+  try {
+    const { synthesizeOpenAIReadback } = require("./openaiReadback");
+    const wav = await synthesizeOpenAIReadback(message, {
+      apiKey: options.openAIKey,
+      voice: options.speakerKind === "claude-code" ? "cedar"
+        : options.speakerKind === "antigravity" ? "coral" : "marin",
+      speakerModel: options.speakerKind === "codex" ? options.speakerModel : undefined,
+      signal: controller.signal,
+      ...(timeoutMs === undefined ? {} : { timeoutMs: Math.min(timeoutMs, 25000) }),
+    });
+    if (generation !== speechQueueGeneration) return { success: true, skipped: true };
+    wavPath = createPreparedWavPath();
+    await fs.promises.writeFile(wavPath, wav, { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if (wavPath && error?.code !== "EEXIST") schedulePiperWavCleanup(wavPath);
+    if (generation !== speechQueueGeneration) return { success: true, skipped: true };
+    debugLogger.warn(
+      "OpenAI readback synthesis unavailable, using Piper",
+      { reason: /^openai_readback_[a-z_]+$/.test(error?.message) ? error.message : "local_error" },
+      "clipboard"
+    );
+    return null;
+  } finally {
+    activeOpenAISynthesis.delete(controller);
+  }
+
+  if (generation !== speechQueueGeneration) {
+    schedulePiperWavCleanup(wavPath);
+    return { success: true, skipped: true };
+  }
+  const script = buildWavPlaybackScript({
+    wavPath,
+    outputDevice: resolvePiperConfig(options).outputDevice,
+    volume: clampNumber(options.volume, 0, 100, 85),
+    parentPid: clampNumber(options.parentPid, 1, 2147483647, process.pid),
+  });
+  return runPowerShellSpeech(script, message, timeoutMs, "openai", wavPath);
+}
+
 async function speakTextNow(text, options = {}) {
   if (String(text ?? "").length > MAX_SPEECH_INPUT_CHARS) {
     return { success: false, error: "spoken_feedback_text_too_long" };
@@ -965,7 +1035,8 @@ async function speakTextNow(text, options = {}) {
   }
 
   const generation = speechQueueGeneration;
-  const backend = selectedSpeechBackend(options);
+  let backend = selectedSpeechBackend(options);
+  const usedBackends = new Set();
   const chunks = splitSpeechText(message);
   debugLogger.debug(
     "Spoken feedback queued for playback",
@@ -987,14 +1058,21 @@ async function speakTextNow(text, options = {}) {
       : backend === "sapi"
         ? estimatedSpeechMs
         : undefined;
-    const result =
+    let result;
+    if (backend === "openai") {
+      result = await speakWithOpenAI(chunk, options, timeoutMs, generation);
+      if (generation !== speechQueueGeneration) return { success: true, skipped: true };
+      if (!result) backend = "piper-only";
+    }
+    result ??=
       backend === "sapi"
         ? await speakWithSapi(chunk, options, timeoutMs)
         : await speakWithPiper(chunk, options, timeoutMs);
     if (generation !== speechQueueGeneration) return { success: true, skipped: true };
     if (!result.success || result.skipped) return result;
+    usedBackends.add(result.backend);
   }
-  return { success: true, backend: backend === "sapi" ? "sapi" : "piper" };
+  return { success: true, backend: [...usedBackends].join("+") };
 }
 
 // Final agent answers can arrive together (for example Hermes and Codex).

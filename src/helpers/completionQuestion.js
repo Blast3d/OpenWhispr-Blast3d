@@ -47,4 +47,28 @@ function completionQuestion(entry) {
   return { id: payload.call_id, text, prompt, count: args.questions.length };
 }
 
-module.exports = { completionQuestion };
+// The async question tool acknowledges receipt immediately. The answer chosen
+// in the client arrives later as its own user event, identified by call and index.
+function answeredCodexQuestion(entry) {
+  const message = entry?.payload?.message;
+  if (entry?.type !== "event_msg" || entry.payload.type !== "user_message" ||
+      typeof message !== "string" || message.length > 200000) return null;
+  const body = /^<send_user_message_question_reply>\s*([\s\S]+?)\s*<\/send_user_message_question_reply>$/u.exec(message.trim());
+  if (!body) return null;
+  try {
+    const answers = JSON.parse(body[1]);
+    // Automatic answer focus supports exactly one question in a card.
+    if (!Array.isArray(answers) || answers.length !== 1) return null;
+    const { questionItemId, question, answer } = answers[0];
+    if (typeof questionItemId !== "string" || typeof question !== "string" ||
+        !question.trim() || typeof answer !== "string" || !answer.trim()) return null;
+    const key = JSON.parse(questionItemId);
+    if (!Array.isArray(key) || key.length !== 3 || key[0] !== "request_user_input_async" ||
+        typeof key[1] !== "string" || !key[1] || key[1].length > 256 || key[2] !== 0) return null;
+    return { id: key[1], prompt: question.trim() };
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { completionQuestion, answeredCodexQuestion };

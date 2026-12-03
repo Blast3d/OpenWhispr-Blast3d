@@ -96,7 +96,18 @@
   .dashboard-orbit[data-phase="open"] .dashboard-card{pointer-events:auto;will-change:auto;}
   #dashboardStatus{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 36px);width:max-content;color:#b7cfe0;background:#07151ef2;border:1px solid #62b8f244;border-radius:10px;padding:9px 14px;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;text-align:center;}
   #dashboardStatus:empty{display:none;}
-  .dashboards-open .activity-panels,.dashboards-open .rail,.dashboards-open .controls-toggle{visibility:hidden;pointer-events:none;}
+  .dashboards-open .rail,.dashboards-open .controls-toggle{visibility:hidden;pointer-events:none;}
+  .dashboards-open:has(.activity-panel:not([hidden]) .activity-entry){--dashboard-text-gutter:clamp(190px,30vw,350px);}
+  .dashboards-open .dashboards-workspace{left:var(--dashboard-text-gutter,0px);top:var(--dashboard-text-band,0px);}
+  .dashboards-open .activity-panels{left:16px;top:76px;bottom:90px;width:calc(var(--dashboard-text-gutter,0px) - 28px);height:auto;flex-direction:column;gap:12px;overflow:auto;}
+  .dashboards-open .activity-panel{flex:1 1 0;min-height:64px;border:0;border-radius:0;background:none;box-shadow:none;}
+  .dashboards-open .activity-panel:not(:has(.activity-entry)),.dashboards-open .activity-head,.dashboards-open .activity-tools{display:none;}
+  .dashboards-open .activity-log{padding:0 4px;overscroll-behavior:auto;overflow-wrap:anywhere;text-shadow:0 1px 4px #000;}
+  .dashboards-open .activity-char{visibility:visible;}
+  @media(max-width:639px){
+    .dashboards-open:has(.activity-panel:not([hidden]) .activity-entry){--dashboard-text-gutter:0px;--dashboard-text-band:clamp(64px,20dvh,140px);}
+    .dashboards-open .activity-panels{top:62px;bottom:auto;width:calc(100vw - 32px);height:var(--dashboard-text-band,0px);}
+  }
   .activity-panels{top:max(8vh,78px);}
   @media(max-width:979px){.activity-panels{top:82px;}}
   @media(max-width:600px){.dashboard-card{padding:10px 12px;}.dashboard-name{font-size:11px;}.dashboard-action{font-size:9px;}.dashboard-card::after{right:10px;font-size:12px;}.workspace-tabs button{padding:8px 15px;}}
@@ -178,7 +189,7 @@
   <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboards</h1><p>Choose a dashboard · Esc to return</p></div>
   <p id="dashboardStatus" role="status" aria-live="polite"></p>
   <div class="dashboard-grid">
-    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Brain" aria-label="Open Brain dashboard in OpenWhispr"><span class="dashboard-name">Brain</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Memory" aria-label="Open Memory dashboard in OpenWhispr"><span class="dashboard-name">Memory</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in OpenWhispr"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in OpenWhispr"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in OpenWhispr"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in workspace ↗</span></button>
@@ -187,6 +198,7 @@
     <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in OpenWhispr"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in workspace ↗</span></button>
     <button type="button" class="dashboard-card" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description">Voice controls, readback, and app settings.</span><span class="dashboard-action">Open dashboard ↗</span></button>
     <button type="button" class="dashboard-card" id="teamMixCard" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix"><span class="dashboard-name">Team mix</span><span class="dashboard-description">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Open in workspace</span></button>
+    <button type="button" class="dashboard-card" data-workspace-dashboard="boise-drone-map" data-dashboard-title="Boise Drone Map" aria-label="Open the Boise Drone Leads Command Center"><span class="dashboard-name">Boise Drone Map</span><span class="dashboard-description">Boise Drone Leads Command Center.</span><span class="dashboard-action">Open in browser ↗</span></button>
   </div>
 </section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>

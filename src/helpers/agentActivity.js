@@ -29,9 +29,10 @@ class AgentActivity extends EventEmitter {
     return {
       sequence: this.sequence,
       entries: bounded.reverse(),
-      sessions: [...this.sessions.values()]
-        .reverse()
-        .map(({ entries: _entries, ...session }) => ({ ...session })),
+      sessions: [...this.sessions.values()].reverse().map(({ entries: _entries, ...session }) => ({
+        ...session,
+        ...(session.worker && { worker: { ...session.worker } }),
+      })),
       selectedSessionId: this.selectedSessionId,
       autoSelect: this.autoSelect,
     };
@@ -42,7 +43,7 @@ class AgentActivity extends EventEmitter {
     this.emit("changed", this.snapshot());
   }
 
-  upsert(sessionId, record, project = "") {
+  upsert(sessionId, record, project = "", worker) {
     if (
       !UUID.test(sessionId || "") ||
       !record ||
@@ -85,6 +86,7 @@ class AgentActivity extends EventEmitter {
         entries: new Map(),
       };
     session.updatedAt = timestamp;
+    if (worker) session.worker = worker;
     session.entries.set(record.id, {
       id: createHash("sha256").update(key).digest("hex").slice(0, 24),
       sessionId,
@@ -97,7 +99,9 @@ class AgentActivity extends EventEmitter {
     while (session.entries.size > 80) session.entries.delete(session.entries.keys().next().value);
     this.sessions.delete(sessionId);
     this.sessions.set(sessionId, session);
-    if (this.autoSelect) this.selectedSessionId = sessionId;
+    const selected = this.sessions.get(this.selectedSessionId);
+    if (this.autoSelect && (!worker?.restored || !selected || Date.parse(timestamp) >= Date.parse(selected.updatedAt)))
+      this.selectedSessionId = sessionId;
     while (this.sessions.size > 8) {
       const oldest = [...this.sessions.keys()].find((id) => id !== this.selectedSessionId);
       this.sessions.delete(oldest);

@@ -1,9 +1,11 @@
 ---
 name: openwhispr-api
-description: Use this skill when building integrations with the OpenWhispr REST API, calling OpenWhispr endpoints, managing notes/folders/transcriptions programmatically, accessing team-space content with workspace keys, or connecting to the OpenWhispr MCP server. Covers authentication, all V1 endpoints, spaces, pagination, rate limits, error handling, and the remote MCP server.
+description: "Guides integrations with the hosted cloud OpenWhispr REST API v1 and remote MCP server (api.openwhispr.com, workspace keys, cloud notes/folders/transcriptions). Not for: @openwhispr/cli commands (openwhispr-cli), Jacob's personal local Electron fork (C:\\Users\\jacob\\openwhispr), desktop IPC handlers, docked Control Panel, or hands-free dictation."
 ---
 
 # OpenWhispr API v1
+
+> **Scope guard:** Personal local Electron fork (`C:\Users\jacob\openwhispr`) ≠ hosted cloud OpenWhispr REST API. Apply this reference **only** when the task targets `api.openwhispr.com` or the remote MCP service; local Electron IPC, Control Panel, and `%APPDATA%\OpenWhispr-development\logs` belong to the repo's Electron skills.
 
 Use this reference when making requests to the OpenWhispr REST API. All endpoints are under the V1 path and require API key authentication.
 

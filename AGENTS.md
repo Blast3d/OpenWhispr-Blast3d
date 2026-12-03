@@ -1,5 +1,8 @@
 # Shared Agent Skills
 
+Every lead uses [the shared guidance for replies](docs/lead-responses.md) and
+the current fork documentation below, including outside Orchestrator runs.
+
 ## Incoming Relay requests
 
 For every Relay prompt, apply

@@ -170,13 +170,14 @@ test("piper config accepts an explicit output-device name", () => {
   );
 });
 
-test("Claude Code replies use the Claude voice and its helpers stay distinct from it", (t) => {
+test("lead replies select their own voices and helpers stay distinct across providers", (t) => {
   const fs = require("node:fs");
   const os = require("node:os");
   const path = require("node:path");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-claude-voice-"));
   const names = [
     "OPENWHISPR_CLAUDE_PIPER_VOICE",
+    "OPENWHISPR_ANTIGRAVITY_PIPER_VOICE",
     "OPENWHISPR_PIPER_VOICE",
     "OPENWHISPR_HELPER_PIPER_VOICE",
   ];
@@ -195,13 +196,16 @@ test("Claude Code replies use the Claude voice and its helpers stay distinct fro
     return file;
   };
   const claude = voice("en_US-ryan-high");
+  const antigravity = voice("en_US-ljspeech-high");
   const main = voice("en_GB-cori-high");
   const helper = voice("en_US-lessac-high");
   process.env.OPENWHISPR_CLAUDE_PIPER_VOICE = claude;
+  process.env.OPENWHISPR_ANTIGRAVITY_PIPER_VOICE = antigravity;
   process.env.OPENWHISPR_PIPER_VOICE = main;
   process.env.OPENWHISPR_HELPER_PIPER_VOICE = helper;
 
   assert.equal(resolvePiperConfig({ speakerKind: "claude-code" }).voicePath, claude);
+  assert.equal(resolvePiperConfig({ speakerKind: "antigravity" }).voicePath, antigravity);
   assert.equal(resolvePiperConfig({ speakerKind: "codex" }).voicePath, main);
   assert.equal(resolvePiperConfig().voicePath, main);
   assert.equal(
@@ -228,6 +232,11 @@ test("Claude Code replies use the Claude voice and its helpers stay distinct fro
     "the shared helper voice may not sound like any lead, Codex helpers included"
   );
 
+  process.env.OPENWHISPR_HELPER_PIPER_VOICE = antigravity;
+  assert.equal(isPiperAvailable({ piperPath: __filename, speakerRole: "helper" }), false);
+  assert.equal(resolvePiperConfig({ speakerKind: "antigravity", piperVoice: main }).voicePath, main);
+  fs.rmSync(`${antigravity}.json`);
+  assert.equal(resolvePiperConfig({ speakerKind: "antigravity" }).voicePath, main);
   fs.rmSync(`${claude}.json`);
   assert.equal(
     resolvePiperConfig({ speakerKind: "claude-code" }).voicePath,

@@ -1,5 +1,113 @@
 # OpenWhispr Agent Lessons
 
+## `tar@8` stream extraction and `node-gyp` compatibility on Windows, December 1, 2026
+
+- **Cue:** Upgrading `tar` from `7.x` to `8.x` to fix symlink/PAX CVEs throws `TypeError: extract needs input or file` in `.tar.bz2` JS fallbacks (`diarization.js`, `parakeet.js`, `scripts/download-sherpa-onnx.js`), or fails with `ERR_STREAM_PREMATURE_CLOSE` when piped directly from `unbzip2-stream`.
+- **Cause and fix:** `tar@8` removed the legacy Writable-stream return from `tar.x({ cwd })` and stops iterating as soon as it sees the two 512-byte EOF zero blocks, which destroys `unbzip2-stream` before trailing block padding finishes. Route all `.tar.bz2` JS fallbacks through `extractTarBz2Stream(archivePath, destDir)` in `src/helpers/systemTar.js` (`PassThrough` + non-destroying async iterator + EOF-padding drain). Keep direct `"tar": "^8.0.5"` in `dependencies` (zero production CVEs in `npm audit --omit=dev`), and do **not** add a global `"tar"` override in `package.json` while dev-only `node-gyp@12.4.0` still calls stream-mode `tar.extract()` in `node_modules/node-gyp/lib/install.js:234`.
+- **Evidence:** Verified on Node v24.22.1 Windows via `test/helpers/diarizationExtract.test.js` and `test/scripts/downloadSherpaOnnx.test.js` (both valid `.tar.bz2` extraction and corrupt archive rejection).
+
+## Clear control-panel `dragContents` on interrupted gestures and reset docked emulation on renderer crash, December 1, 2026
+
+- **Cue:** Closing or hiding VS Code mid-drag leaves pointer events misrouted into the docked Workspace child after reconnect, or a renderer crash (`render-process-gone`) leaves the replacement docked control panel at the wrong layout scale.
+- **Cause and fix:** `src/helpers/controlPanelSurface.js` cleared `dragContents` only on `pointer/up` with `buttons === 0`, not in `onDetach`, the 10-second idle timer, or a failed `sendCommand` on `pointer/down`. Clear `dragContents` in `onDetach` and the idle-timer callback (leave `releaseInput()` untouched so mid-drag wheel events over another view preserve the active drag) and restore prior drag/keyboard state if `sendCommand` rejects. Also invoke `clearDockedViewport(this.window)` on `render-process-gone` so `setDockedViewport()` does not early-return on a stale `{ width, height, scale }` cache entry after Chromium replaces the crashed renderer.
+- **Evidence:** Covered by regression tests in `test/helpers/controlPanelSurface.test.js` and `test/helpers/workspaceDashboards.test.js`.
+
+## Check the Workspace pixels in the docked control panel
+
+The VS Code stage can fill its editor while the captured app still has an
+ultrawide desktop layout. Compare the stage, the panel document's CSS viewport
+and a far-corner pixel after a splitter move. Hidden-window device emulation
+needs a capture rectangle that fits the native compositor. Parent pointer
+coordinates use the emulation scale, while the separately captured Workspace
+child keeps its own zoom and bounds. The Electron regression exercises both
+targets at 125% zoom and checks the desktop's original geometry on restore.
+
+The sidebar and header can render even when the Workspace area is empty.
+Electron paints the dashboard in a separate `WebContentsView`. Capture the
+loaded child at its native bounds and route clicks using those same bounds.
+On Windows, applying `backgroundThrottling = false` after the child loads
+lets it paint while the desktop window is hidden. The regression in
+`test/helpers/workspaceControlPanelRendering.test.js` samples both sides of
+the boundary and checks typing, scrolling and overlay dismissal in Electron.
+
+On November 30, 2026 a missed frame request made the VS Code tab erase its
+last image and ask the user to start OpenWhispr. A direct check of the running
+app returned 60 consecutive frames. Check the frame route separately from the
+tab, then simulate a timeout between two identical frames. The tab must keep
+the image visible, suspend input, and resume even if the pixels have not changed.
+`test/vscode-visualizer/controlPanelTab.test.js` covers that sequence and a
+sustained disconnect. The Electron webview fixture checks visibility and input.
+
+Closing a previously visible Windows panel is a separate case. A Workspace
+page first loaded or reloaded in that hidden window could hang its child
+capture while OpenWhispr still answered health checks. Workspace now moves
+the same view to a never-shown Electron `BaseWindow` while the desktop is
+hidden or minimized and returns it when the panel reopens. Exercise a new
+dashboard navigation after close, check changed child pixels and typing, and
+confirm that reopening the desktop preserves the edited page. The native
+close-to-tray case in `workspaceControlPanelRendering.test.js` covers this.
+
+## Check the full activity entry after the visualizer switches to Dashboards
+
+On November 30, 2026 the Dashboards layout hid the activity log, while the
+first 24 characters that took part in the glyph flight stayed visible. Hiding
+the card header and border while leaving its original log visible preserves
+the full entry. In a narrow editor, check the rendered last word after the
+animation and scroll to the final character of a long entry. Checking only
+the DOM text misses inherited visibility. The isolated Electron check exercised
+both 691- and 320-pixel layouts, and the installed VS Code extension wrapped
+two complete fixture messages at 423 pixels.
+
+## Check both places Antigravity stores a tool's display
+
+Antigravity for VS Code 1.13 can leave the SQLite `render_info` column empty
+while writing a public `Step.generic.result.step_render_info` inside the
+step payload. In a read-only sample of 32 tool steps, 27 had a visible embedded
+display. Read only that typed display, honor its hidden flag and test with a
+hidden row and an oversized row alongside a visible one. When restoring the
+card, use the tool's own timestamp and leave past final answers silent.
+
+The dispatcher can also finish a buffered worker with zero stream events
+and a progress file that still says `waiting`. Use the verified task outcome
+to settle its card and return its robot. A read-only check after restarting
+OpenWhispr found the completed Codex, Claude and Grok workers from the same
+Antigravity-led run. Test this case with helper speech turned off as well.
+
+## Wire Antigravity completed replies to Piper readback, not only the visualizer, November 28, 2026
+
+- **Cue:** Antigravity finishes a turn in Desktop or VS Code and OpenWhispr plays
+  no Piper readback despite hands-free response readback being on.
+- **Cause and fix:** `antigravityActivityWatcher.js` only updated
+  `antigravityActivity` for the visualizer, rejected Antigravity Desktop root
+  conversations (`trajectory_meta.source === 1`, accepting only VS Code
+  `source === 22`), and had no `antigravity-response-ready` channel registered in
+  `handsFreeSession.js`, `readbackArchive.js`, `preload.js`, or
+  `useAudioRecording.js`. Accept root `source` `1` and `22` (still rejecting
+  `parent_references > 0` and other sources), classify `step_type === 15` as
+  `"final"` only when `status === 3` (`DONE`) and `PlannerResponse` has public
+  field `1` with no `tool_calls` field `7`, baseline existing finished steps on
+  startup, and broadcast each newly completed final reply once on
+  `antigravity-response-ready`.
+- **Evidence:** live SQLite inspection of Desktop (`source = 1`) and VS Code
+  (`source = 22`) conversation DBs confirmed mid-turn steps carry repeated field
+  `7` while final user-facing replies finish at `status = 3` without field `7`;
+  `agentActivity.test.js`, `agentActivityWatchers.test.js`,
+  `handsFreeSession.test.js`, `pushedReadback.test.js`, and `npm run typecheck`
+  pass. The running dev app was not restarted yet, so live Piper playback after
+  restart remains user-verified.
+- **Next time:** when adding a new chat target, check both visualizer activity
+  and the `RESPONSE_CHANNELS` -> `preload.js` -> `useAudioRecording.js` Piper
+  readback path; never assume visualizer ingestion triggers spoken readback.
+
+## Check the foreground window on a spoken Notepad switch, November 28, 2026
+
+The command log showed “Auto-send target set to Notepad” with no Notepad window
+open. The handler had saved the executable name and returned before opening it.
+Use the Windows system launcher for a closed Notepad, then verify the foreground
+handle and executable using the native helper in detect-only mode. A desktop
+probe opened Notepad from closed and a second switch reused the same handle.
+`test/helpers/spokenTargetSwitch.test.js` also checks the failed-focus response.
+
 ## Identify composer ownership and worker transports explicitly, November 12, 2026
 
 - **Cue:** Codex paste cannot focus an open composer, or orchestration workers
@@ -19,6 +127,16 @@
   verification succeeded. A new spoken dictation/paste remains unverified.
 - **Next time:** trace the actual producer transport and accessible owner before
   changing timing, title matching, or private-event filters.
+
+On November 29, a live focus check with both Antigravity apps running confirmed
+that the VS Code extension exposes its “Message input” as a UI Automation
+`ComboBox` inside `antigravity.agentSidePanelInputBox`. Its webview belongs to
+`google.google-antigravity`. A later dictation reached this window but stopped
+with `composer_not_found`. Windows' control view omitted the composer group.
+In the raw view its ID was five ancestors above the input and the extension URL
+was 25 ancestors up. Use the raw view for this target. The corrected selector
+found one live input in a read-only check. `clipboardComposerOwnership.test.js`
+covers that tree shape, foreign webviews and fields outside the composer.
 
 ## Frame worker lanes, not momentary positions, and keep a speaker's stop collision-safe, November 12, 2026
 
@@ -825,6 +943,12 @@ These are source/fixture/browser findings, not live voice or meeting sign-off.
   instructions. Preserve the specific error, log the failure reason, and direct
   the user to `command switch to Codex` when returning to chat. Evidence:
   `audioManagerPasteErrors.test.js` and `clipboardCodexQuestion.test.js`.
+- **An on-screen answer ends its automatic question route.** A failed question
+  probe kept blocking dictation after the user answered in the Codex UI. The
+  async tool receipt arrives before the answer. Match the later user answer
+  event to the owning session, call ID and prompt, including the client's
+  trailing newline. Preserve the hold while the question is pending. The two
+  recorded Outlook question replies exercise this distinction.
 
 - [User manual](USER_MANUAL.md): operating instructions and Home/Away/Discord
   setup; use it before treating intended behavior as a new bug.

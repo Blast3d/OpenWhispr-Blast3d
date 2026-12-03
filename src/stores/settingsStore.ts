@@ -12,6 +12,7 @@ import type {
   SelfHostedType,
 } from "../types/electron";
 import type { CalendarAccount } from "../types/calendar";
+import type { ReadbackVoiceProvider } from "../types/handsFree";
 import { PROMPT_KIND_LIST, type PromptKind } from "../config/prompts/registry";
 import { sweepRetiredPromptOverrides } from "../config/retiredPrompts";
 import { sweepRetiredCloudModelSelections } from "../config/retiredCloudModels";
@@ -231,6 +232,10 @@ function readStringArray(key: string, fallback: string[]): string[] {
 
 type MicrophoneSelectionMode = "system" | "built-in" | "specific";
 export type AudioProfile = "custom" | "home" | "away";
+
+function normalizeReadbackVoiceProvider(value: string): ReadbackVoiceProvider {
+  return value === "openai" ? "openai" : "piper";
+}
 
 function migrateMicrophoneSelectionMode() {
   if (!isBrowser) return;
@@ -902,6 +907,7 @@ export interface SettingsState
   alwaysListeningDictation: boolean;
   spokenFeedbackEnabled: boolean;
   responseReadbackEnabled: boolean;
+  readbackVoiceProvider: ReadbackVoiceProvider;
   questionReadbackEnabled: boolean;
   autoFocusQuestions: boolean;
   discordReadbackEnabled: boolean;
@@ -1222,6 +1228,7 @@ export interface SettingsState
   setAlwaysListeningDictation: (value: boolean) => void;
   setSpokenFeedbackEnabled: (value: boolean) => void;
   setResponseReadbackEnabled: (value: boolean) => void;
+  setReadbackVoiceProvider: (value: ReadbackVoiceProvider) => void;
   setQuestionReadbackEnabled: (value: boolean) => void;
   setAutoFocusQuestions: (value: boolean) => void;
   setDiscordReadbackEnabled: (value: boolean) => void;
@@ -1700,6 +1707,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   alwaysListeningDictation: readBoolean("alwaysListeningDictation", false),
   spokenFeedbackEnabled: readBoolean("spokenFeedbackEnabled", true),
   responseReadbackEnabled: readBoolean("responseReadbackEnabled", true),
+  readbackVoiceProvider: normalizeReadbackVoiceProvider(
+    readString("readbackVoiceProvider", "piper")
+  ),
   questionReadbackEnabled: readBoolean("questionReadbackEnabled", true),
   autoFocusQuestions: readBoolean("autoFocusQuestions", true),
   discordReadbackEnabled: readBoolean("discordReadbackEnabled", false),
@@ -2559,6 +2569,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setAlwaysListeningDictation: createBooleanSetter("alwaysListeningDictation"),
   setSpokenFeedbackEnabled: createBooleanSetter("spokenFeedbackEnabled"),
   setResponseReadbackEnabled: createBooleanSetter("responseReadbackEnabled"),
+  setReadbackVoiceProvider: (value) => {
+    const provider = normalizeReadbackVoiceProvider(value);
+    if (isBrowser) localStorage.setItem("readbackVoiceProvider", provider);
+    set({ readbackVoiceProvider: provider });
+  },
   setQuestionReadbackEnabled: createBooleanSetter("questionReadbackEnabled"),
   setAutoFocusQuestions: createBooleanSetter("autoFocusQuestions"),
   setDiscordReadbackEnabled: createBooleanSetter("discordReadbackEnabled"),
@@ -3697,7 +3712,9 @@ export async function initializeSettings(): Promise<void> {
       return;
 
     let value: unknown;
-    if (BOOLEAN_SETTINGS.has(key)) {
+    if (key === "readbackVoiceProvider") {
+      value = normalizeReadbackVoiceProvider(newValue);
+    } else if (BOOLEAN_SETTINGS.has(key)) {
       value = newValue === "true";
     } else if (ARRAY_SETTINGS.has(key)) {
       try {

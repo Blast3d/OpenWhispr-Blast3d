@@ -87,6 +87,7 @@ function harness({ helpersEnabled = false, realDelivery = false } = {}) {
     path,
     "./debugLogger": { debug() {}, info() {}, warn() {} },
     "./completionQuestion": require("../../src/helpers/completionQuestion"),
+    "./handsFreeSession": { handsFreeSession: session },
     "./windowBroadcast": realDelivery ? broadcaster.exports : {
       broadcastToWindows: (channel, payload) => events.push({ channel, ...payload }),
     },
@@ -153,6 +154,48 @@ test("Codex completion split across writes is read exactly once", () => {
   );
   h.append("");
   assert.equal(h.events.length, 1);
+});
+
+test("only a fresh matching Astra turn on a verified parent session carries a model", () => {
+  const h = harness();
+  const turnId = "12345678-1234-4234-8234-123456789abc";
+  const stamp = new Date(HELPER_NOW - 4000).toISOString();
+  const record = (type, payload) => JSON.stringify({ timestamp: stamp, type, payload }) + "\n";
+  const start = (id = turnId) => record("event_msg", {
+    type: "task_started", turn_id: id, started_at: HELPER_NOW / 1000 - 5,
+  });
+  const context = (model, id = turnId) => record("turn_context", { turn_id: id, model });
+  const end = (id = turnId) => record("event_msg", {
+    type: "task_complete", turn_id: id, started_at: HELPER_NOW / 1000 - 5,
+    completed_at: HELPER_NOW / 1000 - 4, last_agent_message: "A readable reply.",
+  });
+  // Sessions can start their first turn in the same second as the header.
+  const header = sessionMeta({ id: "parent", source: "vscode", timestamp: new Date(HELPER_NOW - 4801).toISOString() });
+  h.write(header, "model.jsonl");
+  h.append(start() + context("gpt-6.2-astra") + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, "gpt-6.2-astra");
+  h.append(start() + context("gpt-6-astra") + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, "gpt-6-astra");
+  h.append(start() + context("gpt-6.2-sol") + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, undefined);
+  h.append(start() + context("gpt-6.2-astra", "87654321-4321-4321-8321-cba987654321") + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, undefined);
+  h.append(context("gpt-6.2-astra") + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, undefined);
+  h.append(start() + context("gpt-6.2-astra") + context("gpt-6.2-sol") + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, undefined);
+  h.append(start() + context("gpt-6.2-astra") + sessionMeta({ id: "copied" }) + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, undefined);
+  h.append(record("event_msg", { type: "user_message", message: "New turn" }) + start() + context("gpt-6-astra") + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, "gpt-6-astra");
+  h.append(start() + context("gpt-6.2-astra"), "model.jsonl");
+  h.write("", "model.jsonl");
+  h.append(header + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, undefined);
+  h.watcher.stop();
+  h.append(start() + context("gpt-6.2-astra"), "model.jsonl");
+  h.append(end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, undefined);
 });
 
 test("a valid JSON object waits for the JSONL newline before delivery", () => {
@@ -513,6 +556,30 @@ test("fresh public questions reach local readback with their raw prompt and choi
   assert.equal(h.events[0].questionCount, 1);
   h.write(sessionMeta(helperMeta()), "helper.jsonl");
   h.append(questionCall(), "helper.jsonl");
+  assert.equal(h.events.length, 1);
+});
+
+test("only an on-screen answer matching the session, question ID and prompt releases the question", () => {
+  const h = harness({ realDelivery: true });
+  h.write(sessionMeta(questionOwner()));
+  h.append(questionCall("q-1"));
+  const item = h.session.items[0];
+  const answer = (id, prompt) => JSON.stringify({
+    type: "event_msg", timestamp: new Date(HELPER_NOW).toISOString(),
+    payload: { type: "user_message", message: "<send_user_message_question_reply>\n" +
+      JSON.stringify([{ questionItemId: JSON.stringify(["request_user_input_async", id, 0]),
+        question: prompt, answer: "B" }]) + "\n</send_user_message_question_reply>\n" },
+  }) + "\n";
+  const prompt = "Choose the destination";
+  h.append(answer("q-2", prompt));
+  h.append(answer("q-1", "A different question"));
+  h.write(sessionMeta(questionOwner({ id: "other" })), "other.jsonl");
+  h.append(answer("q-1", prompt), "other.jsonl");
+  assert.equal(item.questionAnswered, undefined);
+  const reply = answer("q-1", prompt);
+  h.append(reply.slice(0, 64));
+  h.append(reply.slice(64));
+  assert.equal(item.questionAnswered, true);
   assert.equal(h.events.length, 1);
 });
 

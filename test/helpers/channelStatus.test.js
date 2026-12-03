@@ -1,7 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { describeCurrentChannel, describeCurrentChannelFromEnv } = require("../../src/helpers/channelStatus");
+const {
+  describeCurrentChannel,
+  describeCurrentChannelFromEnv,
+} = require("../../src/helpers/channelStatus");
 
 test("reports no target when auto-send is off", () => {
   assert.deepEqual(describeCurrentChannel({ autoSubmitEnabled: "false" }), {
@@ -91,9 +94,24 @@ test("names the Orchestrator target without a window executable", () => {
   );
 });
 
-test("names the Relay target without a window executable", () => {
+test("names Cogo while retaining the saved Relay target without an executable", () => {
+  assert.deepEqual(describeCurrentChannel({ autoSubmitEnabled: "true", mode: "relay", exes: [] }), {
+    kind: "relay",
+    spoken: "You're sending to Cogo.",
+  });
+});
+
+test("names Antigravity when antigravity.exe is selected", () => {
   assert.deepEqual(
-    describeCurrentChannel({ autoSubmitEnabled: "true", mode: "relay", exes: [] }),
-    { kind: "relay", spoken: "You're sending to Relay." }
+    describeCurrentChannel({
+      autoSubmitEnabled: "true",
+      mode: "",
+      exes: ["antigravity.exe"],
+    }),
+    { kind: "antigravity", spoken: "You're in Antigravity desktop." }
+  );
+  assert.deepEqual(
+    describeCurrentChannel({ autoSubmitEnabled: "true", mode: "vscode-antigravity", exes: ["code.exe"] }),
+    { kind: "vscode-antigravity", spoken: "You're in Antigravity in VS Code." }
   );
 });

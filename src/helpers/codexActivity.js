@@ -161,7 +161,10 @@ class CodexActivity extends EventEmitter {
     return {
       sequence: this.sequence,
       entries,
-      sessions: [...this.sessions.values()].reverse().map((session) => ({ ...session })),
+      sessions: [...this.sessions.values()].reverse().map((session) => ({
+        ...session,
+        ...(session.worker && { worker: { ...session.worker } }),
+      })),
       selectedSessionId: this.selectedSessionId,
       autoSelect: this.autoSelect,
     };
@@ -202,7 +205,7 @@ class CodexActivity extends EventEmitter {
     this.emit("changed", this.snapshot());
   }
 
-  upsertWorker(sessionId, record, project = "") {
+  upsertWorker(sessionId, record, project = "", worker) {
     if (
       !/^orchestrator\.[a-f\d]{32}$/.test(sessionId || "") ||
       !["worker-status", "worker-answer"].includes(record?.id) ||
@@ -229,6 +232,7 @@ class CodexActivity extends EventEmitter {
       label: `Codex · ${location}`,
       project: location,
       updatedAt: record.timestamp,
+      ...(worker && { worker }),
     });
     const entries = this.workerEntries.get(sessionId) || new Map();
     entries.set(record.id, {
@@ -241,7 +245,9 @@ class CodexActivity extends EventEmitter {
     });
     this.workerEntries.set(sessionId, entries);
     this.trimSessions();
-    if (this.autoSelect && this.selectedSessionId !== sessionId) {
+    const selected = this.sessions.get(this.selectedSessionId);
+    if (this.autoSelect && this.selectedSessionId !== sessionId &&
+        (!worker?.restored || !selected || Date.parse(record.timestamp) >= Date.parse(selected.updatedAt))) {
       this.selectedSessionId = sessionId;
       this.entries = [];
     }

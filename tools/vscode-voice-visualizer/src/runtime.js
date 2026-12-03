@@ -8,6 +8,7 @@ const { FeedState } = require("./feedState");
 const { BridgeHost } = require("./bridgeHost");
 const { buildWebviewHtml, buildErrorHtml } = require("./webviewHtml");
 const { createOpenVRLauncher, OPEN_VR_ERROR } = require("./openVR");
+const { ControlPanelTab, CONTROL_PANEL_VIEW_TYPE, isDockedWorkspace } = require("./controlPanelTab");
 const manifest = require("../api-manifest.json");
 
 const PANEL_VIEW_TYPE = "openwhispr.voiceVisualizer";
@@ -29,6 +30,8 @@ class Runtime {
     this.state = null;
     this.host = null;
     this.panel = null;
+    this.controlPanel = null;
+    this.workspaceNavigation = null;
     this.attachments = new Set();
     this.shimSource = fs.readFileSync(
       path.join(context.extensionPath, "webview", "shim.js"),
@@ -83,7 +86,15 @@ class Runtime {
     const { FeedClient: Client, FeedState: State, BridgeHost: Host } = this.deps;
     this.client = new Client({ linkFile: this.linkFile(), logger: this.logger });
     this.state = new State();
-    this.host = new Host({ client: this.client, state: this.state, manifest, logger: this.logger, openVR: () => this.openVR() });
+    this.host = new Host({
+      client: this.client, state: this.state, manifest, logger: this.logger,
+      openVR: () => this.openVR(),
+      openDockedWorkspace: (id) => this.openDockedWorkspace(id),
+      openDashboard: () => {
+        this.openControlPanel();
+        return { success: true };
+      },
+    });
     this.client.on("state", () => this.updateStatus());
     void this.client.start();
     return this.host;
@@ -161,6 +172,68 @@ class Runtime {
     if (previous && previous !== panel) previous.dispose();
   }
 
+  openControlPanel() {
+    if (this.controlPanel) {
+      this.controlPanel.panel.reveal();
+      return;
+    }
+    const panel = this.vscode.window.createWebviewPanel(
+      CONTROL_PANEL_VIEW_TYPE, "OpenWhispr Control Panel", this.vscode.ViewColumn.Beside,
+      { enableScripts: true, localResourceRoots: [] }
+    );
+    this.adoptControlPanel(panel);
+  }
+
+  async openDockedWorkspace(id) {
+    if (!isDockedWorkspace(id)) throw new Error("Unknown OpenWhispr workspace.");
+    this.openControlPanel();
+    // A cold Workspace load can take seconds. Send the newest selection immediately. Its
+    // request must also survive the frame poll restarting when the webview initially reports ready.
+    this.workspaceNavigation?.abort();
+    const navigation = new AbortController();
+    this.workspaceNavigation = navigation;
+    const client = new this.deps.FeedClient({ linkFile: this.controlPanel.linkFile() });
+    client.controller = navigation;
+    try {
+      const result = await client.request(client.readLink(), "POST", "/v1/control-panel/workspace", {
+        body: { id }, timeoutMs: 30000,
+      });
+      if (result?.success !== true) throw new Error("OpenWhispr could not open the workspace.");
+      return { success: !navigation.signal.aborted };
+    } catch (error) {
+      if (navigation.signal.aborted) return { success: false };
+      throw error;
+    } finally {
+      if (this.workspaceNavigation === navigation) this.workspaceNavigation = null;
+    }
+  }
+
+  async handleWorkspaceUri(uri) {
+    const prefix = "/workspace/";
+    if (uri.scheme !== "vscode" || uri.authority !== "local-openwhispr.openwhispr-voice-visualizer" ||
+        uri.query || uri.fragment || !uri.path?.startsWith(prefix)) return;
+    const id = uri.path.slice(prefix.length);
+    if (!isDockedWorkspace(id)) return;
+    try {
+      await this.openDockedWorkspace(id);
+    } catch (error) {
+      this.logger.warn("Could not open the docked workspace", { id, code: error.code });
+      void this.vscode.window.showErrorMessage("OpenWhispr could not open the requested workspace in VS Code.");
+    }
+  }
+
+  adoptControlPanel(panel) {
+    this.controlPanel?.panel.dispose();
+    panel.iconPath = this.vscode.Uri.joinPath(this.context.extensionUri, "media", "icon.svg");
+    const tab = new ControlPanelTab(panel, this.context.extensionPath, () => this.linkFile(),
+      this.deps.FeedClient, this.logger, () => this.vscode.window.state?.focused === true);
+    this.controlPanel = tab;
+    panel.onDidDispose(() => {
+      tab.dispose();
+      if (this.controlPanel === tab) this.controlPanel = null;
+    });
+  }
+
   // --- side bar view ---------------------------------------------------------------------
 
   resolveSideBarView(view) {
@@ -201,7 +274,10 @@ class Runtime {
   }
 
   configurationChanged(event) {
-    if (event.affectsConfiguration(`${CONFIG_SECTION}.linkFile`)) void this.reconnect();
+    if (event.affectsConfiguration(`${CONFIG_SECTION}.linkFile`)) {
+      this.controlPanel?.reconnect();
+      void this.reconnect();
+    }
   }
 
   updateStatus() {
@@ -249,6 +325,8 @@ class Runtime {
   }
 
   dispose() {
+    this.workspaceNavigation?.abort();
+    this.controlPanel?.dispose();
     this.vrLauncher.dispose();
     void this.client?.stop();
     this.host?.dispose();
@@ -257,4 +335,4 @@ class Runtime {
   }
 }
 
-module.exports = { Runtime, PANEL_VIEW_TYPE, SIDEBAR_VIEW_ID, CONFIG_SECTION };
+module.exports = { Runtime, PANEL_VIEW_TYPE, SIDEBAR_VIEW_ID, CONTROL_PANEL_VIEW_TYPE, CONFIG_SECTION };

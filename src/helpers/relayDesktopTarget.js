@@ -1,4 +1,4 @@
-// Explicit Windows accessibility route to the currently selected Relay view.
+// Explicit Windows accessibility route to the currently selected Cogo view.
 // No ChatGPT API, credentials, mailbox replay, or background wake-up is involved.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -6,6 +6,7 @@ const { spawn } = require("node:child_process");
 const { randomUUID, createHash } = require("node:crypto");
 
 const REQUEST_ID = /^[a-zA-Z0-9_-]{8,128}$/;
+const DESKTOP_NAMES = new Set(["Cogo", "Relay"]);
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const TERMINAL = new Set(["submitted", "draft", "uncertain", "started"]);
 
@@ -50,26 +51,26 @@ function runDesktop(request) {
     };
     const timer = setTimeout(() => {
       child.kill();
-      finish(new Error("Relay UI operation timed out; check its composer before trying again."));
+      finish(new Error("Cogo UI operation timed out; check its composer before trying again."));
     }, 12_000);
     child.stdout.on("data", (data) => {
       stdout += data.toString("utf8");
       if (stdout.length > 32_768) {
         child.kill();
-        finish(new Error("Relay UI returned an invalid receipt."));
+        finish(new Error("Cogo UI returned an invalid receipt."));
       }
     });
     // Never include stderr, composer text, or transcript contents in a receipt.
     child.stderr.on("data", () => {});
     child.stdin.on("error", () => {});
-    child.on("error", () => finish(new Error("Relay accessibility helper could not start.")));
+    child.on("error", () => finish(new Error("Cogo accessibility helper could not start.")));
     child.on("close", (code) => {
       try {
         const result = JSON.parse(stdout);
         if (code !== 0 || !result || typeof result.status !== "string") throw new Error();
         finish(null, result);
       } catch {
-        finish(new Error("Relay UI returned no verified receipt; check the chat before retrying."));
+        finish(new Error("Cogo UI returned no verified receipt; check the chat before retrying."));
       }
     });
     child.stdin.end(JSON.stringify(request));
@@ -139,18 +140,17 @@ class RelayDesktopTarget {
 
   async bind() {
     if (this.platform !== "win32")
-      throw new Error("Relay desktop delivery currently requires Windows.");
-    if (this.stateError)
-      throw new Error("Relay delivery history needs review before another send.");
+      throw new Error("Cogo desktop delivery currently requires Windows.");
+    if (this.stateError) throw new Error("Cogo delivery history needs review before another send.");
     if (this.inflight.size)
-      throw new Error("Wait for the current Relay UI operation before changing its binding.");
+      throw new Error("Wait for the current Cogo UI operation before changing its binding.");
     const generation = ++this.selectionGeneration;
-    const result = await this.run({ action: "bind", expectedName: "Relay" });
+    const result = await this.run({ action: "bind", expectedName: "Cogo" });
     const b = result.binding;
     if (
       result.status !== "bound" ||
       !b ||
-      b.name !== "Relay" ||
+      !DESKTOP_NAMES.has(b.name) ||
       !Number.isSafeInteger(b.pid) ||
       !/^[0-9a-f]{1,16}$/.test(b.hwnd || "") ||
       !b.startedAt ||
@@ -159,11 +159,11 @@ class RelayDesktopTarget {
       !b.sendId
     ) {
       throw new Error(
-        "Open Relay in the ChatGPT desktop app with its Message composer visible, then select Relay again."
+        "Open Cogo in the ChatGPT desktop app with its Message composer visible, then select Cogo again."
       );
     }
     if (generation !== this.selectionGeneration || this.inflight.size)
-      throw new Error("Relay selection changed during binding. Select Relay again.");
+      throw new Error("Cogo selection changed during binding. Select Cogo again.");
     this.binding = b;
     return result;
   }
@@ -175,20 +175,20 @@ class RelayDesktopTarget {
 
   statusPhrase() {
     return this.binding
-      ? "Relay desktop chat is selected. UI submission does not confirm cloud receipt."
-      : "Open Relay in ChatGPT and select Relay again to bind its composer. Nothing is sent to the passive mailbox.";
+      ? `${this.binding.name} desktop chat is selected. UI submission does not confirm cloud receipt.`
+      : "Open Cogo in ChatGPT and select Cogo again to bind its composer. Nothing is sent to the passive mailbox.";
   }
 
   submit(text, requestId = randomUUID(), { send = true } = {}) {
     const body = typeof text === "string" ? text.trim() : "";
     const id = String(requestId);
     if (!body || body.length > 16_384 || !REQUEST_ID.test(id))
-      return Promise.reject(new Error("Invalid Relay dictation or request ID."));
+      return Promise.reject(new Error("Invalid Cogo dictation or request ID."));
     if (this.stateError)
-      return Promise.reject(new Error("Relay delivery history needs review before another send."));
+      return Promise.reject(new Error("Cogo delivery history needs review before another send."));
     if (!this.binding)
       return Promise.reject(
-        new Error("Open Relay in ChatGPT and select Relay again before dictating.")
+        new Error("Open Cogo in ChatGPT and select Cogo again before dictating.")
       );
     const bodyHash = hash(body);
     const binding = structuredClone(this.binding);
@@ -201,7 +201,7 @@ class RelayDesktopTarget {
         existing.send !== (send === true))
     ) {
       return Promise.reject(
-        new Error("This Relay request ID belongs to different text or a different chat binding.")
+        new Error("This Cogo request ID belongs to different text or a different chat binding.")
       );
     }
     const running = this.inflight.get(id);
@@ -212,24 +212,24 @@ class RelayDesktopTarget {
         running.send !== (send === true)
       ) {
         return Promise.reject(
-          new Error("This in-flight Relay request ID belongs to a different operation.")
+          new Error("This in-flight Cogo request ID belongs to a different operation.")
         );
       }
       return running.task;
     }
     if (existing && TERMINAL.has(existing.status))
-      return Promise.resolve(this.receipt(id, existing.status));
+      return Promise.resolve(this.receipt(id, existing.status, binding.name));
     if (!existing && Object.keys(this.entries).length >= 4096)
       return Promise.reject(
-        new Error("Relay delivery history is full; review it before sending more.")
+        new Error("Cogo delivery history is full; review it before sending more.")
       );
     const task = this.queue.then(async () => {
       if (!this.entries[id] && Object.keys(this.entries).length >= 4096)
-        throw new Error("Relay delivery history is full.");
+        throw new Error("Cogo delivery history is full.");
       if (this.binding !== null && hash(JSON.stringify(this.binding)) === bindingHash) {
         this.persist(id, { bodyHash, bindingHash, send: send === true, status: "started" });
       } else {
-        throw new Error("Relay selection changed before delivery started. Nothing was sent.");
+        throw new Error("Cogo selection changed before delivery started. Nothing was sent.");
       }
       let status = "uncertain";
       try {
@@ -255,7 +255,7 @@ class RelayDesktopTarget {
       } catch {
         status = "uncertain"; // Durable 'started' blocks automatic retry after restart.
       }
-      return this.receipt(id, status);
+      return this.receipt(id, status, binding.name);
     });
     this.queue = task.catch(() => {});
     this.inflight.set(id, { task, bodyHash, bindingHash, send: send === true });
@@ -263,15 +263,13 @@ class RelayDesktopTarget {
     return task;
   }
 
-  receipt(requestId, status) {
+  receipt(requestId, status, name) {
     const deliveryState = status === "started" ? "uncertain" : status;
     const messages = {
-      submitted: "Submitted in the Relay chat UI; cloud receipt is unconfirmed.",
-      draft: "Text is in Relay's composer. It has not been sent.",
-      blocked:
-        "Relay UI delivery was blocked before input. Open the selected Relay view, leave its composer empty, and try again.",
-      uncertain:
-        "Relay submission is uncertain. Check its composer/chat; this dictation will not be sent again automatically.",
+      submitted: `Submitted in the ${name} chat UI; cloud receipt is unconfirmed.`,
+      draft: `Text is in ${name}'s composer. It has not been sent.`,
+      blocked: `UI delivery was blocked before input. Open the selected ${name} view, leave its composer empty, and try again.`,
+      uncertain: `${name} submission is uncertain. Check its composer/chat; this dictation will not be sent again automatically.`,
     };
     return {
       success: deliveryState === "submitted" || deliveryState === "draft",

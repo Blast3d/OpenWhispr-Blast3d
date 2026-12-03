@@ -27,7 +27,12 @@ function pcmWave(durationMs) {
   return buffer;
 }
 
-function harness({ env = {}, existsSync = () => true } = {}) {
+function harness({
+  env = {},
+  existsSync = () => true,
+  synthesizeOpenAIReadback,
+  writeFile = async () => {},
+} = {}) {
   const children = [];
   const timers = new Map();
   const logs = [];
@@ -37,6 +42,8 @@ function harness({ env = {}, existsSync = () => true } = {}) {
     "node:crypto": require("node:crypto"),
     fs: {
       existsSync,
+      promises: { writeFile },
+      statSync: (file) => ({ isFile: () => existsSync(file) }),
       unlinkSync: (file) => unlinked.push(file),
     },
     os: { tmpdir: () => "test-temp" },
@@ -64,12 +71,13 @@ function harness({ env = {}, existsSync = () => true } = {}) {
       warn: (message, data) => logs.push({ message, ...data }),
     },
     "./speechTextSanitizer": { toSpokenText },
+    "./openaiReadback": { synthesizeOpenAIReadback },
   };
   const module = { exports: {} };
   vm.runInNewContext(
     fs.readFileSync(path.join(__dirname, "../../src/helpers/speechFeedback.js"), "utf8"),
     {
-      module, __dirname, Buffer,
+      module, __dirname, Buffer, AbortController,
       process: { platform: "win32", env, pid: 1 },
       require: (id) => {
         assert.ok(mocks[id], `Unexpected dependency ${id}`);
@@ -93,6 +101,129 @@ async function finishAll(h) {
     await flush();
   }
 }
+
+const openAIOptions = { backend: "openai", openAIKey: "synthetic", queue: true };
+
+test("OpenAI readback delivers its WAV to the selected output and publishes playback timing", async () => {
+  const wav = pcmWave(5000);
+  const writes = [];
+  const h = harness({
+    synthesizeOpenAIReadback: async (message, { apiKey, voice }) => {
+      assert.equal(message, "Cloud readback.");
+      assert.equal(apiKey, "synthetic");
+      assert.equal(voice, "cedar");
+      return wav;
+    },
+    writeFile: async (file, bytes, options) => writes.push({ file, bytes, options }),
+  });
+  const events = [];
+  h.speech.onSpeechPlayback((event) => events.push(event));
+  const pending = h.speech.speakText("Cloud readback.", {
+    ...openAIOptions,
+    speakerKind: "claude-code",
+    piperOutputDevice: "Operator's headset",
+  });
+  await flush();
+
+  assert.equal(h.children.length, 1);
+  const child = h.children[0];
+  assert.match(child.script, /\$outputDevice = 'Operator''s headset'/);
+  assert.match(child.script, /\[OpenWhisprWaveOut\]::Play\(\$wavPath, \$outputDevice,/);
+  assert.equal(child.text, undefined);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].bytes, wav);
+  assert.equal(writes[0].options.flag, "wx");
+
+  child.stdout.emit(
+    "data",
+    Buffer.from("OPENWHISPR_PIPER_READY:5000\nOPENWHISPR_PIPER_PLAYING\n")
+  );
+  assert.deepEqual(events.map((event) => event.type), ["ready", "playing"]);
+  assert.equal(events[0].wavPath, writes[0].file);
+  assert.equal(events[0].durationMs, 5000);
+  assert.equal(events[0].text, "Cloud readback.");
+  assert.equal(events[1].id, events[0].id);
+  child.finish();
+  assert.equal((await pending).backend, "openai");
+  assert.deepEqual(h.unlinked, [writes[0].file]);
+  assert.equal(events.at(-1).type, "ended");
+});
+
+test("missing credentials or failed OpenAI synthesis falls back once per readback", async () => {
+  for (const key of [undefined, "synthetic"]) {
+    let attempts = 0;
+    const h = harness({
+      synthesizeOpenAIReadback: async (_message, { apiKey }) => {
+        assert.equal(apiKey, key);
+        attempts++;
+        throw new Error(apiKey ? "openai_readback_api_error" : "openai_readback_missing_key");
+      },
+    });
+    const text = "The local voice reads this full response. ".repeat(100) + "This is the end.";
+    const pending = h.speech.speakText(text, { ...openAIOptions, openAIKey: key });
+    await finishAll(h);
+    assert.equal((await pending).backend, "piper");
+    assert.equal(attempts, 1, "no more cloud attempts after fallback");
+    assert.ok(h.children.length > 1);
+    assert.equal(h.children.map((child) => child.text).join(" "), toSpokenText(text));
+  }
+});
+
+test("OpenAI playback failure after speech starts never replays the clip locally", async () => {
+  const h = harness({ synthesizeOpenAIReadback: async () => pcmWave(5000) });
+  const pending = h.speech.speakText("Speak only once.", openAIOptions);
+  await flush();
+  const child = h.children[0];
+  child.stdout.emit(
+    "data",
+    Buffer.from("OPENWHISPR_PIPER_READY:5000\nOPENWHISPR_PIPER_PLAYING\n")
+  );
+  child.finish(1);
+  const result = await pending;
+  assert.equal(result.success, false);
+  assert.equal(result.backend, "openai");
+  assert.equal(h.children.length, 1);
+});
+
+test("stopping during OpenAI synthesis suppresses both playback and local fallback", async () => {
+  const synthesis = Promise.withResolvers();
+  let signal;
+  const h = harness({
+    synthesizeOpenAIReadback: (_message, options) => {
+      signal = options.signal;
+      return synthesis.promise;
+    },
+  });
+  const pending = h.speech.speakText("Cancel pending cloud synthesis.", openAIOptions);
+  await flush();
+
+  assert.equal(h.speech.stopSpeech().stopped, true);
+  assert.equal(signal.aborted, true);
+  synthesis.reject(new Error("openai_readback_cancelled"));
+  assert.equal((await pending).skipped, true);
+  assert.equal(h.children.length, 0);
+});
+
+test("stopping during OpenAI WAV write discards the file and suppresses playback", async () => {
+  const write = Promise.withResolvers();
+  let file;
+  const h = harness({
+    synthesizeOpenAIReadback: async () => pcmWave(5000),
+    writeFile: (name) => {
+      file = name;
+      return write.promise;
+    },
+  });
+  const pending = h.speech.speakText("Cancel pending cloud file.", openAIOptions);
+  await flush();
+
+  assert.ok(file);
+  assert.equal(h.speech.stopSpeech().stopped, true);
+  write.resolve();
+  assert.equal((await pending).skipped, true);
+  assert.equal(h.children.length, 0);
+  assert.deepEqual(h.unlinked, [file]);
+});
 
 test("visualizer follows actual Piper playback markers and cannot restart after cancellation", async () => {
   const h = harness();

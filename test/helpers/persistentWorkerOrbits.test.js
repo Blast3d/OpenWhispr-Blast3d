@@ -162,6 +162,67 @@ test('actual registry reuses clip-independent identities and distinct slots afte
   assert.notDeepEqual(a.root.position,b.root.position);
 });
 
+test('dispatch snapshots animate all four families independently of speech and card selection',()=>{
+  const h=harness(),names={codex:'Codex',claude:'Claude Code',gemini:'Antigravity',grok:'Grok'};
+  const jobs=Object.keys(names).map((provider,index)=>({provider,id:String(index+1).repeat(32),
+    status:'in_progress',startedAt:'2026-06-01T12:00:00Z',updatedAt:'2026-06-01T12:00:01Z'}));
+  function send(job,observedSince=Infinity){h.api.syncWorkers(job.provider,names[job.provider],[{worker:job}],observedSince);}
+  for(const job of jobs)send(job);
+  for(let frame=0;frame<90;frame++)h.step(.1);
+  assert.equal(h.api.helpers.length,4);assert.ok(h.api.helpers.every(item=>item.root.visible));
+  assert.equal(h.api.active,h.api.main);assert.equal(h.api.suppressMainSpeech,false);
+  const [codex,claude,gemini,grok]=h.api.helpers;
+  h.api.begin('helper','spoken',0,{id:'another-speaker'});const speaking=h.api.active;
+  send({...jobs[0],updatedAt:'2026-06-01T12:00:02Z'},0);h.step(.1);
+  assert.ok(codex.uniforms.uNucleusPulse.value>0);
+  send({...jobs[0],updatedAt:'2026-06-01T12:00:02Z'});h.step(1);
+  assert.equal(codex.uniforms.uNucleusPulse.value,0,'a duplicated snapshot cannot repeat a pulse');
+  assert.equal(h.api.active,speaking);
+  send({...jobs[1],status:'failed'});send({...jobs[2],status:'finished'});h.api.syncWorkers('grok','Grok',[],Infinity);
+  for(let frame=0;frame<700;frame++)h.step(.1);
+  assert.equal(codex.root.visible,true);assert.ok([claude,gemini,grok].every(item=>!item.root.visible));
+  send({...jobs[0],status:'finished'});h.step(62);
+  const fresh={...jobs[0],id:'f'.repeat(32)};
+  send(fresh);h.step(2);
+  assert.equal(h.api.helpers.length,5,'expired dispatch slots can be reused while spoken identities keep theirs');
+  assert.equal(h.api.helpers.filter(item=>item.id==='orchestrator:'+fresh.id&&item.root.visible).length,1);
+});
+
+test('first sight of a terminal job animates only an actual short live dispatch',()=>{
+  const h=harness(true),started='2026-10-01T00:00:00Z';
+  const job={provider:'grok',id:'a'.repeat(32),startedAt:started,updatedAt:started,status:'finished'};
+  const send=(worker,since)=>h.api.syncWorkers('grok','Grok',[{worker}],since);
+  send(job,Infinity);send({...job,restored:true},0);send(job,Date.parse(started)+1);
+  send({...job,provider:'codex'},0);send({...job,id:'nope'},0);
+  assert.equal(h.api.helpers.length,0,'old and invalid records do not spawn helpers');
+  send(job,Date.parse(started)-1);h.step(1);
+  assert.equal(h.api.helpers.length,1);assert.equal(h.api.helper.root.visible,true);
+  assert.equal(h.api.active,h.api.main);const deadline=h.api.helper.state.idleUntil;
+  for(let i=0;i<3;i++){send(job,0);h.step(10);}
+  assert.equal(h.api.helper.state.idleUntil,deadline);
+  h.step(31);assert.equal(h.api.helper.root.visible,false);
+});
+
+test('an active job restored on reconnect is visible without replaying a progress pulse',()=>{
+  const h=harness(),job={provider:'codex',id:'b'.repeat(32),status:'in_progress',restored:true};
+  h.api.syncWorkers('codex','Codex',[{worker:job}],0);h.step(.2);
+  assert.equal(h.api.helper.root.visible,true);assert.equal(h.api.helper.uniforms.uNucleusPulse.value,0);
+});
+
+test('a dispatcher readback speaks through its existing orbit and releases it after work and speech both end',()=>{
+  const h=harness(),job={id:'e'.repeat(32),provider:'claude',status:'in_progress',updatedAt:'2026-10-01T12:00:00Z'};
+  const sync=()=>h.api.syncWorkers('claude','Claude Code',[{worker:job}],Infinity);
+  const speak=()=>h.api.begin('helper','clip',0,{id:'orchestrator:'+job.id,name:'Claude Code'});
+  sync();h.step(2);const orbit=h.api.helper;
+  speak();assert.equal(h.api.active,orbit);h.api.end();h.step(120);
+  assert.equal(orbit.root.visible,true,'ongoing work outlasts an earlier readback');
+  speak();job.status='finished';sync();h.step(120);
+  assert.equal(orbit.root.visible,true);assert.equal(orbit.state.idleUntil,null,'speaking holds a finished job in orbit');
+  h.api.end();h.step(61.2);assert.equal(orbit.root.visible,false);
+  speak();h.step(2);assert.equal(h.api.active,orbit);assert.equal(h.api.helpers.length,1);
+  h.api.end();h.step(61.2);assert.equal(orbit.root.visible,false);
+});
+
 test('legacy packets share one stable unknown worker across different utterances',()=>{
   const h=harness();for(let i=0;i<50;i++){h.api.begin('helper',i);h.step(.03);h.api.end();}
   assert.equal(h.api.helpers.length,1);assert.equal(h.api.helper.id,'helper:unknown');h.step(10);

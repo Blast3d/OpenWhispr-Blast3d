@@ -31,6 +31,50 @@ test("routing retains the captured editor even when another Code window is first
   assert.equal(await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("0xc003"), "C003");
 });
 
+test("Notepad readiness verifies both the foreground window and executable without pasting", async () => {
+  const manager = createManager();
+  manager.pasteQueue = Promise.resolve();
+  manager._getConfiguredWindowsAutoSubmitTargetExes = () => ["notepad.exe"];
+  manager.resolveWindowsConfiguredAutoSubmitTargetWindow = async () => "00A001";
+  manager.resolveWindowsFastPasteBinary = () => "helper.exe";
+  let detected;
+  manager._runWindowsLookup = async (_binary, args) => {
+    assert.deepEqual(args, ["--detect-only", "--restore-window", "a001"]);
+    return detected;
+  };
+  for (const [output, expected] of [
+    ["TARGET 0000A001\nEXE_NAME Notepad.exe\n", true],
+    ["TARGET B002\nEXE_NAME Notepad.exe\n", false],
+    ["TARGET A001\nEXE_NAME Code.exe\n", false],
+    [null, false],
+  ]) {
+    detected = output;
+    assert.equal(await manager.focusWindowsNotepad(), expected);
+  }
+});
+
+test("Antigravity readiness verifies both the foreground window and executable without pasting", async () => {
+  const manager = createManager();
+  manager.pasteQueue = Promise.resolve();
+  manager._getConfiguredWindowsAutoSubmitTargetExes = () => ["antigravity.exe"];
+  manager.resolveWindowsConfiguredAutoSubmitTargetWindow = async () => "00A001";
+  manager.resolveWindowsFastPasteBinary = () => "helper.exe";
+  let detected;
+  manager._runWindowsLookup = async (_binary, args) => {
+    assert.deepEqual(args, ["--detect-only", "--restore-window", "a001"]);
+    return detected;
+  };
+  for (const [output, expected] of [
+    ["TARGET 0000A001\nEXE_NAME Antigravity.exe\n", true],
+    ["TARGET B002\nEXE_NAME Antigravity.exe\n", false],
+    ["TARGET A001\nEXE_NAME Code.exe\n", false],
+    [null, false],
+  ]) {
+    detected = output;
+    assert.equal(await manager.focusWindowsAntigravity(), expected);
+  }
+});
+
 test("routing matches padded, prefixed and full-width captured handles without losing precision", async () => {
   const manager = createManager();
   manager._findWindowsTargetWindowsByExe = async () => [
@@ -56,6 +100,28 @@ test("routing matches padded, prefixed and full-width captured handles without l
   assert.equal(
     await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("0xFFFFFFFFFFFFFFFE"),
     "FFFFFFFFFFFFFFFE"
+  );
+});
+
+test("a selected Notepad cannot fall back to pasting into the captured editor", async () => {
+  const manager = createManager(() => assert.fail("a missing Notepad must not send input"));
+  manager._getConfiguredWindowsAutoSubmitTargetExes = () => ["notepad.exe"];
+  manager.resolveWindowsFastPasteBinary = () => null;
+  manager._shouldAutoSubmitWindowsTarget = async () => ({ enabled: false, exeName: "Code.exe" });
+  await assert.rejects(
+    manager.pasteWindows(null, { targetWindow: "A001" }),
+    /Notepad is unavailable/
+  );
+});
+
+test("a selected Antigravity target cannot fall back to pasting into another window", async () => {
+  const manager = createManager(() => assert.fail("a missing Antigravity must not send input"));
+  manager._getConfiguredWindowsAutoSubmitTargetExes = () => ["antigravity.exe"];
+  manager.resolveWindowsFastPasteBinary = () => null;
+  manager._shouldAutoSubmitWindowsTarget = async () => ({ enabled: false, exeName: "Code.exe" });
+  await assert.rejects(
+    manager.pasteWindows(null, { targetWindow: "A001" }),
+    /Antigravity is unavailable/
   );
 });
 
@@ -387,7 +453,7 @@ function chatHarness({ mode = "vscode-codex-chat", enter = true } = {}) {
   return { manager, calls };
 }
 
-for (const mode of ["vscode-codex-chat", "vscode-claude-code"]) {
+for (const mode of ["vscode-codex-chat", "vscode-claude-code", "vscode-antigravity"]) {
   test(`${mode}: an Agents window miss retries the editor and sends only there`, async () => {
     const { manager, calls } = chatHarness({ mode });
     await manager.pasteWindows(null, { targetWindow: "A001" });
@@ -411,6 +477,86 @@ test("a valid captured composer avoids focusing any other window", async () => {
   ]);
 });
 
+test("Antigravity verifies the editor and its composer after a foreground miss", async () => {
+  for (const restored of [false, true]) {
+    const { manager, calls } = chatHarness({ mode: "vscode-antigravity" });
+    manager._findWindowsTargetWindowsByExe = async () => [];
+    let attempts = 0;
+    manager._focusWindowsVsCodeChatComposer = async () => {
+      attempts++;
+      return attempts === 1
+        ? { success: false, error: "ERROR target_not_foreground" }
+        : { success: true, runtimeId: "42,17,6" };
+    };
+    manager._restoreWindowsTargetWindow = async (hwnd, exes) => {
+      assert.equal(hwnd, "A001");
+      assert.ok(exes.has("code.exe"));
+      assert.ok(!exes.has("antigravity.exe"));
+      return restored;
+    };
+    if (restored) {
+      await manager.pasteWindows(null);
+      assert.equal(attempts, 2);
+      assert.deepEqual(calls, [["paste", "A001"], ["enter", "A001"]]);
+    } else {
+      await assert.rejects(manager.pasteWindows(null), /Antigravity composer could not be focused/);
+      assert.equal(attempts, 1);
+      assert.deepEqual(calls, []);
+    }
+  }
+});
+
+test("explicit Codex foreground recovery requires the same Code window and a fresh composer receipt", async (t) => {
+  const original = process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE;
+  t.after(() => {
+    if (original === undefined) delete process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE;
+    else process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = original;
+  });
+  for (const [mode, outcome, native, secondFocus, expected] of [
+    ["vscode-codex-chat", "target_not_foreground", "TARGET 0000A001\nEXE_NAME Code.exe", true, "sent"],
+    ["vscode-codex-chat", "target_not_foreground", "TARGET B002\nEXE_NAME Code.exe", true, "restore_failed"],
+    ["vscode-codex-chat", "target_not_foreground", "TARGET A001\nEXE_NAME notepad.exe", true, "restore_failed"],
+    ["vscode-codex-chat", "target_not_foreground", "TARGET A001\nEXE_NAME Code.exe", false, "focus_failed"],
+    ["vscode-codex-chat", "modifier_key_down", "", false, "no_restore"],
+    ["", "target_not_foreground", "", false, "no_restore"],
+  ]) {
+    process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = mode;
+    const { manager, calls } = chatHarness();
+    // A different editor may still be checked normally, without another restore attempt.
+    manager._findWindowsTargetWindowsByExe = async () =>
+      expected === "focus_failed" ? ["A001", "B002"] : [];
+    let restores = 0;
+    const focused = [];
+    manager._runWindowsLookup = async (_binary, args, _timeout, label) => {
+      assert.deepEqual(args, ["--detect-only", "--restore-window", "a001"]);
+      assert.equal(label, "focus-codex-editor");
+      restores++;
+      return native;
+    };
+    manager._focusWindowsVsCodeChatComposer = async (hwnd, targetMode) => {
+      focused.push(hwnd);
+      assert.equal(targetMode, "vscode-codex-chat");
+      if (focused.length === 2 && secondFocus) return { success: true, runtimeId: "42,17,6" };
+      return { success: false, error: "ERROR " + outcome };
+    };
+    manager._openWindowsVsCodeChatPane = () => assert.fail("a foreground miss must not open the palette");
+    manager.pasteWithNircmdOrPowerShell = async (_original, options) => {
+      assert.equal(options.verifiedChatTarget.composerRuntimeId, "42,17,6");
+      calls.push(["paste", options.targetWindow]);
+    };
+    if (expected === "sent") {
+      await manager.pasteWindows(null);
+      assert.deepEqual(calls, [["paste", "A001"], ["enter", "A001"]]);
+    } else {
+      await assert.rejects(manager.pasteWindows(null), /Codex composer could not be focused/);
+      assert.deepEqual(calls, []);
+    }
+    assert.equal(restores, expected === "no_restore" ? 0 : 1);
+    const windows = { sent: ["A001", "A001"], focus_failed: ["A001", "A001", "B002"] };
+    assert.deepEqual(focused, windows[expected] || ["A001"]);
+  }
+});
+
 test("a hidden Codex pane opens in the captured window before paste and Enter", async () => {
   const { manager, calls } = chatHarness();
   let opened = false;
@@ -420,7 +566,7 @@ test("a hidden Codex pane opens in the captured window before paste and Enter", 
       ? { success: true, runtimeId: "42,17,6" }
       : { success: false, error: "ERROR composer_not_found" };
   };
-  manager._openWindowsCodexChatPane = async (hwnd) => {
+  manager._openWindowsVsCodeChatPane = async (hwnd) => {
     calls.push(["open", hwnd]);
     opened = true;
     return true;
@@ -441,7 +587,7 @@ test("opening Codex alone never authorizes paste without a newly verified compos
     success: false,
     error: "ERROR composer_not_found",
   });
-  manager._openWindowsCodexChatPane = async () => true;
+  manager._openWindowsVsCodeChatPane = async () => true;
   await assert.rejects(manager.pasteWindows(null), /composer could not be focused/);
   assert.ok(!calls.some(([action]) => action === "paste" || action === "enter"));
 });
@@ -453,7 +599,7 @@ test("foreground and modifier failures never invoke the Codex pane command", asy
       success: false,
       error: `ERROR ${reason}`,
     });
-    manager._openWindowsCodexChatPane = () => assert.fail("unsafe recovery must not run");
+    manager._openWindowsVsCodeChatPane = () => assert.fail("unsafe recovery must not run");
     await assert.rejects(manager.pasteWindows(null), /composer could not be focused/);
   }
 });

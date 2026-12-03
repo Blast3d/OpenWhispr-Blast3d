@@ -6,18 +6,22 @@
     const sample=createSurfaceSampler(speaker.geometry,speaker.uniforms);
     const cards=Array.from(panel.querySelectorAll('[data-workspace-dashboard]'),button=>({button,index:0,pose:null,from:null,target:null}));
     let phase='closed',startedAt=0,layoutDirty=true,anchorsDirty=true,fallback=false;
-    let center={x:0,y:0},radius=160;
+    let center={x:0,y:0},radius=160,viewport;
     const ease=value=>1-Math.pow(1-clamp(value,0,1),3);
     const mix=(a,b,t)=>a+(b-a)*t;
     const project=point=>{
       const screen=point.project(camera);
-      return {x:(screen.x*.5+.5)*innerWidth,y:(.5-screen.y*.5)*innerHeight};
+      return {x:(screen.x*.5+.5)*innerWidth-viewport.left,y:(.5-screen.y*.5)*innerHeight-viewport.top};
     };
     function layout() {
-      const width=innerWidth,height=innerHeight;
+      viewport=panel.getBoundingClientRect();
+      const {width,height}=viewport;
       const cardWidth=width<700?clamp((width-56)/2,116,156):168;
       panel.style.setProperty('--dashboard-width',cardWidth+'px');
-      fallback=width<310||height<600;
+      const rows=Math.ceil(cards.length/2);
+      const rowGaps=Math.max(1,rows-1);
+      const top=172,bottom=height-206;
+      fallback=width<310||height<600||bottom-top-16<rowGaps*62;
       panel.classList.toggle('dashboard-orbit',!fallback);
       layoutDirty=false;
       if(fallback)return;
@@ -25,18 +29,18 @@
       center=project(world.clone());
       const edge=project(world.clone().add(new THREE.Vector3(1.35*speaker.root.scale.x,0,0)));
       radius=Math.max(70,Math.abs(edge.x-center.x));
-      const top=172,bottom=height-206;
       const compact=width<900||height<650;
-      const rx=Math.min(width/2-cardWidth/2-20,Math.max((cardWidth+12)*Math.SQRT2,radius*1.18+42));
-      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(70*Math.SQRT2,radius*1.05+28));
+      const angleStep=2*Math.PI/cards.length;
+      const rx=Math.min(width/2-cardWidth/2-20,Math.max((cardWidth+12)/Math.sin(angleStep),radius*1.18+42));
+      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(rowGaps*32,radius*1.05+28));
       const cx=clamp(center.x,rx+cardWidth/2+16,width-rx-cardWidth/2-16);
       const cy=clamp(center.y,top+ry,bottom-ry);
       cards.forEach((card,i)=>{
         let x,y;
         if(compact) {
           const row=Math.floor(i/2),side=i%2===0?-1:1;
-          x=side*(row===0||row===3?Math.max(rx*.78,(cardWidth+12)/2):rx);
-          y=(row/3*2-1)*ry;
+          x=side*(row===0||row===rows-1?Math.max(rx*.78,(cardWidth+12)/2):rx);
+          y=(row/rowGaps*2-1)*ry;
         } else {
           const angle=-Math.PI/2+i*Math.PI*2/cards.length;
           x=Math.cos(angle)*rx;y=Math.sin(angle)*ry;
@@ -129,6 +133,8 @@
       }
     }
     window.addEventListener('resize',()=>{layoutDirty=true;});
+    // Activity can gain or lose its reading area while the menu is already open.
+    new ResizeObserver(()=>{layoutDirty=true;}).observe(panel);
     menu.attach({setOpen,settle});
     return {update};
   })();

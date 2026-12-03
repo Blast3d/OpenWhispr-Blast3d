@@ -16,6 +16,8 @@ For the original-versus-fork comparison, see [Collaborator features](../COLLABOR
 
 Open **Workspace** in the control-panel sidebar. **Orchestrator** shows runs, **Tasks** opens the review inbox, and **Memory** opens project-scoped Brain search and review. **Reports** contains Usage, Contributions, Experiments and System map. **Tools** contains Skill packs, Jev and Team mix. The visualizer dashboard shortcuts open the same screens inside the control panel.
 
+Choose **Workspace → Orchestrator → Lead for new runs** to select Gemini 4 Neon XHigh or Carbon High. **Tools → Team mix** shows the Google share and its three model tiers. When you open this project in Antigravity, the workspace MCP connection can check the desktop app, read a note you identify, or save a note you request. The optional Orchestrator voice target can send a transcribed request to either exact model when its gateway starts with `voice serve --worker neon` or `--worker carbon`.
+
 From the Windows source checkout, **Open Workspace.cmd** opens this view directly. A running OpenWhispr instance receives the selection. The Python installation defaults to `Documents/Agent-Orchestrator` and also accepts the existing `OPENWHISPR_RELAY_ORCHESTRATOR_ROOT` override. Both project branches must be installed for the desktop workspace.
 
 ## Find what you need
@@ -109,8 +111,9 @@ spoken-command and audible-readback confirmation remain separate checks.
    Keep **Require command before trailing commands** enabled.
 4. Start with **Press send after spoken target paste** turned off in the
    **Clipboard** settings. This lets you inspect a draft before enabling Enter/send.
-5. Say `command switch to notepad`, then dictate a short test. Notepad must be
-   available. Check the target shown in the status strip before using a real chat.
+5. On Windows, say `command switch to notepad`. OpenWhispr brings the existing
+   Notepad window forward or launches Notepad if it is closed. Wait for
+   “Notepad is ready,” then dictate a short test.
 6. Mute your headset, or allow the normal quiet interval, to finish the utterance.
    OpenWhispr transcribes, cleans up, and pastes it. With automatic send enabled,
    it also presses Enter. Unmute to keep dictating.
@@ -175,7 +178,7 @@ These are three separate jobs. Changing one does not automatically change the ot
 | -------------- | ----------------------------------------------------------------------- | ------------------------------------------ |
 | Speech-to-text | Recognizes your microphone audio, including command words               | Whisper Large v3 Turbo, Parakeet, Nemotron |
 | Cleanup        | Edits recognized text for grammar, fillers, repetition, and readability | Gemma or Qwen through the local LLM server |
-| Readback       | Speaks confirmations and supported incoming replies                     | Piper text-to-speech                       |
+| Readback       | Speaks confirmations and supported incoming replies                     | Piper or OpenAI for agent replies         |
 
 Gemma is the user's preferred cleanup model. Select the installed Gemma entry in
 the AI-model settings and separately confirm your speech-to-text selection.
@@ -190,6 +193,17 @@ These local models do not automatically fine-tune themselves on your speech.
 Cleanup happens after recognition. It cannot reliably rescue a command keyword
 that the speech engine never recognized, because command handling starts from the
 recognized transcript. Check the raw preview when a command fails.
+
+### Try OpenAI agent readback on Windows
+
+Save your OpenAI API key in the OpenAI provider settings. In **Hands Free →
+Readback inbox → Agent readback voice**, choose **OpenAI (AI-generated)**, then
+replay an agent reply. The option sends the reply text to OpenAI and uses your
+API balance. It plays through the output selected by your Home or Away profile.
+Piper takes over if OpenAI cannot generate audio or its transcript differs from
+the reply. Select **Piper (local)** to switch back.
+With OpenAI selected, replies verified as Astra use Marin with a British English
+accent instruction. Replies without a verified Astra model use their usual voice.
 
 ### Piper on another computer
 
@@ -215,8 +229,10 @@ some recognition aliases are accepted, but these are easier to troubleshoot.
 | `command switch to codex`                                          | Select the VS Code/Codex destination.                                                                       |
 | `command switch to claude code`                                    | Select the VS Code/Claude Code destination.                                                                 |
 | `command switch to cursor`                                         | Select Cursor's supported composer.                                                                         |
+| `command switch to antigravity` or `command focus antigravity`     | Focus the current Antigravity chat in VS Code and select it for dictation. `command open antigravity` also works. |
+| `command switch to antigravity desktop`                            | Open or focus the standalone Antigravity app and select it for dictation. |
 | `command switch to orchestrator`                                   | Select the opt-in local Agent-Orchestrator gateway; start its service first.                                |
-| `command relay` or `command switch to relay`                       | Bind the open Relay chat in ChatGPT desktop for the next utterances (see below).                            |
+| `command Cogo` or `command switch to Cogo`                         | Bind the open Cogo chat in ChatGPT desktop for the next utterances (see below).                             |
 | `command switch to discord`                                        | Select Discord; this alone does not select a person.                                                        |
 | `command buddy`                                                    | Open and pin the approved Discord contact whose alias is `buddy`; no message body means no message is sent. |
 | `command message buddy Are you available?`                         | Select that approved contact and process the supplied message body.                                         |
@@ -254,30 +270,31 @@ it" and "I've already sent it" remain dictated text. A message that starts with
 Ordinary references to a command, such as "Rerun the npm command again" or "Is
 that command done?", also remain text.
 
-### Relay target
+### Cogo target
 
-On Windows, open your existing Relay chat in the ChatGPT desktop app, then say
-`command relay` or `command switch to relay`. OpenWhispr binds that visible Relay
-view and its Message composer. Keep that chat in the foreground while dictating.
-Select Relay again after either app restarts or the composer changes.
+On Windows, open your Cogo chat in the ChatGPT desktop app, then say
+`command Cogo` or `command switch to Cogo`. OpenWhispr binds the visible chat
+and its Message composer. Keep that chat in the foreground while dictating.
+Select Cogo again after either app restarts or the composer changes. The old
+Relay command and chat title still work.
 
 With **Press send after spoken target paste** enabled, ordinary dictation enters
-the empty Relay composer and invokes its Send button. With it disabled, text
+the empty Cogo composer and invokes its Send button. With it disabled, text
 stays as an unsent draft. OpenWhispr refuses an ambiguous or changed view, an
 existing draft, or a focus change. It does not navigate to another chat, replace
 your draft, or fall back to another window or the passive mailbox.
 
 A verified UI submission means text appeared in the chat and the composer
-cleared; it does not confirm cloud receipt. Relay's actual answer confirms the
+cleared; it does not confirm cloud receipt. Cogo's actual answer confirms the
 live connection. If submission is uncertain, inspect the composer/chat before
 trying again: the same dictation ID is not automatically resent. `command where
-am I` reports desktop binding status. Saying "relay" without `command` remains
-ordinary dictation; answer a Relay question by dictating directly into this chat.
+am I` reports desktop binding status. Saying either name without `command`
+remains ordinary dictation. Answer Cogo by dictating directly into this chat.
 
 Earlier passive mailbox requests are retained and never replayed into chat.
 Their existing correlated replies retain the prior readback/Replay workflow.
 This desktop route needs no API key or background service and cannot wake a
-closed Relay chat.
+closed Cogo chat.
 
 If a held push-to-talk key reaches its safety limit or its hotkey settings are
 reset mid-hold, OpenWhispr keeps the resulting transcript for recovery instead
@@ -495,6 +512,16 @@ ends there, OpenWhispr asks for the rest instead of treating it as a contact.
 
 ## Read agent replies and Discord messages
 
+The Codex, Claude Code, Antigravity and Grok activity cards show worker progress
+whichever model leads. Each active worker has its own little robot around the
+main blob. When a job finishes or fails, its card shows the outcome and its
+robot returns after a short orbit. A quiet job can still be finished.
+
+If a card is pinned to another conversation, choose **Follow latest conversation**
+on that card, or select the worker in its conversation list. Reopening the view
+shows recent worker statuses silently. Turn on **Short helper summaries** if
+you also want to hear newly completed helpers. The lead keeps its own voice.
+
 Long agent replies play in consecutive chunks. Listening resumes after the full
 reply and any other queued replies finish. Page Down/mouse Back still interrupts
 the readback and discards the remaining chunks. Helper completions (Codex
@@ -508,20 +535,28 @@ model to change it; without the model Claude uses the usual lead voice. The Ryan
 model is licensed CC BY-NC-SA 4.0 (non-commercial): install it locally, and never
 bundle or redistribute it.
 
+Antigravity uses **LJ Speech (high)**, a US English female voice. To install it
+on another machine, put the model and its matching `.onnx.json` in
+`resources/tts/piper/voices/`. Set `OPENWHISPR_ANTIGRAVITY_PIPER_VOICE` to
+use another installed model. If its model or config is missing, replies use the
+usual lead voice. [Piper model download](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/high)
+
 **Short helper summaries** reads the helper's name and one or two complete
 sentences from its completed written reply, up to 60 words/450 characters, in
 an alternate Piper voice. It uses a brief extract without sending the reply to
 another model. The full report remains in the source conversation. If there is
 no suitable short prose, the helper directs you to its written reply instead.
 Lead replies keep their usual voice. On this setup, Cori is the Codex lead voice,
-Ryan is the Claude voice and Lessac is the helper voice. Helpers share the
+Ryan is the Claude voice, LJ Speech is the Antigravity voice and Lessac is the helper voice. Helpers share the
 readback queue, so two bots finishing at the same moment take turns: the second
 waits until the first summary (and any reply already playing) ends.
 Page Down/mouse Back still stops all readback. Turning the helper option off
 cancels helper updates alone; the main response remains queued.
 
-This option supports Codex helpers, Claude Code subagents, and workers that the
-Agent Orchestrator dispatches while Claude Code leads. A Claude subagent is named
+This option supports Codex helpers, Claude Code subagents, and workers dispatched
+under a Codex, Claude Code or Antigravity lead. OpenWhispr puts dispatched summaries
+in the lead's conversation when the dispatcher can identify it. Otherwise, they
+appear in a separate conversation for that run under the same lead. A Claude subagent is named
 by its task description (for example "Helper Brain subsystem code audit."), a
 dispatched worker by its model ("Helper Gemini worker."). Claude Code's own
 background agents, such as prompt suggestions, stay silent. Selecting a
@@ -571,7 +606,8 @@ can still be heard; open its card and answer manually when focus cannot be
 verified. Turning off automatic focus keeps question readback available.
 If automatic preparation fails, OpenWhispr says so. An eligible answer route
 that could not be verified holds dictated text instead of sending it as a new
-ordinary chat message.
+ordinary chat message. Answering that question on screen releases the automatic
+hold when Codex records the answer. Your next dictation goes to the usual composer.
 Use `command stop question focus` / `command start question focus` to change
 focus by voice, or `command stop questions` / `command start questions` for
 question readback. These commands change only their named setting.
@@ -677,13 +713,32 @@ Open **Hands Free > Voice visualizer**, then press **Dashboards**. Shortcut
 buttons lift from the blob and settle into steady clickable positions around
 it. The same menu is available in the Visualizer docked inside VS Code.
 
-Choose **Brain**, **Orchestrator**, **Usage**, **Tasks**, **Contributions**,
-**Experiments**, or **System map** to open that dashboard in your browser.
-Brain and Orchestrator start when needed, and existing services are reused.
-**OpenWhispr** brings the app's control panel to the front.
+In the VS Code visualizer, click **Tasks** for your task inbox, **Memory** for
+project memory, or **Orchestrator** for runs. Each opens the selected page in
+the same docked control-panel tab. With spoken commands enabled, say
+**“command open tasks,” “command open memory,”** or **“command open orchestrator.”**
+The first voice shortcut may prompt VS Code to allow **OpenWhispr Voice Visualizer**
+to open the link. Choose **Open** to continue.
+
+The desktop visualizer opens these pages in the desktop control panel. Usage,
+Contributions, Experiments and System map also open in the desktop control panel.
+In VS Code, **OpenWhispr** opens the full control panel beside the visualizer.
+You can also run **OpenWhispr: Open Control Panel** from the Command Palette.
+You can close the separate OpenWhispr desktop window and continue using
+Workspace in VS Code while OpenWhispr runs in the tray.
+Click into that tab to use Hands Free, browse your dictation history, or change
+settings in the running app. **Fill pane** is the default. Minimize or close the
+desktop panel to let the active tab rearrange its controls as you drag the
+editor divider. When the desktop panel is visible, scroll the tab to reach
+its edges. Choose **Fit entire panel** to see everything at once or **Actual
+size** to use controls at their native size. Native file pickers and system
+prompts open on the desktop.
+In the desktop visualizer, **OpenWhispr** brings the app's control panel to the front.
+**Boise Drone Map** runs the launcher in your `Boise/Drone Leads` folder and opens the Boise Drone Leads Command Center in your browser.
 
 Press **Visualizer**, **Dashboards** again, or Escape to fold the buttons back
-into the blob. Readback continues while the menu is open. Arrow keys move
+into the blob. Activity text wraps on the left without cards while dashboards
+are open. Scroll through longer entries there. Readback continues while the menu is open. Arrow keys move
 between the view buttons; Tab enters the shortcuts. Reduced motion skips the
 flying transition. Short panels use a scrollable layout. If a dashboard cannot
 open, check the Agent Orchestrator installation and choose it again.

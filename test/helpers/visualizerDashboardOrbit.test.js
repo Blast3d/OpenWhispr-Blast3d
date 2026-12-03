@@ -12,7 +12,8 @@ function harness({ reduced = false } = {}) {
   const listeners = new Map(),
     classes = new Set();
   const grid = { inert: true };
-  const buttons = Array.from({ length: 8 }, () => ({ style: {} }));
+  const template = fs.readFileSync(path.join(__dirname, "../../ui/readback-avatar/liquid-template.html"), "utf8");
+  const buttons = Array.from(template.matchAll(/<button\b[^>]*\bdata-workspace-dashboard=/g), () => ({ style: {} }));
   const panel = {
     hidden: true,
     dataset: {},
@@ -20,6 +21,9 @@ function harness({ reduced = false } = {}) {
     classList: { toggle: (key, enabled) => (enabled ? classes.add(key) : classes.delete(key)) },
     querySelector: () => grid,
     querySelectorAll: () => buttons,
+    getBoundingClientRect: () => ({
+      left: 0, top: 0, width: context.innerWidth, height: context.innerHeight
+    }),
   };
   const rig = new THREE.Group();
   rig.updateMatrixWorld(true);
@@ -33,6 +37,10 @@ function harness({ reduced = false } = {}) {
     innerWidth: 1440,
     innerHeight: 900,
     performance: { now: () => now },
+    ResizeObserver: class {
+      constructor(notify) { this.notify = notify; }
+      observe(target) { target.notifyResized = this.notify; }
+    },
     $: () => panel,
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     speakerVisuals: {
@@ -131,7 +139,7 @@ test("rapid close and reopen finishes cleanly, and keyboard navigation can settl
   assert.ok(h.buttons.every((button) => !/NaN|Infinity/.test(button.style.transform)));
 });
 
-test("a narrow window has eight separated targets, and short windows use a scrollable layout", () => {
+test("a narrow window separates all dashboard targets, and short windows use a scrollable layout", () => {
   const h = harness();
   h.resize(360, 740);
   h.controller.setOpen(true);
@@ -162,6 +170,26 @@ test("reduced motion opens and closes the menu without a flying transition", () 
   assert.equal(h.grid.inert, false);
   h.controller.setOpen(false);
   assert.equal(h.panel.hidden, true);
+});
+
+test("activity arriving after the dashboard opens leaves the left reading area clear", () => {
+  const h = harness({ reduced: true });
+  h.resize(691, 760);
+  h.controller.setOpen(true);
+  const left = 208;
+  h.panel.getBoundingClientRect = () => ({ left, top: 0, width: 691 - left, height: 760 });
+  h.panel.notifyResized();
+  h.update(1000);
+  for (const button of h.buttons) {
+    const x = Number(button.style.transform.match(/translate3d\(([-.\d]+)px/)[1]);
+    // The compact dashboard buttons are 156px wide in this viewport.
+    assert.ok(x - 78 >= 0 && left + x + 78 <= 691, button.style.transform);
+  }
+  h.panel.getBoundingClientRect = () => ({ left: 0, top: 140, width: 390, height: 520 });
+  h.panel.notifyResized();
+  h.update(1010);
+  assert.equal(h.classes.has("dashboard-orbit"), false);
+  assert.equal(h.grid.inert, false);
 });
 
 test("opening during speech keeps buttons separated when the camera has already zoomed out", () => {

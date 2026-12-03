@@ -320,6 +320,7 @@ const {
 setTimeout(() => sweepStalePiperWavs(), 15000).unref?.();
 const ReadbackVisualizer = require("./src/helpers/readbackVisualizer");
 const VisualizerLink = require("./src/helpers/visualizerLink");
+const { ControlPanelSurface } = require("./src/helpers/controlPanelSurface");
 
 // Manager instances - initialized after app.whenReady()
 let debugLogger = null;
@@ -1042,8 +1043,12 @@ async function startApp() {
     cliBridge = null;
   });
 
-  // Lets the VS Code extension (tools/vscode-voice-visualizer) dock the voice visualizer.
-  visualizerLink = new VisualizerLink(readbackVisualizer);
+  visualizerLink = new VisualizerLink(readbackVisualizer, {
+    controlPanel: new ControlPanelSurface(windowManager, () => ({
+      appUrl: DevServerManager.getAppUrl(true),
+      appFilePath: DevServerManager.getAppFilePath(true)?.path,
+    })),
+  });
   visualizerLink.start().catch((err) => {
     debugLogger.error("Visualizer link failed to start", { error: err.message });
     visualizerLink = null;

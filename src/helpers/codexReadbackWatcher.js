@@ -2,7 +2,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const debugLogger = require("./debugLogger");
-const { completionQuestion } = require("./completionQuestion");
+const { completionQuestion, answeredCodexQuestion } = require("./completionQuestion");
+const { handsFreeSession } = require("./handsFreeSession");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
 const { shouldSpeakCodexMessage } = require("./codexReadbackFilter");
@@ -13,6 +14,43 @@ const { codexActivity } = require("./codexActivity");
 const { codexAcknowledgment } = require("./acknowledgmentReadback");
 
 const MAX_HELPER_READBACK_TURNS = 512;
+const TURN_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const ASTRA_MODELS = new Set(["gpt-6-astra", "gpt-6.2-astra"]);
+
+// Track only an observed, fresh turn on the physical file's verified owner.
+// Missing context is deliberately unknown, including after a watcher restart.
+function observeTurnModel(entry, state) {
+  const metadata = state.metadata;
+  const created = Date.parse(metadata.timestamp);
+  const observed = Date.parse(entry.timestamp);
+  const validOwner = isFreshPublicSession(entry, state);
+  const payload = entry.payload || {};
+  if (entry.type === "event_msg" && payload.type === "task_started") {
+    state.activeModelTurn = null;
+    if (
+      validOwner && typeof payload.turn_id === "string" && TURN_ID.test(payload.turn_id) &&
+      Number.isSafeInteger(payload.started_at) &&
+      payload.started_at >= Math.floor(created / 1000) &&
+      payload.started_at <= Math.floor(observed / 1000)
+    ) state.activeModelTurn = { id: payload.turn_id, startedAt: payload.started_at, observed, model: null, seen: false };
+  } else if (entry.type === "turn_context") {
+    const turn = state.activeModelTurn;
+    if (!turn) return;
+    if (!validOwner || payload.turn_id !== turn.id || observed < turn.observed) {
+      state.activeModelTurn = null;
+      return;
+    }
+    // Multiple contexts for a turn are acceptable only when they agree.
+    const model = ASTRA_MODELS.has(payload.model) ? payload.model : null;
+    if (turn.seen && turn.model !== model) {
+      state.activeModelTurn = null;
+      return;
+    }
+    turn.seen = true;
+    turn.model = model;
+    turn.observed = observed;
+  }
+}
 
 // Codex CLI (the engine behind VS Code's "Codex" chat panel) writes every
 // session to a JSONL rollout file under ~/.codex/sessions/**, and appends a
@@ -38,7 +76,7 @@ function isSubagentSession(metadata) {
   );
 }
 
-function isPublicQuestion(entry, state) {
+function isFreshPublicSession(entry, state) {
   const metadata = state.metadata;
   const created = Date.parse(metadata.timestamp);
   const observed = Date.parse(entry.timestamp);
@@ -255,8 +293,10 @@ class CodexReadbackWatcher {
         // A fork includes the parent's historical session_meta records after
         // its own header. The reader obtains the file owner's metadata from
         // that first physical header, including when it spans several polls.
-        if (entry.payload?.id && entry.payload.id !== state.metadata.id)
+        if (entry.payload?.id && entry.payload.id !== state.metadata.id) {
           state.copiedQuestionHistory = true;
+          state.activeModelTurn = null;
+        }
         return;
       }
       if (entry?.type === "event_msg" && entry.payload?.type === "user_message") {
@@ -272,6 +312,7 @@ class CodexReadbackWatcher {
         )
           state.copiedQuestionHistory = false;
       }
+      observeTurnModel(entry, state);
       if (state.metadataHeader?.status === "complete") {
         try {
           codexActivity.observe(entry, state.metadata);
@@ -286,8 +327,12 @@ class CodexReadbackWatcher {
       }
       const acknowledgment = codexAcknowledgment(entry, state);
       if (acknowledgment) broadcastToWindows("codex-response-ready", acknowledgment);
+      const answer = answeredCodexQuestion(entry);
+      if (answer && isFreshPublicSession(entry, state)) {
+        handsFreeSession.markCodexQuestionAnswered(state.metadata.id, answer);
+      }
       const question = completionQuestion(entry);
-      if (question && isPublicQuestion(entry, state)) {
+      if (question && isFreshPublicSession(entry, state)) {
         const sessionId = state.metadata.id || path.basename(filePath, ".jsonl");
         broadcastToWindows("codex-response-ready", {
           text: truncateForSpeech(question.text),
@@ -303,6 +348,16 @@ class CodexReadbackWatcher {
       }
       if (entry?.type !== "event_msg" || entry.payload?.type !== "task_complete") return;
       if (state.metadataHeader?.status === "invalid") return;
+      const turn = state.activeModelTurn;
+      state.activeModelTurn = null;
+      const speakerModel =
+        turn && isFreshPublicSession(entry, state) && Date.parse(entry.timestamp) >= turn.observed &&
+        entry.payload.turn_id === turn.id &&
+        entry.payload.started_at === turn.startedAt &&
+        Number.isSafeInteger(entry.payload.completed_at) &&
+        entry.payload.completed_at >= turn.startedAt &&
+        entry.payload.completed_at <= Math.floor(Date.parse(entry.timestamp) / 1000) &&
+        ASTRA_MODELS.has(turn.model) ? turn.model : undefined;
       if (isSubagentSession(state.metadata)) {
         const identity = helperCompletionIdentity(state.metadata, entry);
         if (!identity) return;
@@ -364,6 +419,7 @@ class CodexReadbackWatcher {
         sourceEventId: `codex:${metadata.id || path.basename(filePath, ".jsonl")}:${entry.payload.turn_id || `${entry.timestamp || Date.now()}:${state.offset}:${state.completionSequence}`}`,
         sessionId: metadata.id || path.basename(filePath, ".jsonl"),
         project: metadata.cwd || "",
+        ...(speakerModel ? { speakerModel } : {}),
       });
     });
     if (result.hasMore) this._onChange(path.dirname(filePath), path.basename(filePath));

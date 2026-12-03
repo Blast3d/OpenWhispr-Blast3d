@@ -9,6 +9,7 @@ const {
 } = require("../../src/helpers/orchestratorActivity");
 const { OrchestratorActivityWatcher } = require("../../src/helpers/orchestratorActivityWatcher");
 const { CodexActivity } = require("../../src/helpers/codexActivity");
+const { ClaudeActivity } = require("../../src/helpers/claudeActivity");
 const { AgentActivity } = require("../../src/helpers/agentActivity");
 
 const ONE = "1234567890abcdef1234567890abcdef";
@@ -16,11 +17,28 @@ const TWO = "abcdef1234567890abcdef1234567890";
 const THREE = "33333333333333333333333333333333";
 const START = Date.parse("2026-11-13T02:00:00Z");
 
+test("restoring an older worker leaves a newer conversation selected in each card", () => {
+  for (const [provider, store] of [["codex", new CodexActivity()], ["claude", new ClaudeActivity()],
+    ["gemini", new AgentActivity("AG")], ["grok", new AgentActivity("Grok")]]) {
+    const put = store.upsertWorker?.bind(store) || store.upsert.bind(store);
+    const latest = workerSessionId(provider, ONE);
+    const entry = { id: "worker-status", kind: "commentary", status: "finished", text: "Finished" };
+    put(latest, { ...entry, timestamp: new Date(START + 1000).toISOString() });
+    put(workerSessionId(provider, TWO), { ...entry, timestamp: new Date(START).toISOString() }, "", { restored: true });
+    assert.equal(store.snapshot().selectedSessionId, latest, provider);
+  }
+});
+
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ow-orchestrator-activity-"));
   fs.mkdirSync(path.join(root, "runs", "tasks"), { recursive: true });
   let now = START;
-  const activities = { codex: new CodexActivity(), gemini: new AgentActivity("Antigravity") };
+  const activities = {
+    codex: new CodexActivity(),
+    claude: new ClaudeActivity(),
+    gemini: new AgentActivity("Antigravity"),
+    grok: new AgentActivity("Grok"),
+  };
   const watcher = new OrchestratorActivityWatcher({
     root,
     activities,
@@ -104,7 +122,7 @@ test("projection exposes only public answer and fixed status, never prompt, thou
     projectWorkerActivity(record, { ...progress, retained_answer_chars: 3 }, "🙂a", ONE),
     null
   );
-  assert.equal(projectWorkerActivity({ ...record, worker: "claude" }, progress, "🙂a", ONE), null);
+  assert.equal(projectWorkerActivity({ ...record, worker: "unknown" }, progress, "🙂a", ONE), null);
   assert.equal(projectWorkerActivity(record, { ...progress, state: "unknown" }, "🙂a", ONE), null);
 });
 
@@ -133,7 +151,7 @@ test("watcher baselines old jobs, routes new Codex and Gemini jobs silently, and
   f.watcher.poll();
   assert.equal(f.activities.codex.sequence, sequence);
   // The adapter receives only activity stores: no readback queue or speech API exists.
-  assert.deepEqual(Object.keys(f.watcher.activities), ["codex", "gemini"]);
+  assert.deepEqual(Object.keys(f.watcher.activities), ["codex", "claude", "gemini", "grok"]);
 });
 
 test("two concurrent Codex workers retain distinct snapshots and respect a pinned session", (t) => {
@@ -155,6 +173,89 @@ test("two concurrent Codex workers retain distinct snapshots and respect a pinne
   f.activities.codex.selectSession(two);
   assert.equal(f.activities.codex.snapshot().entries.at(-1).text, "Two continued");
   assert.equal(f.activities.codex.snapshot().entries.length, 2);
+});
+
+test("all four leads publish the same worker identity and lifecycle through their own cards", (t) => {
+  const f = fixture(t);
+  f.watcher.start();
+  f.advance();
+  for (const [index, worker] of ["codex", "claude", "gemini", "grok"].entries()) {
+    const id = String(index + 1).repeat(32);
+    const buffered = worker === "grok";
+    const options = {
+      progress: buffered ? { output_mode: "buffered-json", state: "waiting", event_count: 0 } : {},
+    };
+    f.task(id, worker, "", options);
+    f.watcher.poll();
+    const feed = f.activities[worker];
+    const first = feed.snapshot();
+    const meta = first.sessions[0].worker;
+    assert.deepEqual(meta, {
+      id,
+      provider: worker,
+      status: "in_progress",
+      startedAt: new Date(START + 1000).toISOString(),
+      updatedAt: new Date(START + 1000).toISOString(),
+      restored: false,
+    });
+    const ending = { ...options.progress, process_status: "exited" };
+    f.task(id, worker, buffered ? "" : "Done", {
+      record: { execution_status: "succeeded" },
+      progress: ending,
+    });
+    f.watcher.poll();
+    const final = feed.snapshot();
+    assert.equal(final.selectedSessionId, first.selectedSessionId);
+    assert.equal(final.sessions[0].worker.status, "finished");
+    assert.equal(final.entries[0].id, first.entries[0].id);
+    assert.match(final.entries[0].text, /finished/);
+    if (buffered) assert.equal(final.entries.length, 1);
+    else assert.equal(final.entries.at(-1).kind, "final");
+  }
+});
+
+test("recent run status restores in execution order without publishing an old answer on a later heartbeat", (t) => {
+  const f = fixture(t);
+  const run = "demo-20261113T020000Z-1234abcd";
+  const details = {
+    run_id: run,
+    orchestration_startup: { run_path: path.join(f.root, ".orchestration", run) },
+  };
+  f.task(ONE, "claude", "Old answer", { record: details });
+  f.advance();
+  f.task(TWO, "claude", "Still working", { record: details });
+  f.task(THREE, "grok", "", {
+    record: {
+      ...details,
+      created_at: new Date(START - 7200000).toISOString(),
+      execution_status: "succeeded",
+    },
+  });
+  f.watcher.start();
+  const feed = f.activities.claude;
+  assert.equal(feed.snapshot().selectedSessionId, workerSessionId("claude", TWO));
+  assert.equal(feed.snapshot().sessions.length, 2);
+  assert.equal(feed.snapshot().entries.length, 1);
+  assert.equal(feed.snapshot().sessions[0].worker.restored, true);
+  assert.match(feed.snapshot().sessions[0].project, /demo$/);
+  assert.doesNotMatch(JSON.stringify(feed.snapshot()), /Old answer|Still working/);
+  assert.equal(f.activities.grok.sequence, 0);
+  f.task(TWO, "claude", "Still working", { record: details, progress: { event_count: 2 } });
+  f.watcher.poll();
+  assert.equal(feed.snapshot().entries.length, 1);
+  assert.match(feed.snapshot().entries[0].text, /2 updates/);
+  feed.selectSession(workerSessionId("claude", ONE));
+  f.task(TWO, "claude", "New reply", {
+    record: { ...details, execution_status: "succeeded" },
+    progress: { event_count: 3 },
+  });
+  f.watcher.poll();
+  assert.equal(feed.snapshot().selectedSessionId, workerSessionId("claude", ONE));
+  const finished = feed.snapshot().sessions.find((s) => s.worker.id === TWO).worker;
+  assert.equal(finished.status, "finished");
+  assert.equal(finished.restored, false);
+  feed.selectSession(workerSessionId("claude", TWO));
+  assert.equal(feed.snapshot().entries.at(-1).text, "New reply");
 });
 
 test("clear, unchanged polls, and watcher restarts do not replay historical answers", (t) => {

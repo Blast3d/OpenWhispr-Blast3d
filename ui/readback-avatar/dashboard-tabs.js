@@ -90,7 +90,7 @@
           : bridge.openWorkspaceDashboard(id));
         if (ticket === latestRequest)
           status.textContent = result?.success
-            ? `Opened ${title}${id === "openwhispr" ? "." : " in OpenWhispr."}`
+            ? result.message || `Opened ${title}${id === "openwhispr" ? "." : " in OpenWhispr."}`
             : result?.error || `Could not open ${title}. Please try again.`;
       } catch {
         if (ticket === latestRequest) {

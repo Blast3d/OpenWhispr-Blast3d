@@ -11,16 +11,20 @@ export default function WorkspacePanel({ id }: { id: string }) {
     const element = host.current;
     if (!element) return;
     let active = true;
-    let frame = 0;
+    let scheduled = false;
     let sequence = 0;
     let last = "";
     const sync = () => {
       const rect = element.getBoundingClientRect();
-      const overlay = !!document.querySelector(
-        '[role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]'
+      const overlays = document.querySelectorAll(
+        'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [data-radix-popper-content-wrapper]'
       );
       const bounds = [rect.x, rect.y, rect.width, rect.height].map(Math.round);
-      const hidden = overlay || document.hidden;
+      // The same control panel is also rendered in VS Code while its desktop
+      // window is hidden. Only a visible overlay should cover the native child.
+      const hidden = Array.from(overlays).some((overlay) =>
+        overlay.checkVisibility({ visibilityProperty: true })
+      );
       const theme = document.documentElement.classList.contains("dark") ? "dark" : "light";
       const signature = JSON.stringify([bounds, hidden, theme]);
       if (last === signature) return;
@@ -36,8 +40,12 @@ export default function WorkspacePanel({ id }: { id: string }) {
         });
     };
     const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(sync);
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        if (active) sync();
+      });
     };
     const refresh = () => {
       last = "";
@@ -50,16 +58,15 @@ export default function WorkspacePanel({ id }: { id: string }) {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-state", "class", "open"],
+      attributeFilter: ["data-state", "class", "open", "role", "hidden", "style"],
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     document.addEventListener("scroll", schedule, true);
-    schedule();
+    sync();
     return () => {
       active = false;
-      cancelAnimationFrame(frame);
       size.disconnect();
       mutations.disconnect();
       window.removeEventListener("resize", schedule);

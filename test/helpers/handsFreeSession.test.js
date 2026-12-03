@@ -305,10 +305,36 @@ test("identical texts resolve to the reply most recently marked reading", () => 
   assert.equal(session.readingSpeaker("Done."), null, "a finished reply no longer names the speaker");
 });
 
+test("only a local Codex final can assign the verified Astra model to a matching readback", () => {
+  const session = new HandsFreeSession();
+  const accepted = { text: "Finished.", sessionId: "parent", speakerModel: "gpt-6.2-astra" };
+  const final = session.receive("codex", accepted);
+  session.ack(final, "reading");
+  assert.equal(session.readingSpeaker(final.text).speakerModel, "gpt-6.2-astra");
+  assert.equal(session.readingSpeaker("Different text."), null);
+  session.ack(final, "read");
+  for (const [kind, overrides] of [
+    ["codex", { speakerModel: "gpt-6-sol" }],
+    ["codex", { speakerModel: "gpt-6-astra-extra" }],
+    ["codex", { responseType: "question" }],
+    ["codex", { responseType: "acknowledgment" }],
+    ["codex", { remoteDelivery: true }],
+    ["codex", { recovered: true }],
+    ["codex", { speakerRole: "helper", speakerName: "Helper", helperSessionId: "child" }],
+    ["claude-code", {}],
+  ]) {
+    const item = session.receive(kind, { ...accepted, ...overrides });
+    session.ack(item, "reading");
+    assert.equal(item.speakerModel, undefined);
+    assert.equal(session.readingSpeaker(item.text).speakerModel, undefined);
+    session.ack(item, "read");
+  }
+});
+
 test("a Relay reply that cannot be saved is refused so the mailbox poll retries it", () => {
   const session = new HandsFreeSession({ archive: null });
   assert.throws(() => session.receive("relay", { text: "Relay says: hi", sessionId: "voice-1",
     sourceEventId: "relay:abc123def456" }), /storage is unavailable/);
-  assert.match(session.archiveError, /A Relay reply could not be saved/);
+  assert.match(session.archiveError, /A Cogo reply could not be saved/);
   assert.equal(session.items.length, 0);
 });

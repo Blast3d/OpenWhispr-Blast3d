@@ -6,7 +6,7 @@ const crypto = require("node:crypto");
 
 // Loopback link that lets a client outside Electron (the VS Code extension) drive the same page
 // bridge the visualizer window gets from its preload. See the "visualizer link" contract in
-// tools/vscode-voice-visualizer/README.md. Everything is additive: it only reads the visualizer.
+// tools/vscode-voice-visualizer/README.md. The full control panel uses a separate local credential.
 
 const HOST = "127.0.0.1";
 const PORT_RANGE_START = 8220;
@@ -65,6 +65,18 @@ const SAVE_FAILED = "Could not save visualizer controls.";
 
 function defaultLinkFile() {
   return path.join(os.homedir(), ".openwhispr", "visualizer-link.json");
+}
+
+function requestedPanelSize(query) {
+  if (query.size === 0) return undefined; // An observer leaves the active editor's layout alone.
+  if (query.size === 1 && query.get("size") === "desktop") return null;
+  const width = Number(query.get("width"));
+  const height = Number(query.get("height"));
+  if (query.size !== 2 || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
+      width < 1 || height < 1 || width > 8192 || height > 8192 || width * height > 9000000) {
+    throw validation("Invalid control panel viewport.");
+  }
+  return { width, height };
 }
 
 function silentLogger() {
@@ -169,6 +181,8 @@ class VisualizerLink {
     this.source = source;
     this.options = options;
     this.linkFile = options.linkFile || defaultLinkFile();
+    this.panelLinkFile = path.join(path.dirname(this.linkFile), "control-panel-link.json");
+    this.panelToken = null;
     this.pollIntervalMs = options.pollIntervalMs || DEFAULT_POLL_MS;
     this.maxWaitMs = options.maxWaitMs || DEFAULT_MAX_WAIT_MS;
     this.maxWaiters = options.maxWaiters || DEFAULT_MAX_WAITERS;
@@ -204,6 +218,7 @@ class VisualizerLink {
   async begin() {
     this.feeds = this.resolveFeeds();
     this.token = crypto.randomBytes(32).toString("hex");
+    if (this.options.controlPanel) this.panelToken = crypto.randomBytes(32).toString("hex");
     this.instance = crypto.randomUUID();
     // Bounds how long a client may take to send its request (a stalled body); the long poll is a
     // bodiless GET, so waiting for a change is unaffected. Node only enforces the timeout when its
@@ -230,6 +245,15 @@ class VisualizerLink {
       this.feedSubscriptions.push(() => feed.off("changed", listener));
     }
     await this.writeLinkFile();
+    if (this.panelToken) {
+      try {
+        await this.writeLinkFile(this.panelLinkFile, this.panelToken);
+      } catch (error) {
+        this.panelToken = null;
+        this.removeLinkFile(this.panelLinkFile);
+        this.logger.warn("Control panel link unavailable", { error: error.message });
+      }
+    }
     this.logger.info("Visualizer link started", { port: this.port });
     return { port: this.port, instance: this.instance, linkFile: this.linkFile };
   }
@@ -286,21 +310,21 @@ class VisualizerLink {
     }
   }
 
-  async writeLinkFile() {
-    const directory = path.dirname(this.linkFile);
+  async writeLinkFile(linkFile = this.linkFile, token = this.token) {
+    const directory = path.dirname(linkFile);
     fs.mkdirSync(directory, { recursive: true });
     const payload = JSON.stringify({
       version: LINK_FILE_VERSION,
       port: this.port,
-      token: this.token,
+      token,
       instance: this.instance,
       pid: process.pid,
       startedAt: new Date().toISOString(),
     });
-    const temporaryPath = `${this.linkFile}.${crypto.randomUUID()}.tmp`;
+    const temporaryPath = `${linkFile}.${crypto.randomUUID()}.tmp`;
     try {
       fs.writeFileSync(temporaryPath, payload, { mode: 0o600 });
-      await this.replaceLinkFile(temporaryPath, payload);
+      await this.replaceLinkFile(temporaryPath, payload, linkFile);
     } finally {
       if (fs.existsSync(temporaryPath)) fs.unlinkSync(temporaryPath);
     }
@@ -309,23 +333,23 @@ class VisualizerLink {
   // Windows will not replace a file another process holds open (antivirus, an indexer, a reader
   // caught mid-read): retry briefly, then write in place. A reader that catches a partial write
   // treats the file as invalid and tries again.
-  async replaceLinkFile(temporaryPath, payload) {
+  async replaceLinkFile(temporaryPath, payload, linkFile) {
     for (let attempt = 0; attempt <= REPLACE_RETRIES; attempt += 1) {
       try {
-        fs.renameSync(temporaryPath, this.linkFile);
+        fs.renameSync(temporaryPath, linkFile);
         return;
       } catch (error) {
         if (!REPLACE_RETRY_CODES.has(error.code)) throw error;
         if (attempt < REPLACE_RETRIES) await new Promise((resolve) => setTimeout(resolve, 25));
       }
     }
-    fs.writeFileSync(this.linkFile, payload, { mode: 0o600 });
+    fs.writeFileSync(linkFile, payload, { mode: 0o600 });
   }
 
-  removeLinkFile() {
+  removeLinkFile(linkFile = this.linkFile) {
     try {
-      const current = JSON.parse(fs.readFileSync(this.linkFile, "utf8"));
-      if (current?.instance === this.instance) fs.unlinkSync(this.linkFile);
+      const current = JSON.parse(fs.readFileSync(linkFile, "utf8"));
+      if (current?.instance === this.instance) fs.unlinkSync(linkFile);
     } catch {
       // Missing or unreadable: nothing of ours to remove.
     }
@@ -351,6 +375,9 @@ class VisualizerLink {
     for (const waiter of [...this.waiters]) waiter.settle({});
     this.stopPolling();
     if (this.instance) this.removeLinkFile();
+    if (this.panelToken) this.removeLinkFile(this.panelLinkFile);
+    this.panelToken = null;
+    this.options.controlPanel?.dispose();
     const server = this.server;
     this.server = null;
     if (server) {
@@ -376,19 +403,21 @@ class VisualizerLink {
     if (req.headers.host !== `${HOST}:${this.port}`) {
       return sendRejection(res, 403, "forbidden_host", "Forbidden host");
     }
+    const url = new URL(req.url || "/", `http://${HOST}:${this.port}`);
+    const panelRoute = url.pathname.startsWith("/v1/control-panel/");
+    const token = panelRoute ? this.panelToken : this.token;
     const authorization = Buffer.from(
       typeof req.headers.authorization === "string" ? req.headers.authorization : ""
     );
-    const expected = Buffer.from(`Bearer ${this.token}`);
+    const expected = Buffer.from(`Bearer ${token}`);
     if (
-      !this.token ||
+      !token ||
       authorization.length !== expected.length ||
       !crypto.timingSafeEqual(authorization, expected)
     ) {
       return sendRejection(res, 401, "unauthorized", "Unauthorized");
     }
 
-    const url = new URL(req.url || "/", `http://${HOST}:${this.port}`);
     const key = `${req.method} ${url.pathname}`;
     switch (key) {
       case "GET /v1/health":
@@ -406,8 +435,33 @@ class VisualizerLink {
         return this.audio(res, url.searchParams);
       case "POST /v1/call":
         return this.call(req, res);
+      case "GET /v1/control-panel/frame":
+      case "POST /v1/control-panel/input":
+      case "POST /v1/control-panel/workspace":
+        return this.controlPanelRequest(req, res, url);
       default:
         return sendError(res, 404, "not_found", "Not found");
+    }
+  }
+
+  async controlPanelRequest(req, res, url) {
+    try {
+      const panel = this.options.controlPanel;
+      if (req.method === "GET") return sendJson(res, 200, await panel.frame(requestedPanelSize(url.searchParams)));
+      const body = await this.readJson(req);
+      if (url.pathname === "/v1/control-panel/workspace") {
+        if (!isPlainObject(body) || Object.keys(body).length !== 1 || typeof body.id !== "string") {
+          throw validation("Expected one workspace dashboard ID.");
+        }
+        return sendJson(res, 200, await this.source.dashboards.openDocked(body.id));
+      }
+      if (!isPlainObject(body) || typeof body.instance !== "string" || !isPlainObject(body.event)) {
+        throw validation("Expected a control panel frame id and input event.");
+      }
+      return sendJson(res, 200, await panel.input(body));
+    } catch (error) {
+      if (error.status) return sendError(res, error.status, error.code, error.message);
+      return sendError(res, 503, "panel_unavailable", "OpenWhispr could not access its control panel.");
     }
   }
 
@@ -532,17 +586,25 @@ class VisualizerLink {
     }
   }
 
+  async readJson(req) {
+    try {
+      const { tooLarge, raw } = await readBody(req);
+      if (tooLarge) throw new Error("Request body too large");
+      return raw ? JSON.parse(raw) : null;
+    } catch (error) {
+      if (error.message === "Request body too large") {
+        throw Object.assign(error, { status: 413, code: "payload_too_large" });
+      }
+      throw validation("Invalid JSON payload");
+    }
+  }
+
   async call(req, res) {
     let body;
     try {
-      const { tooLarge, raw } = await readBody(req);
-      if (tooLarge) return sendError(res, 413, "payload_too_large", "Request body too large");
-      body = raw ? JSON.parse(raw) : null;
+      body = await this.readJson(req);
     } catch (error) {
-      if (error.message === "Request body too large") {
-        return sendError(res, 413, "payload_too_large", "Request body too large");
-      }
-      return sendError(res, 400, "validation_error", "Invalid JSON payload");
+      return sendError(res, error.status, error.code, error.message);
     }
     if (!isPlainObject(body) || typeof body.method !== "string") {
       return sendError(res, 400, "validation_error", "Expected { method, args }");

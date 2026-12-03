@@ -9,6 +9,7 @@ const { broadcastToWindows } = require("./windowBroadcast");
 const { truncateForSpeech } = require("./responseReadback");
 const { isHelperReadbackEnabled } = require("./helperReadbackSettings");
 const { helperSpeakerName, summarizeHelperReply } = require("./helperReadbackSummary");
+const { HELPER_READBACK_KINDS } = require("./readbackText");
 const codexReadbackWatcher = require("./codexReadbackWatcher");
 const cursorReadbackWatcher = require("./cursorReadbackWatcher");
 const claudeActivityWatcher = require("./claudeActivityWatcher");
@@ -441,6 +442,48 @@ class CliBridge {
       return { sourceEventId: body.sourceEventId.trim() };
     };
 
+    const helperReport = (body, kind, dispatcher = false) => {
+      const text = typeof body?.text === "string" ? body.text.trim() : "";
+      const bounded = (value) =>
+        typeof value === "string" && value.trim() && value.length <= 512 ? value.trim() : "";
+      const sessionId = bounded(body?.sessionId);
+      const agentId = bounded(body?.agentId);
+      if (!text || !sessionId || !agentId || agentId === sessionId) {
+        const err = new Error("'text', 'sessionId' and a distinct 'agentId' are required");
+        err.code = "VALIDATION";
+        throw err;
+      }
+      const isWorker = body.agentType === "orchestrator-worker" && /^[a-f0-9]{32}$/.test(agentId);
+      const identifiedParent =
+        /^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|helper-run:[a-f0-9]{64})$/.test(sessionId);
+      if (!HELPER_READBACK_KINDS.has(kind) || (dispatcher && (!isWorker || !identifiedParent))) {
+        const error = new Error("Choose a supported lead and dispatcher worker.");
+        error.code = "VALIDATION";
+        throw error;
+      }
+      if (!isHelperReadbackEnabled()) {
+        return { data: { accepted: false, reason: "helper_readback_disabled" } };
+      }
+      const speakerName = helperSpeakerName({
+        description: body.description,
+        agentType: body.agentType,
+      });
+      const digest = crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
+      const helperSessionId = isWorker ? `orchestrator:${agentId}` : agentId;
+      broadcastToWindows(`${kind}-response-ready`, {
+        text: summarizeHelperReply(text, speakerName),
+        sessionId,
+        helperSessionId,
+        speakerRole: "helper",
+        speakerName,
+        project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
+        sourceEventId: isWorker
+          ? `orchestrator-worker:${agentId}`
+          : `${kind}-helper:${sessionId}:${helperSessionId}:${digest}`,
+      });
+      return { data: { accepted: true } };
+    };
+
     return [
       exact("GET", "/v1/health", () => ({ data: { ok: true, version: 1 } })),
       exact("GET", "/v1/completion-notifications", () => ({
@@ -488,45 +531,11 @@ class CliBridge {
         },
         202
       ),
-      // Pushed by the same hook on `SubagentStop`, and by the Agent Orchestrator
-      // dispatcher when a worker started by a Claude Code lead finishes. Like
-      // Codex thread-spawn helpers, these speak a short summary in the helper
-      // voice, only while helper summaries are enabled.
-      exact(
-        "POST",
-        "/v1/readback/claude-code-helper",
-        ({ body }) => {
-          const text = typeof body?.text === "string" ? body.text.trim() : "";
-          const bounded = (value) =>
-            typeof value === "string" && value.trim() && value.length <= 512 ? value.trim() : "";
-          const sessionId = bounded(body?.sessionId);
-          const helperSessionId = bounded(body?.agentId);
-          if (!text || !sessionId || !helperSessionId || helperSessionId === sessionId) {
-            const err = new Error("'text', 'sessionId' and a distinct 'agentId' are required");
-            err.code = "VALIDATION";
-            throw err;
-          }
-          if (!isHelperReadbackEnabled()) {
-            return { data: { accepted: false, reason: "helper_readback_disabled" } };
-          }
-          const speakerName = helperSpeakerName({
-            description: body.description,
-            agentType: body.agentType,
-          });
-          const digest = crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
-          broadcastToWindows("claude-code-response-ready", {
-            text: summarizeHelperReply(text, speakerName),
-            sessionId,
-            helperSessionId,
-            speakerRole: "helper",
-            speakerName,
-            project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
-            sourceEventId: `claude-code-helper:${sessionId}:${helperSessionId}:${digest}`,
-          });
-          return { data: { accepted: true } };
-        },
-        202
-      ),
+      // Native Claude subagents and dispatched workers share the opt-in helper queue.
+      exact("POST", "/v1/readback/claude-code-helper",
+        ({ body }) => helperReport(body, "claude-code"), 202),
+      exact("POST", "/v1/readback/orchestrator-worker",
+        ({ body }) => helperReport(body, body?.leadKind, true), 202),
       // Pushed by a Cursor `stop` hook (see scripts/cursor-stop-hook.js)
       // once a turn's final answer is known. Same renderer path as Claude Code.
       exact(
@@ -540,6 +549,27 @@ class CliBridge {
             throw err;
           }
           broadcastToWindows("cursor-response-ready", {
+            text: truncateForSpeech(text),
+            fullText: text,
+            ...readbackEventId(body),
+            sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 512) : "",
+            project: typeof body.project === "string" ? body.project.slice(0, 512) : "",
+          });
+          return { data: { accepted: true } };
+        },
+        202
+      ),
+      exact(
+        "POST",
+        "/v1/readback/antigravity-response",
+        ({ body }) => {
+          const text = typeof body?.text === "string" ? body.text.trim() : "";
+          if (!text) {
+            const err = new Error("'text' is required");
+            err.code = "VALIDATION";
+            throw err;
+          }
+          broadcastToWindows("antigravity-response-ready", {
             text: truncateForSpeech(text),
             fullText: text,
             ...readbackEventId(body),

@@ -21,6 +21,7 @@ const LINE_COPY_EDITOR_SIGNATURES = [
   "code", // VS Code and forks (VSCodium, code-oss)
   "cursor",
   "windsurf",
+  "antigravity",
   "notepad++",
   "sublime",
   "jetbrains",

@@ -1,3 +1,5 @@
+export type ReadbackVoiceProvider = "piper" | "openai";
+
 export interface ReadbackItem {
   id: string;
   attempt: number;

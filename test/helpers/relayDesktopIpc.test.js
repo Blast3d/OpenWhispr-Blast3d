@@ -177,7 +177,7 @@ test("retained mailbox question advertises Replay and manual chat input without 
   assert.equal(announcements.length, 1);
   const { channel, payload } = announcements[0];
   assert.equal(channel, "relay-response-ready");
-  assert.match(payload.text, /^Relay mailbox asks: Which fixture\?/);
+  assert.match(payload.text, /^Cogo mailbox asks: Which fixture\?/);
   assert.match(payload.text, /Replay/);
   assert.match(payload.text, /manually dictate/);
   assert.ok(!payload.text.includes("command answer the question"));

@@ -53,6 +53,10 @@ function makeVscode(settings = {}) {
     ConfigurationTarget: { Global: 1 },
     Uri: { joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath, ...parts) }) },
     window: {
+      registerUriHandler: (handler) => {
+        created.uriHandler = handler;
+        return { dispose() {} };
+      },
       createOutputChannel: (name) => {
         const channel = {
           name,
@@ -84,6 +88,9 @@ function makeVscode(settings = {}) {
           showOptions,
           options,
           webview: fakeWebview(),
+          visible: true,
+          active: true,
+          onDidChangeViewState: () => ({ dispose() {} }),
           revealed: [],
           reveal: (column, preserveFocus) => panel.revealed.push([column, preserveFocus]),
           onDidDispose: (callback) => {
@@ -440,6 +447,7 @@ test("the extension registers its commands, serializer, view and settings listen
     [
       "openwhispr.voiceVisualizer.diagnostics",
       "openwhispr.voiceVisualizer.open",
+      "openwhispr.voiceVisualizer.openControlPanel",
       "openwhispr.voiceVisualizer.openToSide",
       "openwhispr.voiceVisualizer.openVR",
       "openwhispr.voiceVisualizer.reconnect",
@@ -447,6 +455,8 @@ test("the extension registers its commands, serializer, view and settings listen
     ].sort()
   );
   assert.ok(created.serializers.has("openwhispr.voiceVisualizer"));
+  assert.ok(created.serializers.has("openwhispr.controlPanel"));
+  assert.equal(typeof created.uriHandler.handleUri, "function");
   const view = created.viewProviders.get("openwhispr.voiceVisualizer.view");
   assert.deepEqual(view.options, { webviewOptions: { retainContextWhenHidden: true } });
   assert.equal(created.configListeners.length, 1);
@@ -494,6 +504,7 @@ test("the extension manifest declares every command, setting and view it uses", 
   const registered = [
     "openwhispr.voiceVisualizer.diagnostics",
     "openwhispr.voiceVisualizer.open",
+    "openwhispr.voiceVisualizer.openControlPanel",
     "openwhispr.voiceVisualizer.openToSide",
     "openwhispr.voiceVisualizer.openVR",
     "openwhispr.voiceVisualizer.reconnect",
@@ -512,6 +523,7 @@ test("the extension manifest declares every command, setting and view it uses", 
     "viewColumn",
   ]);
   assert.ok(manifest.activationEvents.includes("onWebviewPanel:openwhispr.voiceVisualizer"));
+  assert.ok(manifest.activationEvents.includes("onUri"));
   const [view] = manifest.contributes.views.openwhisprVisualizer;
   assert.equal(view.id, "openwhispr.voiceVisualizer.view");
   assert.equal(view.when, "config.openwhisprVisualizer.sideBarView");
@@ -575,4 +587,83 @@ test("Open VR failures return only the fixed safe message", async () => {
   const result = await runtime.openVR();
   assert.equal(result.success,false);assert.equal(messages.length,1);assert.equal(result.error,messages[0]);
   assert.doesNotMatch(JSON.stringify(result),/secret|bootstrap|private/u);runtime.dispose();
+});
+
+test("a later docked shortcut reaches the panel immediately during a cold launch", async (t) => {
+  const calls = [];
+  let finishFirst;
+  class Client extends FakeClient {
+    readLink() {
+      assert.equal(this.linkFile, path.join("private", "control-panel-link.json"));
+      return { port: 1234, token: "panel-only" };
+    }
+    request(link, method, route, { body, timeoutMs }) {
+      calls.push({ link, method, route, body, timeoutMs, signal: this.controller.signal });
+      if (calls.length === 1) return new Promise((resolve) => { finishFirst = resolve; });
+      return Promise.resolve({ success: true });
+    }
+  }
+  const { runtime, created, vscode } = setup({ linkFile: path.join("private", "visualizer-link.json") }, { FeedClient: Client });
+  t.after(() => runtime.dispose());
+  runtime.openPanel();
+  const first = runtime.host.options.openDockedWorkspace("tasks");
+  const second = runtime.handleWorkspaceUri({
+    scheme: "vscode", authority: "local-openwhispr.openwhispr-voice-visualizer", path: "/workspace/brain",
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 2);
+  assert.equal(created.panels.length, 2);
+  assert.equal(created.panels[1].showOptions, vscode.ViewColumn.Beside);
+  assert.equal(created.panels[1].revealed.length, 1);
+  assert.equal(runtime.controlPanel.ready, false);
+  await second;
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(calls[1].signal.aborted, false);
+  finishFirst({ success: true });
+  assert.deepEqual(await first, { success: false });
+  for (const [i, id] of ["tasks", "brain"].entries()) {
+    const { signal: _signal, ...request } = calls[i];
+    assert.deepEqual(request, { link: { port: 1234, token: "panel-only" }, method: "POST",
+      route: "/v1/control-panel/workspace", body: { id }, timeoutMs: 30000 });
+  }
+});
+
+test("a rejected navigation or a missing acknowledgement cannot report a dashboard opened", async (t) => {
+  let result;
+  class Client extends FakeClient {
+    readLink() { return {}; }
+    async request() { return result; }
+  }
+  const { runtime } = setup({}, { FeedClient: Client });
+  t.after(() => runtime.dispose());
+  for (result of [null, { ok: true }, { success: false, error: "refused" }]) {
+    await assert.rejects(runtime.openDockedWorkspace("tasks"), /could not open/);
+  }
+  result = { success: true };
+  assert.deepEqual(await runtime.openDockedWorkspace("brain"), result);
+});
+
+test("workspace URIs accept only the registered destination and exact dashboard paths", async () => {
+  const { runtime, vscode, created } = setup();
+  const opened = [];
+  runtime.openDockedWorkspace = async (id) => { opened.push(id); };
+  const base = { scheme: "vscode", authority: "local-openwhispr.openwhispr-voice-visualizer", path: "/workspace/tasks" };
+  for (const change of [
+    { scheme: "https" }, { authority: "another.extension" }, { path: "/workspace/usage" },
+    { path: "/workspace/tasks/" }, { path: "/workspace/tasks/extra" }, { query: "id=tasks" },
+    { fragment: "orchestrator" }, { path: "/workspace/Tasks" }, { path: "/workspace/../tasks" },
+  ]) await runtime.handleWorkspaceUri({ ...base, ...change });
+  assert.deepEqual(opened, []);
+  assert.equal(created.panels.length, 0);
+  for (const id of ["tasks", "brain", "orchestrator"]) {
+    await runtime.handleWorkspaceUri({ ...base, path: "/workspace/" + id });
+  }
+  assert.deepEqual(opened, ["tasks", "brain", "orchestrator"]);
+  let errorMessage;
+  vscode.window.showErrorMessage = (message) => { errorMessage = message; };
+  runtime.openDockedWorkspace = async () => { throw new Error("private data"); };
+  await runtime.handleWorkspaceUri(base);
+  assert.match(errorMessage, /could not open/);
+  assert.doesNotMatch(errorMessage, /private/);
+  runtime.dispose();
 });

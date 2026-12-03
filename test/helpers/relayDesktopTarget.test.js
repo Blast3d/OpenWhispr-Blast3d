@@ -34,7 +34,7 @@ async function nativeHelperPath(helperDirectory, resourcesPath) {
     clearTimeout,
     structuredClone,
   });
-  await nativeModule.exports.runDesktop({ action: "bind", expectedName: "Relay" });
+  await nativeModule.exports.runDesktop({ action: "bind", expectedName: "Cogo" });
   return requestedPath;
 }
 
@@ -77,7 +77,7 @@ const binding = {
   sendId: "42,3",
 };
 const submitted = { status: "submitted", uiEchoObserved: true, composerCleared: true };
-function fixture(t, result = submitted) {
+function fixture(t, result = submitted, name = "Relay") {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "relay-desktop-test-"));
   t.after(() => {
     assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
@@ -87,7 +87,13 @@ function fixture(t, result = submitted) {
   const calls = [];
   const run = async (request) => {
     calls.push(request);
-    if (request.action === "bind") return { status: "bound", binding: structuredClone(binding) };
+    if (request.action === "bind")
+      return {
+        status: "bound",
+        binding: { ...binding, name },
+        identityLevel: "active-relay-view",
+        cloudThreadIdVerified: false,
+      };
     if (result instanceof Error) throw result;
     return result;
   };
@@ -99,15 +105,49 @@ function fixture(t, result = submitted) {
   };
 }
 
-test("requires explicit binding and rejects unavailable or wrong Relay identity", async (t) => {
+test("requires explicit binding and rejects unavailable or wrong ChatGPT identity", async (t) => {
   const { target, calls } = fixture(t);
-  await assert.rejects(target.submit("Synthetic message", "request-unbound"), /select Relay again/);
+  await assert.rejects(target.submit("Synthetic message", "request-unbound"), /select Cogo again/);
   assert.equal(calls.length, 0);
-  target.run = async () => ({ status: "bound", binding: { ...binding, name: "Other agent" } });
-  await assert.rejects(target.bind(), /Open Relay/);
+  for (const name of ["Other agent", "Cogo project", "cogo"]) {
+    target.run = async () => ({ status: "bound", binding: { ...binding, name } });
+    await assert.rejects(target.bind(), /Open Cogo/);
+  }
   assert.equal(target.binding, null);
   target.platform = "linux";
   await assert.rejects(target.bind(), /requires Windows/);
+});
+
+test("current Cogo and legacy Relay keep the exact bound name through delivery", async (t) => {
+  for (const name of ["Cogo", "Relay"]) {
+    const { target, calls } = fixture(t, submitted, name);
+    const bound = await target.bind();
+    assert.deepEqual(calls[0], { action: "bind", expectedName: "Cogo" });
+    assert.equal(bound.binding.name, name);
+    assert.equal(bound.identityLevel, "active-relay-view");
+    assert.equal(bound.cloudThreadIdVerified, false);
+    assert.match(target.statusPhrase(), new RegExp(name + " desktop chat"));
+    const result = await target.submit("Synthetic alias test", "request-bound-alias");
+    assert.deepEqual(calls.at(-1).binding, { ...binding, name });
+    assert.equal(result.directTarget, "relay-desktop");
+    assert.match(result.message, new RegExp(name + " chat UI"));
+  }
+});
+
+test("rebinding the renamed view cannot reuse a previous delivery ID", async (t) => {
+  const { target, calls, run } = fixture(t);
+  await target.bind();
+  await target.submit("Synthetic exact target", "request-legacy-name");
+  target.run = async (request) =>
+    request.action === "bind"
+      ? { status: "bound", binding: { ...binding, name: "Cogo" } }
+      : run(request);
+  await target.bind();
+  await assert.rejects(
+    target.submit("Synthetic exact target", "request-legacy-name"),
+    /different chat binding/
+  );
+  assert.equal(calls.filter((request) => request.action === "deliver").length, 1);
 });
 
 test("verified UI submission explicitly leaves cloud receipt unconfirmed and stores no text", async (t) => {

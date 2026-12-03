@@ -213,6 +213,7 @@ function validateCall(value) {
         "contributions",
         "experiments",
         "system-map",
+        "boise-drone-map",
       ].includes(args[0])
     )
       throw fail("invalid_call");

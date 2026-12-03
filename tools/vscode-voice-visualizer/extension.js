@@ -1,7 +1,7 @@
 "use strict";
 
 const vscode = require("vscode");
-const { Runtime, PANEL_VIEW_TYPE, SIDEBAR_VIEW_ID } = require("./src/runtime");
+const { Runtime, PANEL_VIEW_TYPE, SIDEBAR_VIEW_ID, CONTROL_PANEL_VIEW_TYPE } = require("./src/runtime");
 
 let runtime;
 
@@ -9,6 +9,10 @@ function activate(context) {
   runtime = new Runtime(vscode, context);
   context.subscriptions.push(
     { dispose: () => runtime?.dispose() },
+    vscode.window.registerUriHandler({ handleUri: (uri) => runtime.handleWorkspaceUri(uri) }),
+    vscode.commands.registerCommand("openwhispr.voiceVisualizer.openControlPanel", () => {
+      runtime.openControlPanel();
+    }),
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.open", () => runtime.openPanel()),
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.openVR", () => runtime.openVR()),
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.openToSide", () =>
@@ -25,6 +29,9 @@ function activate(context) {
     ),
     vscode.window.registerWebviewPanelSerializer(PANEL_VIEW_TYPE, {
       deserializeWebviewPanel: async (panel) => runtime.adoptPanel(panel),
+    }),
+    vscode.window.registerWebviewPanelSerializer(CONTROL_PANEL_VIEW_TYPE, {
+      deserializeWebviewPanel: async (panel) => runtime.adoptControlPanel(panel),
     }),
     vscode.window.registerWebviewViewProvider(
       SIDEBAR_VIEW_ID,

@@ -106,6 +106,28 @@ const results = (webview) => webview.messages.filter((m) => m.type === "result")
 const events = (webview, channel) =>
   webview.messages.filter((m) => m.type === "event" && (!channel || m.channel === channel));
 
+test("only Tasks, Memory and Orchestrator use the docked workspace route", async () => {
+  const docked = [];
+  const { client, host } = setup({
+    openDockedWorkspace: (id) => { docked.push(id); return { success: true }; },
+    openDashboard: () => "control panel",
+  });
+  client.state = "disconnected";
+  for (const id of ["tasks", "brain", "orchestrator"]) {
+    assert.deepEqual(await host.execute("openWorkspaceDashboard", [id]), { success: true });
+  }
+  assert.equal(await host.execute("openWorkspaceDashboard", ["openwhispr"]), "control panel");
+  assert.equal(await host.execute("openDashboard", []), "control panel");
+  client.state = "connected";
+  client.results.openWorkspaceDashboard = "existing route";
+  for (const id of ["usage", "skills", "team-mix", "unrecognized"]) {
+    assert.equal(await host.execute("openWorkspaceDashboard", [id]), "existing route");
+  }
+  assert.deepEqual(docked, ["tasks", "brain", "orchestrator"]);
+  assert.deepEqual(client.calls.map((call) => call.args[0]), ["usage", "skills", "team-mix", "unrecognized"]);
+  host.dispose();
+});
+
 test("Open VR is local and works before the Electron feed connects", async () => {
   let calls = 0;
   const { client, webview, host } = setup({ openVR: async () => { calls++; return { success: true, state: "launch-requested" }; } });

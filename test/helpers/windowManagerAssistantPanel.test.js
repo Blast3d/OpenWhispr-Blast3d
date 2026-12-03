@@ -112,7 +112,7 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
         return { success: true };
       }
     };
-  if (request === "./menuManager") return {};
+  if (request === "./menuManager") return { setupControlPanelMenu() {} };
   if (request === "./devServerManager")
     return {
       DEV_SERVER_PORT: 5173,
@@ -121,7 +121,7 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
       getAppFilePath: () => ({ path: "/app/index.html", query: {} }),
       waitForDevServer: async () => undefined,
     };
-  if (request === "./dockManager") return {};
+  if (request === "./dockManager") return { setControlPanelVisible() {} };
   if (request === "./i18nMain") return { i18nMain: { t: (key) => key } };
   if (request === "./windowConfig") {
     return {
@@ -195,6 +195,28 @@ function makeManager(windowState) {
   manager.hideAgentDictationPill = () => undefined;
   return { manager, calls: fake.calls };
 }
+
+test("a control panel created for VS Code stays hidden until an explicit desktop open", async () => {
+  const manager = new WindowManager();
+  manager.registerExternalLinkHandlers = () => {};
+  manager.loadControlPanel = async () => {};
+  await manager.createControlPanelWindow({ show: false });
+  const win = manager.controlPanelWindow;
+  const events = [];
+  win.isMinimized = () => false;
+  win.show = () => {
+    win.visible = true;
+    events.push("show");
+  };
+  win.focus = () => events.push("focus");
+  manager._showControlPanel();
+  await manager.createControlPanelWindow({ show: false });
+  assert.equal(win.isVisible(), false);
+  assert.deepEqual(events, []);
+  await manager.createControlPanelWindow();
+  assert.equal(manager.controlPanelWindow, win);
+  assert.deepEqual(events, ["show", "focus"]);
+});
 
 test("the Assistant response context menu exposes native Copy only for selected text", () => {
   builtMenus.length = 0;

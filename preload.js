@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   speakText: (text, options) => ipcRenderer.invoke("speak-text", text, options),
   stopSpeech: () => ipcRenderer.invoke("stop-speech"),
   takeWorkspaceSelection: () => ipcRenderer.invoke("workspace-selection"),
+  openVscodeWorkspaceDashboard: (id) => ipcRenderer.invoke("open-vscode-workspace-dashboard", id),
   onWorkspaceSelected: registerListener("workspace-selected", (callback) => () => callback()),
   setWorkspaceView: (request) => ipcRenderer.invoke("workspace-view", request),
   openReadbackVisualizer: () => ipcRenderer.invoke("readback-visualizer-open"),
@@ -177,6 +178,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // an agent turn finishes â€” same event-driven path as Claude Code.
   onCursorResponseReady: registerListener(
     "cursor-response-ready",
+    (callback) => (_event, payload) => callback(payload)
+  ),
+  onAntigravityResponseReady: registerListener(
+    "antigravity-response-ready",
     (callback) => (_event, payload) => callback(payload)
   ),
   onAppServicesShutdown: registerListener("app-services-shutdown", (callback) => () => callback()),

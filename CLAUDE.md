@@ -13,7 +13,7 @@ The architectural reference below is broader than the fork's day-to-day workflow
 
 ## Response Style
 
-Keep responses focused, brief, and concise. Keep disclaimers and caveats short, and spend most of the response on the main answer. When asked to explain something, give a high-level summary unless an in-depth explanation is specifically requested.
+Follow the [shared guidance for lead replies](docs/lead-responses.md).
 
 ## Project Overview
 

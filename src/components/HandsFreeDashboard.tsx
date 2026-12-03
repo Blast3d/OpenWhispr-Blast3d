@@ -3,6 +3,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { Button } from "./ui/button";
 import OrchestratorVoiceStatus from "./OrchestratorVoiceStatus";
 import { useSettingsStore } from "../stores/settingsStore";
+import { getPlatform } from "../utils/platform";
 import type {
   ApprovedContact,
   ContactDocument,
@@ -329,6 +330,8 @@ export default function HandsFreeDashboard({
   const feedback = useSettingsStore((settings) => settings.spokenFeedbackEnabled);
   const agents = useSettingsStore((settings) => settings.responseReadbackEnabled);
   const discord = useSettingsStore((settings) => settings.discordReadbackEnabled);
+  const readbackVoiceProvider = useSettingsStore((settings) => settings.readbackVoiceProvider);
+  const setReadbackVoiceProvider = useSettingsStore((settings) => settings.setReadbackVoiceProvider);
   const act = async (action: HandsFreeAction) => {
     setBusy(true);
     setError("");
@@ -391,6 +394,28 @@ export default function HandsFreeDashboard({
             separately. Use “command stop all readback” for both. Interrupt current speech with Page
             Down or the Back mouse button before speaking a command.
           </p>
+          {getPlatform() === "win32" && (
+            <div className="space-y-1">
+              <label className="block text-xs">
+                Agent readback voice
+                <select
+                  className={fieldClass}
+                  value={readbackVoiceProvider}
+                  aria-describedby="agent-readback-voice-details"
+                  onChange={(event) =>
+                    setReadbackVoiceProvider(event.target.value === "openai" ? "openai" : "piper")
+                  }
+                >
+                  <option value="piper">Piper (local)</option>
+                  <option value="openai">OpenAI (AI-generated)</option>
+                </select>
+              </label>
+              <p id="agent-readback-voice-details" className="text-xs text-muted-foreground">
+                OpenAI sends main agent reply text to its API and requires an OpenAI API key. API
+                usage may incur charges. Piper is used if OpenAI cannot generate the speech.
+              </p>
+            </div>
+          )}
           {state.archive?.error && (
             <p role="alert" className="text-sm text-destructive">
               {state.archive.error}
@@ -430,9 +455,11 @@ export default function HandsFreeDashboard({
                 .filter((conversation) => conversation.kind !== "discord")
                 .map((conversation) => (
                   <option key={conversation.id} value={conversation.id}>
-                    {conversation.kind} ·{" "}
+                    {conversation.kind === "relay" ? "Cogo" : conversation.kind} ·{" "}
                     {conversation.project.split(/[\\/]/).filter(Boolean).pop() || "Project unknown"}{" "}
-                    · {conversation.sessionId}
+                    · {conversation.sessionId.startsWith("helper-run:")
+                      ? `Run helpers · ${conversation.sessionId.slice(-6)}`
+                      : conversation.sessionId}
                   </option>
                 ))}
             </select>
@@ -459,7 +486,7 @@ export default function HandsFreeDashboard({
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
                   <span>
                     {item.speakerRole === "helper" && `${item.speakerName} · helper · `}
-                    {item.kind}
+                    {item.kind === "relay" ? "Cogo" : item.kind}
                     {item.contactAlias ? ` · ${item.contactAlias}` : ` · ${item.sessionId}`} ·{" "}
                     {new Date(item.receivedAt).toLocaleTimeString()}
                   </span>

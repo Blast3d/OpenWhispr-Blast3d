@@ -69,12 +69,17 @@ async function mountWithErrorCard(t) {
       await Promise.resolve();
     });
   };
-  // The reveal waits on the native resize and then on compositor frames, both
-  // bounded by VISUAL_FRAME_TIMEOUT_MS.
-  const settle = async () => {
-    await React.act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 900));
-    });
+  // Wait for observable completion, flushing React between real timer turns so
+  // heavy parallel test load never fails a fixed sleep before handoff settles.
+  const settle = async (isSettled = () => result.dictationErrorPillHandoffActive === false) => {
+    const deadline = performance.now() + 10_000;
+    do {
+      await React.act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+      if (isSettled()) return;
+    } while (performance.now() < deadline);
+    assert.fail("dictation error handoff did not settle within 10 seconds");
   };
 
   await render();
@@ -96,7 +101,7 @@ test("an error card dismissed while idle still auto-hides the window", async (t)
   const { hideCalls, render, settle } = await mountWithErrorCard(t);
 
   await render({ dictationErrorActionCount: 0, isDictationActive: false });
-  await settle();
+  await settle(() => hideCalls.length > 0);
 
   assert.deepEqual(hideCalls, ["hide"]);
 });

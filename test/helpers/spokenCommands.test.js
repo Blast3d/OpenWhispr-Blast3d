@@ -57,7 +57,7 @@ test("recognizes the explicit Orchestrator target", async () => {
   assert.equal(result?.commandText, "switch to orchestrator");
 });
 
-test("command Relay selects the Relay dot and stops so the next utterance is the message", async () => {
+test("Cogo and legacy Relay commands select the dot and stop for the next utterance", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const settings of [
     { spokenCommandPrefixRequired: true },
@@ -71,6 +71,11 @@ test("command Relay selects the Relay dot and stops so the next utterance is the
       "command switch to the relay",
       "command send to relay",
       "command relay, thanks",
+      "command Cogo",
+      "COMMAND: COGO!",
+      "command switch to Cogo",
+      "command switch to the cogo",
+      "command send to cogo",
     ]) {
       const result = resolveSpokenTranscriptCommand(text, settings);
       assert.equal(result?.type, "autoSubmit", text);
@@ -86,7 +91,7 @@ test("command Relay selects the Relay dot and stops so the next utterance is the
   }
 });
 
-test("a finished command Relay transcript with words goes to Relay, not a Discord contact", async () => {
+test("an inline message for Cogo or Relay uses the ChatGPT route", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand("command Relay, what's on my calendar today?", {});
   assert.deepEqual(result, {
@@ -98,9 +103,13 @@ test("a finished command Relay transcript with words goes to Relay, not a Discor
   const trailing = resolveSpokenTranscriptCommand("Book the table command relay", {});
   assert.equal(trailing.commandText, "switch to relay");
   assert.equal(trailing.body, "Book the table");
+  assert.deepEqual(
+    resolveSpokenTranscriptCommand("command Cogo, what's on my calendar today?", {}),
+    result
+  );
 });
 
-test("ordinary dictated mentions of relay stay dictation", async () => {
+test("ordinary dictated mentions of Cogo and Relay stay dictation", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   for (const text of [
     "I'll relay the message to the team",
@@ -111,6 +120,11 @@ test("ordinary dictated mentions of relay stay dictation", async () => {
     "send relay",
     "the relay race starts at noon",
     "commander relay",
+    "Cogo",
+    "send cogo",
+    "switch to cogo",
+    "send to the cogo",
+    "we should switch to cogo",
   ]) {
     assert.equal(
       resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false }),
@@ -119,6 +133,15 @@ test("ordinary dictated mentions of relay stay dictation", async () => {
     );
   }
   // Other bare targets keep their existing prefix-free behavior.
+  for (const alias of ["team-cogo", "cogo-team"]) {
+    for (const prefix of ["command ", ""]) {
+      const text = prefix + "switch to " + alias;
+      assert.equal(
+        resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false })?.commandText,
+        "switch to " + alias
+      );
+    }
+  }
   assert.equal(
     resolveSpokenTranscriptCommand("switch to codex", { spokenCommandPrefixRequired: false })
       ?.commandText,
@@ -670,5 +693,56 @@ test("the main process knows every misheard alias the parser accepts", () => {
   }
   for (const alias of ["nopad", "totepad", "note pad"]) {
     assert.match(entries, new RegExp(`^\\s+"?${alias}"?:\\s*\\{ label: "Notepad"`, "m"), alias);
+  }
+  assert.equal(targetOf("antigravity"), "ANTIGRAVITY_AUTO_SUBMIT_TARGET");
+});
+
+test("recognizes command open, focus and switch forms for Antigravity without hijacking dictation", async () => {
+  const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
+  for (const text of [
+    "command open antigravity",
+    "Command: open anti gravity.",
+    "command focus antigravity",
+    "command focus on anti-gravity",
+    "command open and focus antigravity",
+    "command launch antigravity",
+    "command switch to antigravity",
+    "command switch to anti gravity",
+    "command switch to anti-gravity",
+    "command switch to VS Code Antigravity",
+    "command focus visual studio code anti gravity",
+  ]) {
+    const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
+    assert.equal(command?.type, "autoSubmit", text);
+    assert.equal(command?.commandText, "switch to antigravity", text);
+    assert.equal(command?.body, "", text);
+    assert.equal(command?.contactMessage, undefined, text);
+    assert.equal(shouldStopForSpokenPreviewCommand(command), false, text);
+  }
+  for (const text of ["command switch to antigravity desktop", "command open anti-gravity desktop"]) {
+    const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
+    assert.equal(command?.commandText, "switch to antigravity desktop", text);
+    assert.equal(shouldStopForSpokenPreviewCommand(command), true, text);
+  }
+  for (const preview of ["command switch to VS", "command switch to VS Code"]) {
+    const command = resolveSpokenTranscriptCommand(preview, { spokenCommandPrefixRequired: true });
+    assert.equal(shouldStopForSpokenPreviewCommand(command), false, preview);
+  }
+  for (const text of [
+    "open antigravity",
+    "let's open antigravity",
+    "focus on antigravity",
+    "launch antigravity now",
+  ]) {
+    assert.equal(
+      resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false }),
+      null,
+      text
+    );
+  }
+  for (const partial of ["command open", "command open anti", "command switch to anti"]) {
+    const command = resolveSpokenTranscriptCommand(partial, { spokenCommandPrefixRequired: true });
+    assert.equal(command?.type, "incompleteCommand", partial);
+    assert.equal(shouldStopForSpokenPreviewCommand(command), false, partial);
   }
 });

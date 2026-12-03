@@ -3,7 +3,15 @@
 Docks the OpenWhispr "liquid code" voice visualizer inside VS Code (or Cursor) as an editor tab, so it
 can sit in the same tab group as your Claude Code or Codex chat. It follows the running app live:
 Piper readback (spikes, nucleus and flying subtitles), Codex, Claude Code, Antigravity and Grok activity, and your saved
-controls. **Controls → Open dashboard** brings the OpenWhispr control panel to the front.
+controls. Choose **Dashboards → OpenWhispr** or run **OpenWhispr: Open Control Panel**
+to use the full desktop control panel in a neighboring editor tab. Hands Free,
+dictation history and settings all use the same running OpenWhispr session.
+Click inside the panel to interact or type. **Fill pane** follows the editor
+split. With the desktop panel minimized or in the tray, the active tab lays
+out its controls at the new width. With the desktop panel visible, scroll to
+reach its edges. Choose **Fit entire panel** for an overview or **Actual size**
+for native-scale controls. Native file pickers and operating-system
+permission prompts appear on the desktop. Closing the tab stops its frame updates.
 
 Press **Open VR** in the visualizer to open the VR world in Edge, then choose
 **Enter VR** there. The Command Palette also has **OpenWhispr: Open VR**. The
@@ -12,9 +20,9 @@ Electron feed. It needs the OpenWhispr checkout and installed Windows Node.js.
 
 Press **Dashboards** to lift shortcuts from the blob into steady clickable
 positions around it. Shortcuts cover Brain, Orchestrator, Usage, Tasks,
-Contributions, Experiments, System map, and OpenWhispr. Workspace dashboards open
-in your browser and start their local service when needed; OpenWhispr opens its
-control panel. Press **Dashboards** again, **Visualizer**, or Escape to fold the
+Contributions, Experiments, System map, and OpenWhispr. Tasks, Brain (Memory),
+and Orchestrator open in the docked control panel. OpenWhispr reveals the same
+tab. Press **Dashboards** again, **Visualizer**, or Escape to fold the
 buttons back into the blob. Arrow keys move between the view buttons; Tab moves
 into the shortcuts. Reduced motion skips the flying transition, and short panels
 use a scrollable layout. Readback continues while the menu is open.
@@ -35,7 +43,7 @@ bridge with a `postMessage` bridge.
 ```powershell
 cd tools\vscode-voice-visualizer
 npm run package                     # copies the built page into media/page and builds dist\*.vsix
-code --install-extension dist\openwhispr-voice-visualizer-0.1.8.vsix
+code --install-extension dist\openwhispr-voice-visualizer-0.2.4.vsix
 ```
 
 Use `cursor --install-extension` for Cursor. Reload the window afterwards. To uninstall:
@@ -46,6 +54,7 @@ Use `cursor --install-extension` for Cursor. Reload the window afterwards. To un
 | Command (Command Palette) | What it does |
 | --- | --- |
 | **OpenWhispr: Open Voice Visualizer** | Opens (or reveals) the tab in the group set by `viewColumn` |
+| **OpenWhispr: Open Control Panel** | Opens or reveals the live OpenWhispr control panel beside the visualizer |
 | **OpenWhispr: Open VR** | Opens the VR world in Edge; choose Enter VR in that page |
 | **OpenWhispr: Open Voice Visualizer to the Side** | Opens it beside the current editor |
 | **OpenWhispr: Show Voice Visualizer in the Side Bar** | Turns on the side-bar view and focuses it |
@@ -104,6 +113,12 @@ VisualizerLink (127.0.0.1) --HTTP--> FeedClient -> FeedState -> BridgeHost --pos
 - **Drift guard.** `test/helpers/visualizerLinkDrift.test.js` fails if the preload's bridge gains or
   loses a member without the link and `api-manifest.json` following. When that happens, update
   `src/helpers/visualizerLink.js` and `api-manifest.json` together.
+
+The control-panel tab displays the desktop renderer's live image and sends its
+pointer and keyboard events to that renderer. The extension host reads a separate
+`control-panel-link.json` beside the visualizer link. It keeps that credential
+out of both webviews. Start the updated version of OpenWhispr to make this link
+available. The tab retries automatically when the app starts or reconnects.
 
 ## After changing the visualizer
 

@@ -38,7 +38,7 @@ function describeCurrentChannel({
     return { kind: "orchestrator", spoken: "You're sending to Orchestrator." };
   }
   if (normalizedMode === "relay") {
-    return { kind: "relay", spoken: "You're sending to Relay." };
+    return { kind: "relay", spoken: "You're sending to Cogo." };
   }
 
   // Paste finds the target window by EXE, not by mode. Status has to follow
@@ -60,6 +60,10 @@ function describeCurrentChannel({
     return { kind: "vscode-claude-code", spoken: "You're in VS Code Claude Code." };
   }
 
+  if (normalizedMode === "vscode-antigravity") {
+    return { kind: "vscode-antigravity", spoken: "You're in Antigravity in VS Code." };
+  }
+
   if (normalizedMode === "vscode-codex-chat" || normalizedMode === "vscode-terminal") {
     return { kind: "vscode-codex", spoken: "You're in VS Code Codex." };
   }
@@ -78,6 +82,10 @@ function describeCurrentChannel({
 
   if (exeList.includes("notepad.exe")) {
     return { kind: "notepad", spoken: "You're in Notepad." };
+  }
+
+  if (exeList.includes("antigravity.exe")) {
+    return { kind: "antigravity", spoken: "You're in Antigravity desktop." };
   }
 
   if (exeList.includes("windsurf.exe")) {

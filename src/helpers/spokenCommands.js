@@ -22,6 +22,11 @@ const SPOKEN_CLAUDE_CODE_PATTERN =
 // single-word alias "visual". The trailing alias is how `command switch to
 // Manny` reaches the approved-contacts handler.
 const SPOKEN_CONTACT_ALIAS_PATTERN = "[a-z][a-z0-9'-]{0,31}";
+const SPOKEN_ANTIGRAVITY_NAME = "(?:antigravity|anti[\\s-]+gravity)";
+const SPOKEN_ANTIGRAVITY_PATTERN =
+  `(?:${SPOKEN_ANTIGRAVITY_NAME}(?:\\s+desktop)?|(?:v\\s*s\\s*code|visual\\s+studio\\s+code)\\s+${SPOKEN_ANTIGRAVITY_NAME})`;
+const SPOKEN_DOT_NAME_PATTERN = "(?:cogo|relay)";
+const SPOKEN_EXCLUDE_DOT_NAME_PATTERN = "(?!" + SPOKEN_DOT_NAME_PATTERN + "(?![a-z0-9'-]))";
 const SPOKEN_APP_TARGET_PATTERN =
   "(?:" +
   SPOKEN_CLAUDE_CODE_PATTERN +
@@ -31,9 +36,19 @@ const SPOKEN_APP_TARGET_PATTERN =
   "(?:\\s+terminal)?|" +
   // "curser" is how dictation usually renders Cursor; the optional suffix
   // lets "switch to cursor agent/chat/composer" land on the same target.
-  "(?:cursors?|curser)(?:\\s+(?:agent|chat|composer|ai))?" +
+  "(?:cursors?|curser)(?:\\s+(?:agent|chat|composer|ai))?|" +
+  SPOKEN_ANTIGRAVITY_PATTERN +
   // "nopad", "note pad" and "totepad" are real renderings of Notepad.
-  "|orchestrator|relay|hermes|windsurf|discord|teams|(?:notepad|nopad|note\\s+pad|totepad)|chrome|edge|browser)";
+  "|orchestrator|" +
+  SPOKEN_DOT_NAME_PATTERN +
+  "|hermes|windsurf|discord|teams|(?:notepad|nopad|note\\s+pad|totepad)|chrome|edge|browser)";
+// Command-prefixed launch/focus phrases for Antigravity so `command open
+// antigravity` or `command focus antigravity` opens and focuses it without
+// turning ordinary phrases like "let's open antigravity" into commands.
+const SPOKEN_OPEN_ANTIGRAVITY_PATTERN =
+  "(?:(?:open|launch|focus(?:\\s+on)?|open\\s+and\\s+focus(?:\\s+on)?)\\s+(?:the\\s+)?" +
+  SPOKEN_ANTIGRAVITY_PATTERN +
+  ")";
 const SPOKEN_TARGET_PATTERN =
   "(?:" + SPOKEN_APP_TARGET_PATTERN + "|" + SPOKEN_CONTACT_ALIAS_PATTERN + ")";
 // "switch totepad" is the recognizer running "switch to" and "Notepad" together;
@@ -43,22 +58,20 @@ const SPOKEN_ROUTING_VERB_PATTERN =
 const SPOKEN_TARGET_VERB_PATTERN =
   "(?:" + SPOKEN_ROUTING_VERB_PATTERN + "|send|sent)\\s+(?:the\\s+)?";
 const SPOKEN_TARGET_COMMAND_PATTERN = SPOKEN_TARGET_VERB_PATTERN + SPOKEN_TARGET_PATTERN;
-// "relay" is an ordinary English verb ("send relay ..."), so the Relay dot is
-// only ever selected with the deliberate `command` prefix.
+// Selected dot names require the deliberate command prefix.
 const SPOKEN_BARE_TARGET_COMMAND_PATTERN =
   "(?:" +
   SPOKEN_TARGET_VERB_PATTERN +
-  "(?!relay\\b)" +
+  SPOKEN_EXCLUDE_DOT_NAME_PATTERN +
   SPOKEN_APP_TARGET_PATTERN +
   "|" +
   // A bare "send it" / "send the email" is dictation, not a contact or finish.
   // Generic contact aliases still work after an explicit routing verb.
   SPOKEN_ROUTING_VERB_PATTERN +
-  "\\s+(?:the\\s+)?(?!relay\\b)" +
+  "\\s+(?:the\\s+)?" +
+  SPOKEN_EXCLUDE_DOT_NAME_PATTERN +
   SPOKEN_CONTACT_ALIAS_PATTERN +
   ")";
-// `command Relay` alone selects the Relay dot; the next utterance is the message.
-const SPOKEN_RELAY_SHORT_COMMAND_PATTERN = "relay";
 const SPOKEN_OFF_COMMAND_PATTERN =
   "(?:(?:auto\\s*send|autosend|auto\\s*submit|autosubmit)(?:\\s+(?:off|disabled?|false))?|stop\\s+auto\\s*send|disable\\s+auto\\s*send|turn\\s+off\\s+auto\\s*send|switch\\s+target\\s+off|clear\\s+target)";
 const SPOKEN_PAUSE_COMMAND_PATTERN =
@@ -137,9 +150,11 @@ const SPOKEN_ANY_COMMAND_PATTERN =
   "|" +
   SPOKEN_OFF_COMMAND_PATTERN +
   "|" +
+  SPOKEN_OPEN_ANTIGRAVITY_PATTERN +
+  "|" +
   SPOKEN_TARGET_COMMAND_PATTERN +
   "|" +
-  SPOKEN_RELAY_SHORT_COMMAND_PATTERN +
+  SPOKEN_DOT_NAME_PATTERN +
   ")";
 // Confirmed by the user as "switch to Claude Code" (October 24, 2026).
 // Keep this phrase in the command-prefixed matcher so bare "code" routing stays unchanged.
@@ -170,9 +185,13 @@ const SPOKEN_BARE_TARGET_COMMAND_AT_END = new RegExp(
     ")\\s*[.!?]*$",
   "i"
 );
-// `command Relay, <message>` in one finished transcript goes to Relay, never to
-// the Discord-contact shortcut below (Relay is not a Discord contact).
-const SPOKEN_RELAY_AT_START = /^\s*command(?:\s*[:;,.-]\s*|\s+)relay(?:[\s,.;:!?]+([\s\S]+))?$/i;
+// A finished dot command with a message uses the ChatGPT route.
+const SPOKEN_RELAY_AT_START = new RegExp(
+  "^\\s*command(?:\\s*[:;,.-]\\s*|\\s+)" +
+    SPOKEN_DOT_NAME_PATTERN +
+    "(?:[\\s,.;:!?]+([\\s\\S]+))?$",
+  "i"
+);
 // Prefix-anchored: the recipient is named before any optional body.
 // Single-word aliases only — multi-word names are not disambiguated from
 // the start of the message body.
@@ -213,6 +232,8 @@ const SPOKEN_RESERVED_CONTROL_WORDS = new Set([
   "sense",
   "sentence",
   "open",
+  "launch",
+  "focus",
   "auto",
   "autosend",
   "autosubmit",
@@ -262,7 +283,7 @@ const SPOKEN_NOUN_AFTER_COMMAND = /^(?:palette|line|prompt)\b/i;
 const SPOKEN_BODY_BEFORE_COMMAND =
   /(?:^|\s)(?:check|review|note|summarize|explain|fix)\s+(?:this|that|these|those)$/i;
 const SPOKEN_CONTROL_VERB_AFTER_COMMAND =
-  /^(?:switch|set|send|sent|start|stop|turn|answer|answered|pause|unpause|resume|continue|disable|enable)\b/i;
+  /^(?:switch|set|send|sent|start|stop|turn|answer|answered|pause|unpause|resume|continue|disable|enable|open|launch|focus)\b/i;
 const SPOKEN_COMMAND_FRAGMENT_AT_END =
   /(?:^|[\s,.;:!?])command(?:\s*[:;,.-]\s*|\s+)((?:(?!\bcommand\b)[\s\S])+)$/i;
 // These are unfinished forms of supported controls, not fuzzy aliases. Without
@@ -272,6 +293,8 @@ const SPOKEN_INCOMPLETE_CONTROL_PATTERNS = [
   /^(?:switch(?: target)?|set(?: (?:auto send|autosend))?(?: target)?)(?: to(?: the)?)?$/,
   /^(?:switch|set)(?: to)? the$/,
   /^(?:auto send|autosend|send|sent) to(?: the)?$/,
+  /^(?:switch(?: target)?|set(?: (?:auto send|autosend))?(?: target)?|auto send|autosend|send|sent) to(?: the)? anti$/,
+  /^(?:open|launch|focus(?: on)?|open and focus(?: on)?)(?: (?:the|anti))?$/,
   /^(?:send|sent) the$/,
   /^(?:stop taking|mute|continue|start taking)$/,
   /^(?:stop|disable|start|enable|turn(?: off| on)?)(?: response(?: read)?| read| reading)?$/,
@@ -308,7 +331,11 @@ function unrecognizedSpokenCommand(commandText) {
 // The recognizer sometimes runs "switch to" into the next word. Spell out the
 // forms it produces so the main process, which splits on "to ", sees them.
 function canonicalSpokenTargetText(normalized) {
-  return normalized.replace(/^switch totepad\b/, "switch to totepad");
+  return normalized
+    .replace(/^switch totepad\b/, "switch to totepad")
+    .replace(/ cogo$/, " relay")
+    .replace(/\banti[\s-]+gravity\b/, "antigravity")
+    .replace(/\b(?:v\s*s\s*code|visual studio code) antigravity$/, "antigravity");
 }
 
 function trimSpokenCommandBody(text) {
@@ -390,8 +417,12 @@ function classifySpokenCommand(commandText) {
   if (new RegExp("^" + SPOKEN_FINISH_COMMAND_PATTERN + "$", "i").test(normalized)) {
     return { type: "finish" };
   }
-  if (normalized === SPOKEN_RELAY_SHORT_COMMAND_PATTERN) {
+  if (normalized === "cogo" || normalized === "relay") {
     return { type: "autoSubmit", commandText: "switch to relay" };
+  }
+  if (new RegExp("^" + SPOKEN_OPEN_ANTIGRAVITY_PATTERN + "$", "i").test(normalized)) {
+    const target = normalized.endsWith(" desktop") ? "antigravity desktop" : "antigravity";
+    return { type: "autoSubmit", commandText: `switch to ${target}` };
   }
   if (
     new RegExp(
@@ -407,6 +438,23 @@ function classifySpokenCommand(commandText) {
 function resolveSpokenTranscriptCommand(text, settings = {}) {
   const source = String(text || "").trim();
   if (!source) return null;
+
+  // Wait for the complete utterance so "command open task manager" cannot
+  // navigate away while the speaker is still dictating.
+  const dashboard = source.match(
+    /^command(?:\s*[:;,.-]\s*|\s+)open\s+(tasks?|memory|brain|orchestrator)[.!?]*$/i
+  );
+  if (dashboard) {
+    const name = dashboard[1].toLowerCase();
+    const aliases = { task: "tasks", memory: "brain" };
+    return {
+      type: "openWorkspaceDashboard",
+      id: aliases[name] || name,
+      commandText: `open ${name}`,
+      body: "",
+      prefixed: true,
+    };
+  }
 
   const messageMatch = source.match(SPOKEN_MESSAGE_CONTACT_AT_START);
   if (messageMatch) {
@@ -510,6 +558,11 @@ function shouldStopForSpokenPreviewCommand(command, { handsFreePaused = false } 
   // is finished. Wait for the existing silence timer or physical commit so
   // `command dax are you free tonight` is not cut off after "are".
   if (command.type === "autoSubmit" && command.contactMessage) return false;
+  // A preview can still grow into "VS Code Antigravity" or "Antigravity desktop".
+  if (
+    command.type === "autoSubmit" &&
+    /\b(?:antigravity|v|v\s*s(?:\s*code)?|visual(?: studio(?: code)?)?)$/.test(command.commandText)
+  ) return false;
 
   return [
     "autoSubmit",

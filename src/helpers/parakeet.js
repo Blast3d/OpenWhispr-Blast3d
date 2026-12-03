@@ -581,9 +581,8 @@ class ParakeetManager {
       });
     }
 
-    const unbzip2 = require("unbzip2-stream");
-    const tar = require("tar");
-    await pipeline(fs.createReadStream(archivePath), unbzip2(), tar.x({ cwd: extractDir }));
+    const { extractTarBz2Stream } = require("./systemTar");
+    await extractTarBz2Stream(archivePath, extractDir);
   }
 
   _runSystemTar(archivePath, extractDir) {

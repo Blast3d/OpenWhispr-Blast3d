@@ -598,5 +598,12 @@ test("helper visualizer snapshots retain stable identities while main and unsafe
   assert.equal(invalid.speakerId, "helper:unknown");
   assert.equal(invalid.speakerName, undefined);
   assert.equal(invalid.speakerKind, undefined);
+  const dispatchedId = `orchestrator:${"f".repeat(32)}`;
+  h.event({ ...first, id: 4, speakerId: dispatchedId, speakerKind: "antigravity" });
+  await flush();
+  h.reads[3](wavHeader());
+  await flush();
+  h.event({ type: "playing", id: 4, startedAt: 4000 });
+  assert.equal(h.visualizer.snapshot().speakerId, dispatchedId);
   h.visualizer.dispose();
 });

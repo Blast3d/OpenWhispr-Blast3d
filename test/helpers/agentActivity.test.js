@@ -34,6 +34,19 @@ test("Antigravity projects explicit public response only and rejects malformed o
     ),
   };
   assert.equal(projectAntigravityStep(row).text, "Public reply");
+  assert.equal(projectAntigravityStep(row).kind, "commentary");
+  assert.equal(projectAntigravityStep({ ...row, status: 3 }).kind, "final");
+  assert.equal(
+    projectAntigravityStep({
+      ...row,
+      status: 3,
+      step_payload: message(
+        field(1, 15),
+        field(20, message(field(1, "Mid-turn commentary"), field(7, "tool_call_blob")))
+      ),
+    }).kind,
+    "commentary"
+  );
   assert.equal(projectAntigravityStep({ ...row, step_type: 14 }), null);
   assert.equal(projectAntigravityStep({ ...row, step_payload: Buffer.from([0xff, 0xff]) }), null);
   assert.equal(
@@ -74,6 +87,46 @@ test("Antigravity tool display uses only known rendered fields, with bounded dec
     }),
     null
   );
+});
+
+test("VS Code embedded tool displays honor visibility, status and size boundaries", () => {
+  const embedded = (display) =>
+    message(
+      field(1, 132),
+      field(
+        140,
+        message(
+          field(1, "PRIVATE ARGUMENT"),
+          field(2, message(field(1, "PRIVATE RESULT"), field(3, display)))
+        )
+      )
+    );
+  const row = {
+    idx: 88,
+    step_type: 132,
+    status: 2,
+    render_info_missing: 1,
+    step_payload: embedded(field(1, "Read project files")),
+  };
+  const result = projectAntigravityStep(row);
+  assert.deepEqual(result, {
+    id: "step.88",
+    kind: "tool",
+    toolName: "Read project files",
+    text: "Read project files",
+    status: "in_progress",
+  });
+  assert.equal(projectAntigravityStep({ ...row, status: 3 }).status, "finished");
+  assert.equal(projectAntigravityStep({ ...row, status: 7 }).status, "failed");
+  for (const extra of [
+    { render_info_missing: 0 },
+    { status: 5 },
+    { render_info: field(4, 1) },
+    { step_payload: embedded(message(field(1, "hidden"), field(4, 1))) },
+    { step_payload: embedded(field(37, "arbitrary private tool name")) },
+    { step_payload: embedded(field(1, Buffer.alloc(65537))) },
+  ])
+    assert.equal(projectAntigravityStep({ ...row, ...extra }), null);
 });
 
 test("AG structured public tool blocks decode without searching private or unknown nested fields", () => {

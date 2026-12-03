@@ -346,6 +346,65 @@ async function beginWait(context, wait = 300) {
   return { pending };
 }
 
+test("docked workspace selections use the panel credential and accept one page ID", async (t) => {
+  const { link, source } = await fixture(t, { controlPanel: { dispose() {} } });
+  const ids = [];
+  source.dashboards = { openDocked: (id) => { ids.push(id); return { success: true }; } };
+  const token = JSON.parse(fs.readFileSync(link.panelLinkFile, "utf8")).token;
+  const options = { path: "/v1/control-panel/workspace", method: "POST", body: '{"id":"tasks"}' };
+  assert.equal((await request(link, options)).status, 401);
+  assert.equal((await request(link, { ...options, token, headers: { origin: "http://localhost" } })).status, 403);
+  assert.equal((await request(link, { ...options, token, body: '{"id":"tasks","show":true}' })).status, 400);
+  assert.deepEqual((await request(link, { ...options, token })).json, { success: true });
+  assert.deepEqual(ids, ["tasks"]);
+  assert.deepEqual(source.workspaceOpens, []);
+});
+
+test("control panel frames and input require their own local credential", async (t) => {
+  const received = [];
+  const frame = { width: 640, height: 480, instance: "rendered-panel", data: "image" };
+  const panel = {
+    frame: async () => frame,
+    input: async (body) => { received.push(body); return { ok: true }; },
+    dispose() {},
+  };
+  const { link } = await fixture(t, { controlPanel: panel });
+  const discovery = JSON.parse(fs.readFileSync(link.panelLinkFile, "utf8"));
+  const route = "/v1/control-panel/frame";
+  const token = discovery.token;
+  assert.equal(discovery.port, link.port);
+  assert.equal((await request(link, { path: route })).status, 401);
+  assert.equal((await request(link, { path: "/v1/health", token })).status, 401);
+  assert.equal((await request(link, { path: route, headers: { origin: "http://localhost" }, token })).status, 403);
+  assert.deepEqual((await request(link, { path: route, token })).json, frame);
+  const input = { instance: frame.instance, event: { kind: "text", text: "abc" } };
+  const options = { path: "/v1/control-panel/input", method: "POST", body: JSON.stringify(input) };
+  assert.equal((await request(link, options)).status, 401);
+  assert.equal((await request(link, { ...options, token, body: "invalid" })).status, 400);
+  assert.deepEqual((await request(link, { ...options, token })).json, { ok: true });
+  assert.deepEqual(received, [input]);
+  await link.stop();
+  assert.equal(fs.existsSync(link.panelLinkFile), false);
+});
+
+test("control panel frame polls can observe, request editor dimensions or restore the desktop size", async (t) => {
+  const sizes = [];
+  const { link } = await fixture(t, { controlPanel: {
+    frame(size) { sizes.push(size); return {}; },
+    dispose() {},
+  } });
+  const { token } = JSON.parse(fs.readFileSync(link.panelLinkFile, "utf8"));
+  const path = "/v1/control-panel/frame";
+  for (const query of ["", "?width=1398&height=1190", "?size=desktop"]) {
+    assert.equal((await request(link, { path: path + query, token })).status, 200);
+  }
+  assert.deepEqual(sizes, [undefined, { width: 1398, height: 1190 }, null]);
+  for (const query of ["?width=10", "?width=-1&height=18", "?width=8192&height=8192",
+    "?width=20&height=20.5", "?width=10&width=11&height=12", "?size=other"]) {
+    assert.equal((await request(link, { path: path + query, token })).status, 400);
+  }
+});
+
 function call(link, method, args) {
   return request(link, {
     method: "POST",

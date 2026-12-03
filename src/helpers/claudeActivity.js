@@ -9,7 +9,9 @@ class ClaudeActivity extends CodexActivity {
     const snapshot = super.snapshot();
     snapshot.sessions = snapshot.sessions.map((session) => ({
       ...session,
-      label: `Claude Code · ${path.win32.basename(session.project) || "session"} · ${session.id.slice(0, 8)}`,
+      label: session.worker
+        ? `Claude Code · ${session.project}`
+        : `Claude Code · ${path.win32.basename(session.project) || "session"} · ${session.id.slice(0, 8)}`,
     }));
     return snapshot;
   }

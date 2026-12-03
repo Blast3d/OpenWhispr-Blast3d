@@ -22,28 +22,37 @@ test("pane recovery validates handles and requires the complete open receipt", a
   const clipboard = manager();
   clipboard._runWindowsLookup = () => assert.fail("invalid handle must not spawn");
   for (const handle of [null, "", "0", "not-a-window", "A001'; bad", "10000000000000000"]) {
-    assert.equal(await clipboard._openWindowsCodexChatPane(handle), false);
+    assert.equal(await clipboard._openWindowsVsCodeChatPane(handle, "vscode-codex-chat"), false);
   }
   for (const [output, expected] of [["OPENED\r\n", true], ["", false], [null, false], ["OPENED\nextra", false]]) {
     clipboard._runWindowsLookup = async (_command, _args, timeout, operation) => {
       assert.equal(timeout, 5000);
-      assert.equal(operation, "codex-pane");
+      assert.equal(operation, "vscode-codex-chat");
       return output;
     };
-    assert.equal(await clipboard._openWindowsCodexChatPane("0x0000A001"), expected);
+    assert.equal(await clipboard._openWindowsVsCodeChatPane("0x0000A001", "vscode-codex-chat"), expected);
   }
 });
 
-test("production pane recovery rejects wrong windows, palettes, commands and input drift", {
-  skip: process.platform !== "win32",
-}, async () => {
+for (const [mode, commandTitle] of [
+  ["vscode-codex-chat", "Codex: Open Codex Sidebar"],
+  ["vscode-antigravity", "Antigravity: Focus on Antigravity View"],
+]) {
+  test(
+    `${mode} pane recovery rejects wrong windows, palettes, commands and input drift`,
+    { skip: process.platform !== "win32" },
+    () => checkPaneRecovery(mode, commandTitle)
+  );
+}
+
+async function checkPaneRecovery(mode, commandTitle) {
   const clipboard = manager();
   let script;
   clipboard._runWindowsLookup = async (_command, args) => {
     script = args.at(-1);
     return "";
   };
-  await clipboard._openWindowsCodexChatPane("A001");
+  await clipboard._openWindowsVsCodeChatPane("A001", mode);
   // Execute the production decisions with only native/UI boundaries replaced.
   // These fixtures have no native keyboard or window-access capability.
   const execution = script
@@ -107,7 +116,7 @@ foreach ($scenario in @('match','recent','wrong-window','shift','ctrl','alt','le
   $script:Composer = New-Element 'composer' $script:Root 4
   $script:Focused = $script:Composer
   $script:Row = New-Element 'monaco-list-row' $script:Palette 5
-  $script:Row.Current.Name = 'Codex: Open Codex Sidebar'
+  $script:Row.Current.Name = '${commandTitle}'
   $script:InputValue = [pscustomobject]@{ Current = [pscustomobject]@{ Value='>' } }
   $script:InputValue | Add-Member ScriptMethod SetValue {
     param($value)
@@ -179,4 +188,4 @@ foreach ($scenario in @('match','recent','wrong-window','shift','ctrl','alt','le
     "missing-invoke:1:0:F1+ESC:",
     "no-dismiss:1:1:F1+ESC:",
   ]);
-});
+}

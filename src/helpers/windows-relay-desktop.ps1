@@ -19,6 +19,7 @@ public static class RelayDesktopWindow {
     $ae = [System.Windows.Automation.AutomationElement]
     $scope = [System.Windows.Automation.TreeScope]::Descendants
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $desktopNames = @('Cogo', 'Relay')
     function Condition($property, $value) { [System.Windows.Automation.PropertyCondition]::new($property, $value) }
     function RuntimeId($element) { $element.GetRuntimeId() -join ',' }
     function Visible($element) { $element.Current.IsEnabled -and -not $element.Current.IsOffscreen }
@@ -37,29 +38,41 @@ public static class RelayDesktopWindow {
         if ($body -and $inComposer -and $inReplyChain) { return $body }
         return $null
     }
-    function HeaderIsRelay($document) {
-        $labels = $document.FindAll($scope, (Condition $ae::NameProperty 'Relay'))
-        $count = 0
-        foreach ($label in $labels) {
-            if ($label.Current.ControlType -ne [System.Windows.Automation.ControlType]::Text -or -not (Visible $label)) { continue }
-            $cursor = $walker.GetParent($label)
-            for ($i = 0; $i -lt 4 -and $null -ne $cursor; $i++) {
-                if ($cursor.Current.ClassName -match 'group/orbit-profile') { $count++; break }
-                $cursor = $walker.GetParent($cursor)
+    function HeaderMatches($document) {
+        $headings = @()
+        foreach ($name in $desktopNames) {
+            $labels = $document.FindAll($scope, (Condition $ae::NameProperty $name))
+            foreach ($label in $labels) {
+                if ($label.Current.Name -cne $name -or $label.Current.ControlType -ne [System.Windows.Automation.ControlType]::Text -or -not (Visible $label)) { continue }
+                $cursor = $walker.GetParent($label)
+                for ($i = 0; $i -lt 4 -and $null -ne $cursor; $i++) {
+                    if ($cursor.Current.ClassName -match 'group/orbit-profile') { $headings += $name; break }
+                    $cursor = $walker.GetParent($cursor)
+                }
             }
         }
-        return $count -eq 1
+        return $headings.Count -eq 1 -and $headings[0] -ceq $document.Current.Name
     }
-    function Locate($process) {
-        if ($process.ProcessName -ne 'ChatGPT' -or $process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Wrong app' }
-        $root = $ae::FromHandle($process.MainWindowHandle)
+    function FindTargetDocuments {
         $documentCondition = [System.Windows.Automation.AndCondition]::new(
             (Condition $ae::ControlTypeProperty ([System.Windows.Automation.ControlType]::Document)),
             (Condition $ae::AutomationIdProperty 'RootWebArea'))
-        $documents = $root.FindAll($scope, $documentCondition)
-        if ($documents.Count -ne 1) { throw 'Ambiguous document' }
-        $document = $documents[0]
-        if ($document.Current.Name -ne 'Relay' -or -not (Visible $document) -or -not (HeaderIsRelay $document)) { throw 'Wrong Relay view' }
+        foreach ($process in @(Get-Process -Name ChatGPT -ErrorAction SilentlyContinue)) {
+            if ($process.ProcessName -ne 'ChatGPT' -or $process.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+            $root = $ae::FromHandle($process.MainWindowHandle)
+            $documents = $root.FindAll($scope, $documentCondition)
+            foreach ($document in $documents) {
+                if ($document.Current.Name -cin $desktopNames -and (Visible $document)) {
+                    [pscustomobject]@{ process = $process; document = $document }
+                }
+            }
+        }
+    }
+    function Locate {
+        $candidates = @(FindTargetDocuments)
+        if ($candidates.Count -ne 1) { throw 'Cogo view is unavailable or ambiguous' }
+        $document = $candidates[0].document
+        if (-not (HeaderMatches $document)) { throw 'Wrong Cogo view' }
         $edits = $document.FindAll($scope, (Condition $ae::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
         $composers = @()
         foreach ($edit in $edits) {
@@ -74,46 +87,43 @@ public static class RelayDesktopWindow {
         $buttons = $composers[0].body.FindAll($scope, (Condition $ae::NameProperty 'Send'))
         $sendButtons = @($buttons | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and -not $_.Current.IsOffscreen })
         if ($sendButtons.Count -ne 1) { throw 'Ambiguous Send control' }
-        return [pscustomobject]@{ document = $document; edit = $composers[0].edit; send = $sendButtons[0] }
+        return [pscustomobject]@{ process = $candidates[0].process; document = $document; edit = $composers[0].edit; send = $sendButtons[0] }
     }
-    function MakeBinding($process, $controls) {
+    function MakeBinding($controls) {
+        $process = $controls.process
         return [pscustomobject]@{
-            name = 'Relay'; pid = $process.Id; hwnd = $process.MainWindowHandle.ToString('x')
+            name = $controls.document.Current.Name; pid = $process.Id; hwnd = $process.MainWindowHandle.ToString('x')
             startedAt = $process.StartTime.ToUniversalTime().ToString('o')
             documentId = RuntimeId $controls.document; composerId = RuntimeId $controls.edit; sendId = RuntimeId $controls.send
         }
     }
-    function AssertBinding($process, $controls, $binding) {
-        $current = MakeBinding $process $controls
+    function AssertBinding($controls, $binding) {
+        $current = MakeBinding $controls
         foreach ($field in @('name', 'pid', 'hwnd', 'startedAt', 'documentId', 'composerId', 'sendId')) {
-            if ([string]$current.$field -cne [string]$binding.$field) { throw 'Relay binding changed' }
+            if ([string]$current.$field -cne [string]$binding.$field) { throw 'Cogo binding changed' }
         }
-        if ([RelayDesktopWindow]::GetForegroundWindow() -ne $process.MainWindowHandle) { throw 'Relay is not foreground' }
+        if ([RelayDesktopWindow]::GetForegroundWindow() -ne $controls.process.MainWindowHandle) { throw 'Cogo is not foreground' }
     }
     if ($request.action -eq 'bind') {
-        if ($request.expectedName -cne 'Relay') { throw 'Invalid destination' }
-        $candidates = @()
-        foreach ($process in @(Get-Process -Name ChatGPT -ErrorAction SilentlyContinue)) {
-            try { $controls = Locate $process; $candidates += [pscustomobject]@{ process = $process; controls = $controls } } catch { }
-        }
-        if ($candidates.Count -ne 1) { throw 'Relay is unavailable or ambiguous' }
-        $binding = MakeBinding $candidates[0].process $candidates[0].controls
+        if ($request.expectedName -cnotin $desktopNames) { throw 'Invalid destination' }
+        $binding = MakeBinding (Locate)
         Reply @{ status = 'bound'; binding = $binding; identityLevel = 'active-relay-view'; cloudThreadIdVerified = $false }
     }
     $binding = $request.binding
-    if ($binding.name -cne 'Relay' -or $request.text -isnot [string] -or -not $request.text.Trim() -or $request.text.Length -gt 16384) { throw 'Invalid delivery request' }
-    $process = Get-Process -Id ([int]$binding.pid) -ErrorAction Stop
-    $controls = Locate $process
-    AssertBinding $process $controls $binding
+    if ($binding.name -cnotin $desktopNames -or $request.text -isnot [string] -or -not $request.text.Trim() -or $request.text.Length -gt 16384) { throw 'Invalid delivery request' }
+    $controls = Locate
+    AssertBinding $controls $binding
     $value = $controls.edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     if ($value.Current.IsReadOnly -or -not [string]::IsNullOrEmpty($value.Current.Value)) { throw 'Composer has a draft or is not writable' }
     $bodyCondition = Condition $ae::NameProperty ([string]$request.text)
     $beforeCount = $controls.document.FindAll($scope, $bodyCondition).Count
     $controls.edit.SetFocus()
-    AssertBinding $process $controls $binding
+    $controls = Locate
+    AssertBinding $controls $binding
     $focused = $ae::FocusedElement
     if ((RuntimeId $focused) -cne [string]$binding.composerId) { throw 'Composer focus changed' }
-    if (-not [string]::IsNullOrEmpty($value.Current.Value)) { throw 'Composer changed before input' }
+    $value = $controls.edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+    if ($value.Current.IsReadOnly -or -not [string]::IsNullOrEmpty($value.Current.Value)) { throw 'Composer changed before input' }
     $effectStarted = $true
     # Normal accessible text entry: clipboard contents and keyboard shortcuts are untouched.
     $value.SetValue([string]$request.text)
@@ -124,15 +134,15 @@ public static class RelayDesktopWindow {
     }
     if (-not $draftVerified) { throw 'Input could not be verified' }
     if ($request.send -ne $true) { Reply @{ status = 'draft'; draftVerified = $true; cloudReceipt = $false } }
-    $controls = Locate $process
-    AssertBinding $process $controls $binding
+    $controls = Locate
+    AssertBinding $controls $binding
     if ((RuntimeId $ae::FocusedElement) -cne [string]$binding.composerId) { throw 'Focus changed before Send' }
     if (-not $controls.send.Current.IsEnabled -or $value.Current.Value -cne [string]$request.text) { throw 'Send is unavailable or draft changed' }
     $invoke = $controls.send.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
     $invoke.Invoke()
     for ($i = 0; $i -lt 30; $i++) {
-        $current = Locate $process
-        AssertBinding $process $current $binding
+        $current = Locate
+        AssertBinding $current $binding
         $currentValue = $current.edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
         $cleared = [string]::IsNullOrEmpty($currentValue.Current.Value)
         $echo = $current.document.FindAll($scope, $bodyCondition).Count -gt $beforeCount

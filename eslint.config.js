@@ -38,7 +38,11 @@ module.exports = [
       // Relaxed rules - catch syntax errors but don't be too strict
       "no-unused-vars": [
         "warn",
-        { varsIgnorePattern: "^_", argsIgnorePattern: "^_|^event|^err|^error" },
+        {
+          varsIgnorePattern: "^_",
+          argsIgnorePattern: "^_|^event|^err|^error",
+          caughtErrorsIgnorePattern: "^_|^err|^error",
+        },
       ],
       "no-console": "off",
       "no-empty": ["error", { allowEmptyCatch: true }],
@@ -128,6 +132,33 @@ module.exports = [
           ].map((name) => [name, "writable"])
         ),
       },
+    },
+    rules: {
+      // Cross-fragment globals assembled by ui/readback-avatar/build-liquid.cjs.
+      "no-unused-vars": [
+        "warn",
+        {
+          varsIgnorePattern:
+            "^(?:_|showActivity|showClaudeActivity|showAntigravityActivity|showGrokActivity|activityConsole|claudeActivityConsole|antigravityActivityConsole|grokActivityConsole|visualizerControls|dashboardOrbit|VERT|FRAG|createSpeakerState|speakerVisuals|subtitleFlight|planSubtitle|createSurfaceSampler|workerSurfaceRadius|workerOrbitPosition|workerOrbitReach)$",
+          argsIgnorePattern: "^_|^event|^err|^error",
+          caughtErrorsIgnorePattern: "^_|^err|^error",
+        },
+      ],
+    },
+  },
+  // VS Code voice visualizer webview scripts run in a browser context with acquireVsCodeApi.
+  {
+    files: ["tools/vscode-voice-visualizer/webview/*.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "script",
+      globals: {
+        ...globals.browser,
+        acquireVsCodeApi: "readonly",
+      },
+    },
+    rules: {
+      "no-redeclare": ["error", { builtinGlobals: false }],
     },
   },
 ];

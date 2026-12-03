@@ -222,6 +222,7 @@ function harness({ bridge, reduced = false, stubbedNow = 1000 } = {}) {
     $: (id) => getElement(id),
     reduced,
     speakerVisuals: {
+      syncWorkers() {},
       main: {
         uniforms: {
           uColor: {
@@ -294,6 +295,30 @@ function harness({ bridge, reduced = false, stubbedNow = 1000 } = {}) {
     context,
   };
 }
+
+test("hidden cards pass every worker session to the scene, independently of the pinned conversation", async () => {
+  const env = harness();
+  const received = [];
+  env.context.speakerVisuals.syncWorkers = (...args) => received.push(args);
+  const sessions = [{ id: "pinned" }, { id: "other", worker: { id: "a".repeat(32) } }];
+  for (const [panel, name, provider] of [
+    [env.panel, "activityPanel", "codex"],
+    [env.claudePanel, "claudeActivityPanel", "claude"],
+    [env.antigravityPanel, "antigravityActivityPanel", "gemini"],
+    [env.grokPanel, "grokActivityPanel", "grok"],
+  ]) {
+    env.elements[name].hidden = true;
+    const packet = { sequence: 1, selectedSessionId: "pinned", sessions, entries: [] };
+    panel.receive(packet);
+    panel.receive(packet);
+    assert.equal(received.at(-1)[0], provider);
+    assert.equal(received.at(-1)[2], sessions);
+    assert.equal(received.at(-1)[3], Infinity);
+    panel.receive({ ...packet, sequence: 2 });
+    assert.ok(Number.isFinite(received.at(-1)[3]));
+  }
+  assert.equal(received.length, 8);
+});
 
 test("boot while getActivity rejects shows unavailable notice, cleared on first real snapshot", async () => {
   let onActivityCallback;

@@ -108,14 +108,37 @@ const CURSOR_AGENT_AUTO_SUBMIT_TARGET = {
   },
 };
 
+function getAntigravityLaunchPath() {
+  const override = String(process.env.OPENWHISPR_ANTIGRAVITY_PATH || "").trim();
+  if (override) return override;
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localAppData, "Programs", "antigravity", "Antigravity.exe");
+}
+
+const ANTIGRAVITY_AUTO_SUBMIT_TARGET = {
+  label: "Antigravity in VS Code",
+  exes: VSCODE_AUTO_SUBMIT_EXES,
+  mode: "vscode-antigravity",
+};
+
+const ANTIGRAVITY_DESKTOP_AUTO_SUBMIT_TARGET = {
+  label: "Antigravity desktop",
+  exes: ["antigravity.exe"],
+  mode: "",
+  get launch() {
+    return getAntigravityLaunchPath();
+  },
+};
+
 const HERMES_CLI_AUTO_SUBMIT_TARGET = { label: "Hermes", exes: [], mode: "hermes-cli" };
 const ORCHESTRATOR_AUTO_SUBMIT_TARGET = { label: "Orchestrator", exes: [], mode: "orchestrator" };
-// Relay delivery uses its explicitly selected desktop composer. The historical
+// Cogo delivery uses its explicitly selected desktop composer. The historical
 // mailbox remains available for existing correlated replies, without replay.
-const RELAY_AUTO_SUBMIT_TARGET = { label: "Relay", exes: [], mode: "relay" };
+const RELAY_AUTO_SUBMIT_TARGET = { label: "Cogo", exes: [], mode: "relay" };
 
 const AUTO_SUBMIT_TARGETS = {
   orchestrator: ORCHESTRATOR_AUTO_SUBMIT_TARGET,
+  cogo: RELAY_AUTO_SUBMIT_TARGET,
   relay: RELAY_AUTO_SUBMIT_TARGET,
   hermes: HERMES_CLI_AUTO_SUBMIT_TARGET,
   codex: VSCODE_CODEX_AUTO_SUBMIT_TARGET,
@@ -178,6 +201,8 @@ const AUTO_SUBMIT_TARGETS = {
   curser: CURSOR_AGENT_AUTO_SUBMIT_TARGET,
   cursors: CURSOR_AGENT_AUTO_SUBMIT_TARGET,
   "cursor er": CURSOR_AGENT_AUTO_SUBMIT_TARGET,
+  antigravity: ANTIGRAVITY_AUTO_SUBMIT_TARGET,
+  "antigravity desktop": ANTIGRAVITY_DESKTOP_AUTO_SUBMIT_TARGET,
   windsurf: { label: "Windsurf", exes: ["windsurf.exe"] },
   discord: {
     label: "Discord",
@@ -237,6 +262,11 @@ function resolveAutoSubmitCommand(text) {
       body: messageCommand.body,
     };
   }
+
+  normalized = normalized
+    .replace(/\banti[\s-]+gravity\b/, "antigravity")
+    .replace(/\b(?:v\s*s\s*code|visual studio code) antigravity$/, "antigravity")
+    .replace(/^(?:open|launch|focus(?: on)?|open and focus(?: on)?) (?:the )?(antigravity(?: desktop)?)$/, "switch to $1");
 
   const match = normalized.match(
     /^(?:switch(?: target)? to|set(?: auto send| autosend)?(?: target)? to|auto send to|autosend to|send to|sent to|send|sent) (.+)$/
@@ -1095,8 +1125,8 @@ class IPCHandlers {
         broadcastToWindows("relay-response-ready", {
           text:
             kind === "question"
-              ? `Relay mailbox asks: ${payload.text} Use Replay to hear this saved question. To answer in desktop chat, open the intended Relay conversation and manually dictate your answer. Replay does not send text.`
-              : `Relay says: ${payload.text}`,
+              ? `Cogo mailbox asks: ${payload.text} Use Replay to hear this saved question. To answer in desktop chat, open the intended Cogo conversation and manually dictate your answer. Replay does not send text.`
+              : `Cogo says: ${payload.text}`,
           sessionId: payload.requestId,
           responseType: kind === "question" ? "question" : "final",
           sourceEventId: `relay:${payload.messageId}`,
@@ -1939,6 +1969,21 @@ class IPCHandlers {
     ipcMain.handle("workspace-view", (event, request) => {
       const panel = workspaceOwner(event);
       return panel ? this.windowManager.workspaceDashboards.sync(panel, request) : false;
+    });
+
+    ipcMain.handle("open-vscode-workspace-dashboard", async (event, id) => {
+      const win = this.windowManager.mainWindow;
+      if (
+        !win || win.isDestroyed() || event.sender !== win.webContents ||
+        !event.senderFrame || event.senderFrame !== win.webContents.mainFrame ||
+        !["tasks", "brain", "orchestrator"].includes(id)
+      ) return false;
+      try {
+        await shell.openExternal(`vscode://local-openwhispr.openwhispr-voice-visualizer/workspace/${id}`);
+        return true;
+      } catch {
+        return false;
+      }
     });
 
     ipcMain.handle("window-minimize", () => {
@@ -3505,7 +3550,22 @@ class IPCHandlers {
             speakerName: item?.speakerName,
           }
         : options;
-      return speakText(text, { ...selected, ...normalizeSpeechSpeaker(selected) });
+      const useOpenAI =
+        supplied.readbackVoiceProvider === "openai" &&
+        reading?.speakerRole === "main" &&
+        reading.kind !== "discord" &&
+        !item?.remoteDelivery;
+      return speakText(text, {
+        ...selected,
+        ...normalizeSpeechSpeaker(selected),
+        ...(useOpenAI
+          ? {
+              backend: "openai",
+              openAIKey: this.environmentManager.getOpenAIKey(),
+              ...(reading.speakerModel ? { speakerModel: reading.speakerModel } : {}),
+            }
+          : {}),
+      });
     });
 
     ipcMain.handle("stop-speech", () => {
@@ -3589,6 +3649,7 @@ class IPCHandlers {
           index >= 0 &&
           item.kind === "codex" &&
           item.responseType === "question" &&
+          !item.questionAnswered &&
           item.questionCount === 1 &&
           typeof item.questionPrompt === "string" &&
           !!item.questionPrompt.trim() &&
@@ -3631,6 +3692,7 @@ class IPCHandlers {
       try {
         const probe = await this.clipboardManager.prepareWindowsCodexQuestion(captured.id, {
           expectedQuestionText: item.questionPrompt,
+          isAnswered: () => item.questionAnswered === true,
           validate,
         });
         if (probe?.success !== true) return blocked(probe?.error || "question_probe_not_verified");
@@ -3684,6 +3746,7 @@ class IPCHandlers {
         if (attempts.size > 200) attempts.delete(attempts.values().next().value);
         return await this.clipboardManager.focusWindowsCodexQuestion(ticket.targetWindow, {
           expectedQuestionText: ticket.item.questionPrompt,
+          isAnswered: () => ticket.item.questionAnswered === true,
           identity: ticket.identity,
           expectedForegroundWindow: ticket.foregroundWindow,
           validate: ticket.validate,
@@ -3736,7 +3799,7 @@ class IPCHandlers {
         return {
           success: true,
           message:
-            "Reply directly by dictating while the selected Relay chat is in the foreground. Historical mailbox questions are not replayed into chat.",
+            "Reply directly by dictating while the selected Cogo chat is in the foreground. Historical mailbox questions are not replayed into chat.",
         };
       }
       if (
@@ -3804,7 +3867,7 @@ class IPCHandlers {
           return {
             success: false,
             blocked: true,
-            message: `Target unchanged: Relay question state could not be saved. ${error.message}`,
+            message: `Target unchanged: Cogo question state could not be saved. ${error.message}`,
           };
         }
         this.clipboardManager.clearWindowsCodexQuestionRoute?.();
@@ -3859,10 +3922,40 @@ class IPCHandlers {
         debugLogger.info("Auto-submit voice command handled", result, "clipboard");
         if (
           process.platform === "win32" &&
-          ["vscode-codex-chat", "vscode-claude-code"].includes(autoSubmitCommand.target?.mode)
+          autoSubmitCommand.target?.exes?.includes("notepad.exe")
+        ) {
+          const focused = await this.clipboardManager.focusWindowsNotepad();
+          return {
+            success: focused,
+            blocked: !focused,
+            autoSubmitCommand: true,
+            message: focused
+              ? "Notepad is ready."
+              : "Couldn't bring Notepad to the foreground. Try switching again.",
+          };
+        }
+        if (
+          process.platform === "win32" &&
+          autoSubmitCommand.target?.exes?.includes("antigravity.exe")
+        ) {
+          const focused = await this.clipboardManager.focusWindowsAntigravity();
+          return {
+            success: focused,
+            blocked: !focused,
+            autoSubmitCommand: true,
+            message: focused
+              ? "Antigravity desktop is ready."
+              : "Couldn't open or focus Antigravity desktop. Try switching again.",
+          };
+        }
+        if (
+          process.platform === "win32" &&
+          ["vscode-codex-chat", "vscode-claude-code", "vscode-antigravity"].includes(
+            autoSubmitCommand.target?.mode
+          )
         ) {
           const targetMode = autoSubmitCommand.target.mode;
-          const targetLabel = targetMode === "vscode-claude-code" ? "Claude Code" : "Codex";
+          const targetLabel = targetMode === "vscode-codex-chat" ? "Codex" : autoSubmitCommand.target.label;
           try {
             const captured = await this.selectionManager?.getWinTarget?.();
             const targetWindow = captured?.kind === "win-hwnd" ? captured.id : null;

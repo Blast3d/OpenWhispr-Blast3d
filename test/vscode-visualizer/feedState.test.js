@@ -3,6 +3,27 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { FeedState } = require("../../tools/vscode-voice-visualizer/src/feedState");
+const { subscriptions } = require("../../tools/vscode-voice-visualizer/api-manifest.json");
+
+test("each docked card preserves its worker and pinned conversation across an app restart", () => {
+  const feed = new FeedState();
+  for (const [provider, name] of [["codex", ""], ["claude", "Claude"], ["gemini", "Antigravity"], ["grok", "Grok"]]) {
+    const channel = subscriptions["on" + name + "Activity"];
+    assert.equal(typeof channel, "string");
+    const worker = { id: "1".repeat(32), provider, status: "in_progress" };
+    const snapshot = { sequence: 9, selectedSessionId: "pinned", sessions: [{ id: "job", worker }] };
+    const before = feed.observe(channel, snapshot, "before");
+    assert.deepEqual(before.packet.sessions[0].worker, worker);
+    const finished = { ...worker, status: "finished", restored: true };
+    const next = { ...snapshot, sequence: 0, sessions: [{ id: "job", worker: finished }] };
+    const after = feed.observe(channel, next, "after");
+    assert.equal(after.isNew, true);
+    assert.deepEqual(after.packet.sessions[0].worker, finished);
+    assert.equal(after.packet.selectedSessionId, "pinned");
+    assert.ok(after.packet.sequence > before.packet.sequence);
+    assert.equal(feed.observe(channel, next, "after").isNew, false);
+  }
+});
 
 test("first packet sequence is 1", () => {
   const state = new FeedState();

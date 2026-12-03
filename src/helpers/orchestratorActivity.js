@@ -1,6 +1,12 @@
 const { createHash } = require("node:crypto");
 
 const TASK_ID = /^[a-f\d]{32}$/;
+const WORKERS = new Map([
+  ["codex", "Codex"],
+  ["claude", "Claude Code"],
+  ["gemini", "Antigravity"],
+  ["grok", "Grok"],
+]);
 const STATES = new Set([
   "waiting",
   "starting",
@@ -12,7 +18,7 @@ const STATES = new Set([
 ]);
 
 function workerSessionId(worker, jobId) {
-  if (worker === "codex") return `orchestrator.${jobId}`;
+  if (worker === "codex" || worker === "claude") return `orchestrator.${jobId}`;
   const id = createHash("sha256").update(`orchestrator:${worker}:${jobId}`).digest("hex");
   return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20, 32)}`;
 }
@@ -23,9 +29,9 @@ function projectWorkerActivity(record, progress, answer, jobId, timestamp) {
   if (
     !TASK_ID.test(jobId || "") ||
     record?.job_id !== jobId ||
-    !["codex", "gemini"].includes(record.worker) ||
+    !WORKERS.has(record.worker) ||
     record.orchestration_context?.execution_requested !== true ||
-    progress?.output_mode !== "stream-json" ||
+    !["stream-json", "buffered-json"].includes(progress?.output_mode) ||
     !STATES.has(progress.state) ||
     !Number.isSafeInteger(progress.event_count) ||
     progress.event_count < 0 ||
@@ -41,9 +47,12 @@ function projectWorkerActivity(record, progress, answer, jobId, timestamp) {
     progress.state === "failed" ||
     (typeof progress.process_status === "string" &&
       !["starting", "running", "exited"].includes(progress.process_status));
-  const finished = !failed && progress.state === "finished" && progress.terminal_received === true;
+  const finished =
+    !failed &&
+    (record.execution_status === "succeeded" ||
+      (progress.state === "finished" && progress.terminal_received === true));
   const status = failed ? "failed" : finished ? "finished" : "in_progress";
-  const name = record.worker === "codex" ? "Codex" : "Antigravity";
+  const name = WORKERS.get(record.worker);
   const state =
     record.execution_status === "uncertain"
       ? "needs recovery"
@@ -54,11 +63,16 @@ function projectWorkerActivity(record, progress, answer, jobId, timestamp) {
           : progress.state === "retrying"
             ? "retrying"
             : "working";
+  const count = progress.event_count;
+  const updates = count ? ` · ${count} update${count === 1 ? "" : "s"}` : "";
+  const elapsed = Math.floor(progress.elapsed_s / 10) * 10;
+  const duration =
+    !finished && !failed && Number.isFinite(elapsed) && elapsed > 0 ? ` · ${elapsed}s elapsed` : "";
   const entries = [
     {
       id: "worker-status",
       kind: "commentary",
-      text: `${name} CLI worker ${state}.`,
+      text: `${name} worker ${state}${updates}${duration}.`,
       status,
       timestamp,
     },
@@ -79,4 +93,4 @@ function projectWorkerActivity(record, progress, answer, jobId, timestamp) {
   };
 }
 
-module.exports = { TASK_ID, projectWorkerActivity, workerSessionId };
+module.exports = { TASK_ID, WORKERS, projectWorkerActivity, workerSessionId };

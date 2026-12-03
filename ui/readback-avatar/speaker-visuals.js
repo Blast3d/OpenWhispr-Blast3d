@@ -130,22 +130,66 @@
       const offset=state.value-target,pull=(state.speed+stiffness*offset)*seconds,fade=Math.exp(-stiffness*seconds);
       state.value=target+(offset+pull)*fade;state.speed=(state.speed-stiffness*pull)*fade;
     }
-    function begin(role,id,offset=0,identity) {
+    function showHelper(workerId,name,offset=0) {
       offset=Number.isFinite(offset)?Math.max(0,offset):0;
-      suppressMainSpeech=role==='helper';
-      activeHelper?.state.end();activeHelper=null;
-      if(role!=='helper')return;
-      const workerId=typeof identity?.id==='string'&&identity.id.trim()&&identity.id.length<=256?identity.id:'helper:unknown';
       let helper=workers.get(workerId);
-      if(!helper) {
-        helper=makeHelper(workerId,typeof identity?.name==='string'?identity.name.slice(0,80):'Worker');
-      } else {
+      if(!helper&&workerId.startsWith('orchestrator:')) {
+        // A dispatch has a new ID every time. Reuse its orbit and GPU buffers once it has returned.
+        helper=helpers.find(item=>item.dispatch&&!item.state.present);
+        if(helper) {
+          workers.delete(helper.id);helper.state.reset();
+          helper.id=workerId;helper.name=name;helper.dispatch=null;helper.orbitClock=0;
+          helper.orbitPace.value=helper.orbitPace.speed=0;workers.set(workerId,helper);
+        }
+      }
+      if(!helper)helper=makeHelper(workerId,name);
+      else {
         const now=performance.now();
         helper.state.update(Math.max(0,(now-helper.updatedAt)/1000),{recall:false});helper.updatedAt=now;
       }
       if(!helper.state.present)helper.state.wait=0;
       helper.state.begin('helper',workerId,'#'+uniforms.uColor.value.getHexString(),offset);
-      activeHelper=helper;
+      return helper;
+    }
+    function begin(role,id,offset=0,identity) {
+      suppressMainSpeech=role==='helper';
+      end();
+      if(role!=='helper')return;
+      const workerId=typeof identity?.id==='string'&&identity.id.trim()&&identity.id.length<=256?identity.id:'helper:unknown';
+      activeHelper=showHelper(workerId,typeof identity?.name==='string'?identity.name.slice(0,80):'Worker',offset);
+    }
+    function end() {
+      if(activeHelper&&!activeHelper.dispatch?.active)activeHelper.state.end();
+      activeHelper=null;
+    }
+    function syncWorkers(provider,name,sessions,observedSince) {
+      const running=new Set(),now=performance.now();
+      for(const session of sessions) {
+        const job=session?.worker;
+        if(job?.provider!==provider||typeof job.id!=='string'||!/^[a-f\d]{32}$/.test(job.id))continue;
+        const id='orchestrator:'+job.id;
+        const active=job.status==='in_progress';
+        if(!active&&job.status!=='finished'&&job.status!=='failed')continue;
+        if(active)running.add(id);
+        let helper=workers.get(id);
+        if(!helper) {
+          // Recover running work on connection. Only animate a first-seen terminal job if it
+          // actually started between live snapshots (a fast job can finish between two polls).
+          if(!active&&(job.restored||!(Date.parse(job.startedAt)>=observedSince)))continue;
+          helper=showHelper(id,name);
+        } else if(active&&!helper.dispatch?.active)showHelper(id,name);
+        if(helper.dispatch?.active===active&&helper.dispatch.status===job.status&&helper.dispatch.updatedAt===job.updatedAt)continue;
+        helper.dispatch={provider,active,status:job.status,updatedAt:job.updatedAt,
+          pulseAt:job.restored||!Number.isFinite(observedSince)?-Infinity:now};
+        if(!active&&helper!==activeHelper)helper.state.end();
+      }
+      for(const helper of helpers) {
+        const job=helper.dispatch;
+        if(job?.provider===provider&&job.active&&!running.has(helper.id)) {
+          job.active=false;
+          if(helper!==activeHelper)helper.state.end();
+        }
+      }
     }
     let lastUpdate=performance.now(),workerFit=null,shellClock=0;
     const shellPace={value:1,speed:0};
@@ -189,6 +233,10 @@
         helper.uniforms.uHighlight.value.set(helper.state.palette.highlight);
         for(const [original,copy] of helper.objectCopies)copy.quaternion.copy(original.quaternion);
         if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
+        if(helper.dispatch&&!reduced&&orbitMotion) {
+          const pulse=Math.max(0,1-(now-helper.dispatch.pulseAt)/700);
+          helper.uniforms.uNucleusPulse.value=Math.max(helper.uniforms.uNucleusPulse.value,pulse*.65);
+        }
       }
       const division=forming?.state.division;
       const consoleWidth=innerWidth>=980&&['activityPanel','claudeActivityPanel','antigravityActivityPanel','grokActivityPanel'].some(id=>$(id)&&!$(id).hidden)?Math.min(330,Math.max(260,innerWidth*.28))+36:0;
@@ -285,7 +333,7 @@
       camera.far=baseFar;camera.updateProjectionMatrix();
       for(const listener of resetListeners)listener();
     }
-    return {main,helpers,neck:{root:neckRoot,uniforms:neckUniforms},begin,end:()=>{activeHelper?.state.end();activeHelper=null;},update,depthPass,reset,
+    return {main,helpers,neck:{root:neckRoot,uniforms:neckUniforms},begin,end,syncWorkers,update,depthPass,reset,
       onReset(listener){resetListeners.add(listener);return()=>resetListeners.delete(listener);},
       get helper(){return helpers[0]||null;},
       get active(){return activeHelper||main;},

@@ -58,6 +58,7 @@ function harness(bridge) {
     "experiments",
     "system-map",
     "openwhispr",
+    "boise-drone-map",
   ].map((id) =>
     element(id, {
       workspaceDashboard: id,
@@ -224,6 +225,21 @@ test("OpenWhispr uses the existing control panel bridge, and missing connections
   const standalone = harness();
   assert.ok(standalone.buttons.every((button) => button.disabled));
   assert.match(standalone.elements.dashboardStatus.textContent, /OpenWhispr/);
+});
+
+test("Boise Drone Map opens its named launcher from the dashboard menu", async () => {
+  const calls = [];
+  const h = harness({
+    openWorkspaceDashboard: async (id) => {
+      calls.push(id);
+      return { success: true, message: "Launched the Boise Drone Leads Command Center." };
+    },
+  });
+  h.elements.dashboardsTab.click();
+  h.button("boise-drone-map").click();
+  await flush();
+  assert.deepEqual(calls, ["boise-drone-map"]);
+  assert.match(h.elements.dashboardStatus.textContent, /Launched the Boise Drone Leads Command Center/);
 });
 
 test("rejected bridge calls produce a retry message and unlock the button", async () => {

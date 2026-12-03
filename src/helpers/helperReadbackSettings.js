@@ -1,6 +1,4 @@
-const fs = require("node:fs");
-const path = require("node:path");
-const { resolvePiperConfig } = require("./speechFeedback");
+const { isPiperAvailable } = require("./speechFeedback");
 
 const ENABLED_KEY = "OPENWHISPR_HELPER_READBACK_ENABLED";
 
@@ -9,21 +7,7 @@ function isHelperReadbackEnabled() {
 }
 
 function getHelperReadbackSettings() {
-  const helperVoice = process.env.OPENWHISPR_HELPER_PIPER_VOICE || "";
-  const main = resolvePiperConfig();
-  const sameVoice =
-    helperVoice &&
-    path.resolve(helperVoice).toLowerCase() === path.resolve(main.voicePath).toLowerCase();
-  const available =
-    !!helperVoice &&
-    !sameVoice &&
-    [main.exePath, helperVoice, `${helperVoice}.json`].every((file) => {
-      try {
-        return fs.statSync(file).isFile();
-      } catch {
-        return false;
-      }
-    });
+  const available = isPiperAvailable({ speakerRole: "helper" });
   return { enabled: isHelperReadbackEnabled(), available };
 }
 

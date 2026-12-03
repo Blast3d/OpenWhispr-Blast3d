@@ -5,7 +5,7 @@ const READBACK_LIMIT_NOTICE =
   "Readback limit reached. The rest of this reply is available in the source app.";
 // Targets whose watcher or hook can report a verified helper (subagent or
 // dispatched worker) separately from the lead's own reply.
-const HELPER_READBACK_KINDS = new Set(["codex", "claude-code"]);
+const HELPER_READBACK_KINDS = new Set(["codex", "claude-code", "antigravity"]);
 
 function boundReadbackText(text) {
   const value = typeof text === "string" ? text.trim() : "";

@@ -1,6 +1,6 @@
 ---
 name: pimax-pcvr-development
-description: Develop VR and PCVR features for OpenWhispr using Jacob's Pimax Dream Air SLAM, Pimax EVO/OpenPort, and SBoys3 CustomHeadsetOpenVR driver. Use for VR development mode, OpenXR, WebXR, SteamVR, headset input, 3D skill menus, and VR buttons or sliders. Load current headset, API, driver, and selected plugin documentation before implementation.
+description: "Guides VR and PCVR feature development for OpenWhispr on Jacob's Pimax Dream Air SLAM, Pimax EVO/OpenPort, and SBoys3 CustomHeadsetOpenVR driver (OpenXR, WebXR, SteamVR, headset input, in-headset 3D skill menus, VR buttons/sliders). Load current headset, API, driver, and plugin docs before coding. Not for: 2D desktop Control Panel (openwhispr-unified-workspace), hands-free STT (openwhispr-hands-free-maintenance), or authoring Agent Skills (lean-skill-authoring / self-skill-writing)."
 ---
 
 # Pimax PC VR Development

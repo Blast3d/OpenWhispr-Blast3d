@@ -1,6 +1,6 @@
 const { AgentActivity } = require("./agentActivity");
 
-// Field numbers verified against the installed AG 1.10.0 Step/PlannerResponse/StepRenderInfo descriptors.
+// Field numbers from Antigravity's Step, PlannerResponse and StepRenderInfo descriptors.
 // Decode only explicitly public fields; never recursively search arbitrary binary strings.
 function fields(bytes, selected, repeated = [], budget = { count: 0 }) {
   if (!Buffer.isBuffer(bytes) || bytes.length > 256 * 1024) throw new Error("Invalid record");
@@ -63,11 +63,27 @@ function projectAntigravityStep(row) {
     if (row.step_type === 15) {
       const step = fields(row.step_payload, [1, 20], [], budget);
       if (step.get(1) !== 15) return null;
-      const reply = text(fields(step.get(20), [1], [], budget).get(1));
-      return reply ? { id: `step.${row.idx}`, kind: "commentary", text: reply } : null;
+      const planner = fields(step.get(20), [1], [7], budget);
+      const reply = text(planner.get(1));
+      if (!reply) return null;
+      return {
+        id: `step.${row.idx}`,
+        kind: row.status === 3 && !planner.has(7) ? "final" : "commentary",
+        text: reply,
+      };
     }
-    if (row.step_type !== 132 || !row.render_info) return null;
-    const display = fields(row.render_info, [1, 2, 4, 5], [9, 10], budget);
+    if (row.step_type !== 132 || [4, 5].includes(row.status)) return null;
+    let renderInfo = row.render_info;
+    if (renderInfo == null && row.render_info_missing) {
+      // VS Code 1.13 embeds the public rendering in Step.generic.result.step_render_info.
+      // Only a SQL NULL may use this route. A withheld or malformed display stays withheld.
+      const step = fields(row.step_payload, [1, 140], [], budget);
+      if (step.get(1) !== 132) return null;
+      const generic = fields(step.get(140), [2], [], budget);
+      renderInfo = fields(generic.get(2), [3], [], budget).get(3);
+    }
+    if (!renderInfo || renderInfo.length > 65536) return null;
+    const display = fields(renderInfo, [1, 2, 4, 5], [9, 10], budget);
     if (display.get(4)) return null;
     const parts = (display.get(9) || []).map((part) => text(fields(part, [1], [], budget).get(1)));
     const title = [text(display.get(5)), text(display.get(1)) || parts.join(" ")]
@@ -87,11 +103,36 @@ function projectAntigravityStep(row) {
       kind: "tool",
       toolName: title,
       text: [text(display.get(2)), ...blocks].filter(Boolean).join("\n") || title,
-      status: row.status === 3 ? "finished" : "in_progress",
+      status: toolStatus(row.status),
     };
   } catch {
     return null;
   }
 }
 
-module.exports = { projectAntigravityStep, antigravityActivity: new AgentActivity("Antigravity") };
+function toolStatus(status) {
+  if (status === 3) return "finished";
+  if ([6, 7, 12].includes(status)) return "failed";
+  if ([1, 9, 11].includes(status)) return "pending";
+  return "in_progress";
+}
+
+// Use the producer's timestamp when restoring tool activity after an OpenWhispr restart.
+function toolTimestamp(row) {
+  try {
+    const budget = { count: 0 };
+    const step = fields(row.step_payload, [5], [], budget);
+    const meta = fields(step.get(5), [1, 8, 32], [], budget);
+    const time = fields(meta.get(8) || meta.get(32) || meta.get(1), [1, 2], [], budget);
+    const ms = time.get(1) * 1000 + Math.floor((time.get(2) || 0) / 1000000);
+    return Number.isSafeInteger(ms) ? ms : 0;
+  } catch {
+    return 0;
+  }
+}
+
+module.exports = {
+  projectAntigravityStep,
+  toolTimestamp,
+  antigravityActivity: new AgentActivity("Antigravity"),
+};
