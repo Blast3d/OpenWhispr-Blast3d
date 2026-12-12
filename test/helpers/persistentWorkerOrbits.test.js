@@ -139,16 +139,31 @@ function harness(reduced=false) {
   uniforms.uColor={value:new THREE.Color('#42ed98')};uniforms.uHighlight={value:new THREE.Color('#c6ffe0')};
   const material=()=>new THREE.ShaderMaterial({uniforms});
   const glyphs=new THREE.Points(geometry,material()),glow=new THREE.Points(geometry,material());
-  const mask=new THREE.Mesh(geometry,material()),nucleus=new THREE.Mesh(geometry,material()),orbits=new THREE.Group();
-  rig.add(glyphs,glow,mask,orbits);scene.add(rig,nucleus);
+  const skin=new THREE.Mesh(geometry,material()),mask=new THREE.Mesh(geometry,material()),nucleus=new THREE.Mesh(geometry,material()),orbits=new THREE.Group();
+  rig.add(glyphs,glow,mask,skin,orbits);scene.add(rig,nucleus);
   const camera=new THREE.PerspectiveCamera(32,1.7,.1,40);camera.position.z=7.5;
   const controls={motion:{checked:true},response:{value:'100'},activityPanel:{hidden:true},claudeActivityPanel:{hidden:true}};
-  const api=new Function('THREE','scene','rig','nucleus','geometry','uniforms','glyphs','glow','mask','orbits','palettes','reduced','camera','$','innerWidth','FRAG','performance','restingCameraDistance',
-    `${orbitSource}\n${read('speaker-state.js')}\n${read('speaker-visuals.js')}\nreturn speakerVisuals;`)(THREE,scene,rig,nucleus,geometry,uniforms,glyphs,glow,mask,orbits,
+  const api=new Function('THREE','scene','rig','nucleus','geometry','uniforms','glyphs','glow','mask','skin','orbits','palettes','reduced','camera','$','innerWidth','FRAG','performance','restingCameraDistance',
+    `${orbitSource}\n${read('speaker-state.js')}\n${read('speaker-visuals.js')}\nreturn speakerVisuals;`)(THREE,scene,rig,nucleus,geometry,uniforms,glyphs,glow,mask,skin,orbits,
     [{color:'#42ed98',highlight:'#c6ffe0'},{color:'#6ab5ff',highlight:'#e5f5ff'},{color:'#ab78ff',highlight:'#eadcff'}],reduced,camera,id=>controls[id],1200,'uniform vec3 uColor,uHighlight; vec3 color=mix(uColor,uHighlight,vHeat);',{now:()=>now},7.5);
   const step=(seconds,speechDistance=7.5)=>{now+=seconds*1000;camera.position.z=speechDistance;api.update();};
   return {api,step,scene,uniforms,controls,camera,geometry};
 }
+
+test('each speaker lights its own surface only during the visible pass',()=>{
+  const h=harness();h.api.begin('helper','clip-1',0,{id:'a',name:'A'});h.step(2);
+  const {main,active}=h.api;
+  assert.notEqual(main.skin,active.skin);
+  assert.notEqual(main.skin.material,active.skin.material);
+  assert.equal(main.skin.geometry,active.skin.geometry);
+  for(const depth of [true,false]) {
+    h.api.depthPass(depth);
+    for(const speaker of [main,active]) {
+      assert.equal(speaker.mask.visible,depth);
+      assert.equal(speaker.skin.visible,!depth);
+    }
+  }
+});
 
 test('actual registry reuses clip-independent identities and distinct slots after idle recall',()=>{
   const h=harness();h.api.begin('helper','clip-1',0,{id:'a',name:'A'});h.step(2);

@@ -89,6 +89,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   onWorkspaceSelected: registerListener("workspace-selected", (callback) => () => callback()),
   setWorkspaceView: (request) => ipcRenderer.invoke("workspace-view", request),
   openReadbackVisualizer: () => ipcRenderer.invoke("readback-visualizer-open"),
+  setVisualizerCommands: (request) => ipcRenderer.invoke("readback-visualizer-commands", request),
   updateCompletionContext: (value) => ipcRenderer.invoke("completion-context", value),
   answerCompletionAvailability: (text) => ipcRenderer.invoke("completion-transcript", text),
   setCompletionMode: (mode) => ipcRenderer.invoke("completion-mode", mode),
@@ -113,6 +114,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
   saveRecordingRecovery: (parts) => ipcRenderer.invoke("save-recording-recovery", parts),
   getChannelStatus: () => ipcRenderer.invoke("get-channel-status"),
+  takeStartupGreeting: () => ipcRenderer.invoke("take-startup-greeting"),
   resolveStartupGreeting: () => ipcRenderer.invoke("resolve-startup-greeting"),
   getHandsFreeState: (since) => ipcRenderer.invoke("hands-free-state", since),
   getHelperReadbackSettings: () => ipcRenderer.invoke("helper-readback-settings"),
@@ -121,6 +123,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "helper-readback-settings-changed",
     (cb) => (_event, settings) => cb(settings)
   ),
+  submitOrchestratorPlan: (text) => ipcRenderer.invoke("orchestrator-submit-plan", text),
   handsFreeAction: (action) => ipcRenderer.invoke("hands-free-action", action),
   canReadHandsFreeMessage: (ref) => ipcRenderer.invoke("hands-free-can-read", ref),
   reportHandsFreeReadback: (ref, status) =>

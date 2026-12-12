@@ -68,13 +68,40 @@ function checkPixels(nativeImage) {
   const tiny = compositeChildImage(
     nativeImage,
     dual,
-    child,
+    makeImage(2, 2, 2, true),
     { width: 8, height: 6 },
     { x: 1, y: 0, width: 1, height: 1 }
   );
   checkRegion(tiny, 16, 12, (x, y) =>
-    x >= 2 && x < 4 && y < 2 ? childPixel((x - 2) * 2 + 1, y * 2 + 1) : base
+    x >= 2 && x < 4 && y < 2 ? Buffer.from([32 + y * 2 + x - 2, 8, 9, 255]) : base
   );
+
+  // Hidden-window emulation shrinks the parent to fit its native compositor. The
+  // child renders at full size, so the frame takes the child's resolution and
+  // copies its pixels unchanged instead of dropping rows and columns.
+  const shrunk = compositeChildImage(
+    nativeImage,
+    makeImage(12, 12, 1),
+    makeImage(8, 8, 1, true),
+    { width: 16, height: 16 },
+    { x: 4, y: 4, width: 8, height: 8 }
+  );
+  const sharp = shrunk.toBitmap();
+  assert.equal(sharp.length, 16 * 16 * 4, "the frame keeps the child's resolution");
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const i = (y * 16 + x) * 4;
+      const actual = sharp.subarray(i, i + 4);
+      if (x >= 4 && x < 12 && y >= 4 && y < 12) {
+        const expected = Buffer.from([32 + (y - 4) * 8 + x - 4, 8, 9, 255]);
+        assert.deepEqual(actual, expected, `child pixel ${x},${y}`);
+      } else {
+        for (let c = 0; c < 4; c++) {
+          assert.ok(Math.abs(actual[c] - base[c]) <= 1, `parent pixel ${x},${y}: ${[...actual]}`);
+        }
+      }
+    }
+  }
 
   const outside = composite({ x: 10, y: 10, width: 2, height: 2 });
   checkRegion(outside, 16, 12, () => base);

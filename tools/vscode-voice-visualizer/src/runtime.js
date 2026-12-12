@@ -84,7 +84,9 @@ class Runtime {
       return this.host;
     }
     const { FeedClient: Client, FeedState: State, BridgeHost: Host } = this.deps;
-    this.client = new Client({ linkFile: this.linkFile(), logger: this.logger });
+    this.client = new Client({
+      linkFile: this.linkFile(), logger: this.logger, channels: Object.values(manifest.subscriptions),
+    });
     this.state = new State();
     this.host = new Host({
       client: this.client, state: this.state, manifest, logger: this.logger,

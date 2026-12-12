@@ -1138,6 +1138,7 @@ declare global {
           timeoutMs?: number;
           piperOutputDevice?: string;
           readbackVoiceProvider?: ReadbackVoiceProvider;
+          announcement?: "startup" | "feedback" | "question-notice";
           speakerRole?: "helper";
           speakerKind?: string;
           helperSessionId?: string;
@@ -1157,6 +1158,14 @@ declare global {
       onWorkspaceSelected: (callback: () => void) => () => void;
       setWorkspaceView: (request: {id: string; bounds: number[]; hidden?: boolean; theme?: "light" | "dark"} | null) => Promise<boolean>;
       openReadbackVisualizer?: () => Promise<{ success: boolean }>;
+      setVisualizerCommands?: (request: {
+        show: boolean;
+        feedback: boolean;
+        readback: boolean;
+        discord: boolean;
+        questions: boolean;
+        focus: boolean;
+      }) => Promise<boolean>;
       updateCompletionContext?: (value: {
         away: boolean;
         canSpeak: boolean;
@@ -1192,6 +1201,7 @@ declare global {
         version: number;
         targetKey?: string;
       }) => Promise<HandsFreeState | null>;
+      submitOrchestratorPlan?: (text: string) => Promise<{ requestId: string; reused: boolean }>;
       handsFreeAction?: (action: HandsFreeAction) => Promise<HandsFreeState>;
       canReadHandsFreeMessage?: (ref: ReadbackItem) => Promise<boolean>;
       reportHandsFreeReadback?: (ref: ReadbackItem, status: string) => void;
@@ -1207,6 +1217,7 @@ declare global {
         kind?: string;
         spoken?: string;
       }>;
+      takeStartupGreeting?: () => Promise<boolean>;
       resolveStartupGreeting?: () => Promise<
         | (StartupContext & {
             text: string;

@@ -3,15 +3,25 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { parse } = require("espree");
 const source = fs.readFileSync(
   path.join(__dirname, "../../src/hooks/useAudioRecording.js"),
   "utf8"
 );
 
+// Select the profile effect by what it does, independent of the following hook or comment.
+const hook = parse(source, { ecmaVersion: "latest", sourceType: "module", range: true })
+  .body.flatMap((statement) => statement.declaration?.declarations ?? [])
+  .find((binding) => binding.id.name === "useAudioRecording");
+const effects = hook.init.body.body.filter(
+  ({ expression }) =>
+    expression?.callee?.name === "useEffect" &&
+    source.slice(...expression.range).includes("resolveProfileMicrophone")
+);
+assert.equal(effects.length, 1, "Expected one microphone profile effect");
+const profileEffect = source.slice(...effects[0].range);
+
 function harness() {
-  const start = source.indexOf("  useEffect(() => {\n    let previousProfile");
-  const end = source.indexOf("  // Announce the configured", start);
-  assert.ok(start >= 0 && end > start);
   const requests = [],
     microphones = [],
     announcements = [];
@@ -47,7 +57,7 @@ function harness() {
     speakFeedback: async (message) => announcements.push(message),
     logger: { warn() {} },
   };
-  vm.runInNewContext(source.slice(start, end), context);
+  vm.runInNewContext(profileEffect, context);
   return { settings, requests, microphones, announcements, dispose: () => dispose() };
 }
 const settle = () => new Promise(setImmediate);

@@ -33,6 +33,7 @@ const { classifyAndLog } = require("./networkErrors");
 const { resolveSystemDefaultMicrophone } = require("./systemDefaultMicrophone");
 const { speakText, stopSpeech, normalizeSpeechSpeaker } = require("./speechFeedback");
 const { handsFreeSession } = require("./handsFreeSession");
+const { announcementVoice } = require("./announcementPolicy");
 const {
   QUESTION_ROUTE_TTL_MS,
   isCodexQuestionTarget,
@@ -239,7 +240,7 @@ function stripAutoSubmitCommandFiller(text) {
 
 function resolveAutoSubmitCommand(text) {
   let normalized = stripAutoSubmitCommandFiller(normalizeAutoSubmitCommandText(text));
-  normalized = normalized.replace(/^command\s+/, "");
+  normalized = normalized.replace(/^clanker\s+/, "");
   if (!normalized) return null;
 
   if (/^(auto send|autosend|auto submit|autosubmit)( off| disabled?| false)?$/.test(normalized)) {
@@ -349,7 +350,7 @@ function applyAutoSubmitCommand(command) {
   writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_EXES", command.target.exes.join(","));
   writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE", command.target.mode || "");
   writeEnvValue(envPath, "OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH", command.target.launch || null);
-  // A generic target switch (including `command switch to Discord`) leaves
+  // A generic target switch (including `Clanker switch to Discord`) leaves
   // any previously pinned person. Approved-contact selection restores it
   // immediately afterwards through rememberOpenedDiscordContact().
   clearRememberedDiscordContact();
@@ -1839,6 +1840,7 @@ class IPCHandlers {
       persistHelperReadbackEnabled: (enabled) =>
         this.environmentManager.saveHelperReadbackEnabled(enabled),
       getOrchestratorStatus: () => this._orchestratorTarget.voiceStatus(),
+      submitOrchestratorPlan: (text, id) => this._orchestratorTarget.submit(text, id),
     });
     ipcMain.handle("onboarding-set-window-mode", (_event, mode) =>
       this.windowManager.setOnboardingWindowMode(mode)
@@ -3537,8 +3539,8 @@ class IPCHandlers {
       for (const key of ["rate", "volume", "timeoutMs"])
         if (typeof supplied[key] === "number" && Number.isFinite(supplied[key]))
           options[key] = supplied[key];
-      // Queued readbacks speak in the voice of the inbox reply being read;
-      // prompts and other unqueued speech keep the main voice.
+      // The inbox owns reply identity. Only the dictation frame can request
+      // a built-in status or a greeting just resolved in the main process.
       const reading = options?.queue === true ? handsFreeSession.readingSpeaker(text) : null;
       const item = reading && handsFreeSession.find(handsFreeSession.readingRef);
       const selected = reading
@@ -3550,23 +3552,30 @@ class IPCHandlers {
             speakerName: item?.speakerName,
           }
         : options;
-      const useOpenAI =
-        supplied.readbackVoiceProvider === "openai" &&
-        reading?.speakerRole === "main" &&
-        reading.kind !== "discord" &&
-        !item?.remoteDelivery;
       const fromDictation = event.sender === this.windowManager.mainWindow?.webContents;
+      const startup = this.pendingStartupAnnouncement;
+      if (fromDictation && supplied.announcement === "startup" && startup?.text === text)
+        this.pendingStartupAnnouncement = null;
+      const announcement =
+        !reading && fromDictation ? announcementVoice(text, supplied, startup) : null;
+      const useOpenAI =
+        announcement ||
+        (supplied.readbackVoiceProvider === "openai" &&
+          reading?.speakerRole === "main" &&
+          reading.kind !== "discord" &&
+          !item?.remoteDelivery);
       return speakText(text, {
         ...selected,
         ...normalizeSpeechSpeaker(selected),
         ...(reading && fromDictation
           ? { onReadbackProgress: handsFreeSession.progressListener(handsFreeSession.readingRef) }
           : {}),
+        ...announcement,
         ...(useOpenAI
           ? {
               backend: "openai",
               openAIKey: this.environmentManager.getOpenAIKey(),
-              ...(reading.speakerModel ? { speakerModel: reading.speakerModel } : {}),
+              ...(reading?.speakerModel ? { speakerModel: reading.speakerModel } : {}),
             }
           : {}),
       });
@@ -3605,8 +3614,23 @@ class IPCHandlers {
       return true;
     });
 
+    ipcMain.handle("take-startup-greeting", async (event) => {
+      if (
+        !isStartupGreetingSender(event, this.windowManager.mainWindow) ||
+        !this.startupGreetingPending
+      )
+        return false;
+      this.startupGreetingPending = false;
+      this.startupGreetingIdeas = await require("./startupGreeting").rotateStartupIdeas(
+        app.getPath("userData")
+      );
+      return true;
+    });
+
     ipcMain.handle("resolve-startup-greeting", async (event) => {
-      if (!isStartupGreetingSender(event, this.windowManager.controlPanelWindow)) return null;
+      const dictation = isStartupGreetingSender(event, this.windowManager.mainWindow);
+      const panel = isStartupGreetingSender(event, this.windowManager.controlPanelWindow);
+      if (dictation ? !this.startupGreetingIdeas : !panel) return null;
       const ownWindows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed());
       const foreground =
         process.platform === "win32"
@@ -3614,7 +3638,13 @@ class IPCHandlers {
               .detectStartupForeground(ownWindows.map((win) => win.getNativeWindowHandle()))
               .catch(() => null)
           : null;
-      return require("./startupGreeting").describeStartupGreeting([], foreground);
+      const greeting = require("./startupGreeting").describeStartupGreeting(
+        dictation ? this.startupGreetingIdeas : [],
+        foreground,
+        this.startupLaunchFocus
+      );
+      if (dictation) this.pendingStartupAnnouncement = greeting;
+      return greeting;
     });
 
     ipcMain.handle("get-channel-status", () => {
@@ -3839,7 +3869,7 @@ class IPCHandlers {
       if (
         spokenCommandOnly &&
         isRelayTarget() &&
-        /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
+        /^clanker\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
       ) {
         return {
           success: true,
@@ -3851,7 +3881,7 @@ class IPCHandlers {
         spokenCommandOnly &&
         !isOrchestratorTarget() &&
         !isRelayTarget() &&
-        /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
+        /^clanker\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
       ) {
         const capturedTarget = (await this.selectionManager?.getWinTarget?.()) ?? null;
         const capturedWindow = capturedTarget?.kind === "win-hwnd" ? capturedTarget.id : null;
@@ -3860,7 +3890,7 @@ class IPCHandlers {
       if (
         spokenCommandOnly &&
         isOrchestratorTarget() &&
-        /^command\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
+        /^clanker\s+answer\s+(?:the\s+)?question[.!?]*$/i.test(String(text || "").trim())
       ) {
         const question = this._orchestratorTarget.currentQuestion();
         return {

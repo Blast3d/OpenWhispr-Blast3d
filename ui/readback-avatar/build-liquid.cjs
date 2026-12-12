@@ -17,6 +17,7 @@ const audioWithCaptions=audio
   .replace("[['level', 'Level'], ['open', 'Open'], ['wide', 'Wide'], ['round', 'Round'], ['hiss', 'Hiss']]","[['level', 'Pulse'], ['open', 'Flow'], ['wide', 'Upper'], ['round', 'Lower'], ['hiss', 'Spark']]");
 const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.js'))
   .replace('__SPEAKERS__',()=>read('worker-orbits.js')+'\n'+read('speaker-state.js')+'\n'+read('speaker-visuals.js'))
+  .replace('__SPOTIFY__',()=>read('spotify-equalizer.js'))
   .replace('__AUDIO__',()=>audioWithCaptions)
   .replace('__SUBTITLES__',()=>read('surface-sampler.js')+'\n'+read('subtitle-timing.js')+'\n'+read('subtitle-flight.js'))
   .replace('__DASHBOARD_ORBIT__',()=>read('dashboard-orbit.js'))
@@ -26,7 +27,11 @@ const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.j
 new Function(liquid);
 const dashboards=read('dashboard-tabs.js');
 new Function(dashboards);
+const commands=read('voice-commands.js');
+new Function(commands);
 const content=read('liquid-template.html')
+  .replace('__COMMANDS__',()=>commands)
+  .replace('__COMMANDS_CSS__',()=>read('voice-commands.css'))
   .replace('__STUDIO_CSS__',()=>original.match(/<style>([\s\S]*?)<\/style>/)[1])
   .replace('__CLAWD__',()=>read('clawd.svg').replace('<svg ','<svg class="claude-mascot" aria-hidden="true" '))
   .replace('__CLIPS__',()=>clips).replace('__SPIKE_CELLS__',()=>read('spike-cells.json')).replace('__DASHBOARDS__',()=>dashboards).replace('__LIQUID__',()=>liquid);

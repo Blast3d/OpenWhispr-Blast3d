@@ -75,6 +75,42 @@
     fragmentShader:'void main(){gl_FragColor=vec4(0.);}',colorWrite:false,depthWrite:true,side:THREE.DoubleSide,
   }));
   mask.renderOrder=-1;mask.frustumCulled=false;rig.add(mask);
+  // Light the same moving triangles that occlude the glyphs. The broad normal
+  // follows the liquid underneath the short, independent tips.
+  const skin=new THREE.Mesh(depthGeometry,new THREE.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
+    vertexShader:SHAPE+`
+      varying vec3 vEye,vNormal,vLocal;
+      void main() {
+        vec3 q=flowUnit(position);
+        vec3 tangent=normalize(cross(abs(q.y)>.94?vec3(1.,0.,0.):vec3(0.,1.,0.),q));
+        vec3 p=surface(q);
+        vec3 du=surface(normalize(q+.002*tangent))-p;
+        vec3 dv=surface(normalize(q+.002*cross(q,tangent)))-p;
+        vNormal=normalMatrix*normalize(cross(du,dv));
+        vLocal=morphPoint(aWeights);
+        vec4 mv=modelViewMatrix*vec4(vLocal,1.);
+        vEye=-mv.xyz;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      uniform vec3 uColor,uHighlight;
+      uniform float uTime,uPulse;
+      varying vec3 vEye,vNormal,vLocal;
+      void main() {
+        vec3 n=normalize(vNormal),eye=normalize(vEye);
+        float facing=dot(n,eye);
+        float edge=pow(clamp(1.-abs(facing),0.,1.),2.8);
+        float gloss=pow(max(0.,dot(n,normalize(eye+vec3(-.55,.75,.35)))),22.);
+        float phase=vLocal.y*7.+vLocal.x*2.6+1.8*sin(vLocal.z*2.3+vLocal.x+uTime*.65)-uTime;
+        float ribbon=pow(.5+.5*cos(phase),34.);
+        vec3 sheen=mix(uColor,uColor.brg,.35+.20*n.y);
+        vec3 light=sheen*(.053+.27*edge+.16*ribbon+.03*n.y)
+                  +uHighlight*(.14*gloss+.08*edge*edge+.035*ribbon);
+        gl_FragColor=vec4(light,(.84-.30*uPulse)*smoothstep(-.10,.24,facing));
+      }`,
+  }));
+  skin.frustumCulled=false;skin.renderOrder=0;rig.add(skin);
   const opts={uniforms,vertexShader:VERT,fragmentShader:FRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending};
   const glyphs=new THREE.Points(geometry,new THREE.ShaderMaterial(opts));
   const glow=new THREE.Points(geometry,new THREE.ShaderMaterial({...opts,defines:{GLOW:1}}));

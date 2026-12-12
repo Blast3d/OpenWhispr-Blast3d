@@ -11,6 +11,8 @@ const { antigravityActivity } = require("./antigravityActivity");
 const { grokActivity } = require("./grokActivity");
 const WorkspaceDashboards = require("./workspaceDashboards");
 const TeamMixBridge = require("./teamMixBridge");
+const SpotifySpectrum = require("./spotifySpectrum");
+const { EventEmitter } = require("node:events");
 
 const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
 
@@ -29,7 +31,36 @@ class ReadbackVisualizer {
       path.join(app.getPath("userData"), "visualizer-window.json")
     );
     this.windowSaveTimer = null;
+    this.spotify = new SpotifySpectrum(app, debugLogger);
+    this.spotify.setEnabled(this.settings.snapshot().spotify !== false);
+    this.spotify.on("changed", (packet) => {
+      const contents = this.window?.webContents;
+      if (contents && !this.window.isDestroyed() && !contents.isDestroyed?.()) {
+        contents.send("readback-visualizer-spotify", packet);
+      }
+    });
     this.activitySubscriptions = [];
+    this.commands = new EventEmitter();
+    this.commands.packet = { sequence: 0, show: false };
+    ipcMain.handle("readback-visualizer-commands", async (event, request) => {
+      if (!this.isSender(event, this.windowManager.mainWindow) || typeof request?.show !== "boolean")
+        return false;
+      if (request.show && (!this.window || this.window.isDestroyed())) {
+        const result = await this.open({ focus: false });
+        if (!result.success) return false;
+      }
+      const packet = { sequence: this.commands.packet.sequence + 1, show: request.show, at: Date.now() };
+      for (const key of ["feedback", "readback", "discord", "questions", "focus"])
+        packet[key] = request[key] === true;
+      this.commands.packet = packet;
+      this.commands.emit("changed", packet);
+      const win = this.window;
+      if (win && !win.isDestroyed()) {
+        if (request.show && win.isMinimized()) win.restore();
+        win.webContents.send("readback-visualizer-commands", packet);
+      }
+      return true;
+    });
     this.activityChannels = [];
     this.unsubscribe = onSpeechPlayback((event) => this.onPlayback(event));
     ipcMain.handle("readback-visualizer-open", (event) => {
@@ -47,7 +78,7 @@ class ReadbackVisualizer {
     ipcMain.handle("readback-visualizer-save-settings", (event, patch) => {
       if (!this.isSender(event, this.window)) return { success: false };
       try {
-        return { success: true, settings: this.settings.update(patch) };
+        return { success: true, settings: this.saveSettings(patch) };
       } catch (error) {
         debugLogger.warn("Visualizer controls could not be saved", { error: error.message });
         return { success: false, error: "Could not save visualizer controls." };
@@ -83,6 +114,12 @@ class ReadbackVisualizer {
       return this.teamMix.save(args[0]);
     });
     app.once("before-quit", () => this.dispose());
+  }
+
+  saveSettings(patch) {
+    const settings = this.settings.update(patch);
+    this.spotify.setEnabled(settings.spotify !== false);
+    return settings;
   }
 
   registerActivity(name, feed) {
@@ -217,6 +254,7 @@ class ReadbackVisualizer {
       saveState();
     });
     window.once("closed", () => {
+      this.spotify.watch(window, false);
       if (this.windowSaveTimer) {
         clearTimeout(this.windowSaveTimer);
         this.windowSaveTimer = null;
@@ -232,6 +270,7 @@ class ReadbackVisualizer {
         )
       );
       if (!window.isDestroyed()) {
+        this.spotify.watch(window, true);
         if (bounds.maximized) {
           window.maximize();
         }
@@ -340,6 +379,7 @@ class ReadbackVisualizer {
   }
 
   dispose() {
+    this.spotify.setEnabled(false);
     if (this.windowSaveTimer) {
       clearTimeout(this.windowSaveTimer);
       this.windowSaveTimer = null;
@@ -349,6 +389,7 @@ class ReadbackVisualizer {
     this.playback = null;
     for (const channel of [
       "readback-visualizer-open",
+      "readback-visualizer-commands",
       "readback-visualizer-state",
       "readback-visualizer-dashboard",
       "readback-visualizer-workspace-dashboard",

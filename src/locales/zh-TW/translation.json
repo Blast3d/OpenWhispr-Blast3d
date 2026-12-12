@@ -593,6 +593,12 @@
     }
   },
   "controlPanel": {
+    "startup": {
+      "project": "專案",
+      "previousFocus": "啟動前的焦點",
+      "focus": "啟動時的焦點",
+      "unavailable": "無法取得"
+    },
     "updateRequiredByOrg": {
       "title": "需要更新",
       "description": "您的組織要求使用 OpenWhispr {{version}} 或更新版本。請更新應用程式。"
@@ -1938,7 +1944,7 @@
         "pressEnterAfterTargetPaste": "語音目標貼上後按傳送",
         "pressEnterAfterTargetPasteDescription": "當 send VS Code 等語音目標啟用時，貼上後按 Enter",
         "handsFreeSpokenCommands": "免持語音命令",
-        "handsFreeSpokenCommandsDescription": "處理結尾的目標命令，例如 command send to VS Code，而不貼上命令詞",
+        "handsFreeSpokenCommandsDescription": "處理結尾的目標命令，例如 Clanker send to VS Code，而不貼上命令詞",
         "alwaysListeningDictation": "始終聆聽",
         "alwaysListeningDictationDescription": "保持聽寫待命，讓語音開始擷取，並透過耳機靜音或安靜來提交",
         "spokenFeedback": "語音回饋",
@@ -1949,8 +1955,8 @@
         "questionReadbackDescription": "即使關閉最終回答朗讀，也會透過語音視覺化工具朗讀新的 Codex 問題及選項。",
         "autoFocusQuestions": "自動聚焦問題回答框",
         "autoFocusQuestionsDescription": "問題朗讀結束後，聚焦已驗證的 Codex 回答框，然後自動填寫並傳送你接下來口述的回答。",
-        "spokenCommandPrefixRequired": "要求在結尾命令前說 command",
-        "spokenCommandPrefixRequiredDescription": "只有當結尾目標片語以 command 開頭時才將其視為命令，例如 command send to VS Code",
+        "spokenCommandPrefixRequired": "要求在結尾命令前說 Clanker",
+        "spokenCommandPrefixRequiredDescription": "只有當結尾目標片語以 Clanker 開頭時才將其視為命令，例如 Clanker send to VS Code",
         "keepInClipboard": "將轉錄內容保留在剪貼簿",
         "keepInClipboardDescription": "將語音輸入的文字保留在剪貼簿中，以便在需要時手動貼上",
         "helperReadback": "助手簡短摘要",

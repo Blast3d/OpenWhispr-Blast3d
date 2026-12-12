@@ -162,11 +162,11 @@ export default function TranscriptionItem({
         <span className="text-xs tabular-nums text-muted-foreground">{formattedTime}</span>
         <div
           className={cn(
-            "-me-1.5 flex items-center gap-1 transition-opacity duration-150",
+            "flex items-center gap-1 transition-opacity duration-150",
             // Actions surface on hover, keyboard focus, or while the menu is open; failed and
             // discarded rows keep them visible because recovery is the point of the row.
             isTranscribed &&
-              "opacity-0 group-hover/row:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100"
+              "opacity-80 group-hover/row:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100"
           )}
         >
           {isTranscribed && (
@@ -174,6 +174,7 @@ export default function TranscriptionItem({
               <Button
                 size="icon"
                 variant="ghost"
+                aria-label={t("controlPanel.history.copyText")}
                 onClick={() => onCopy(item.text)}
                 className={ACTION_BUTTON_CLASS}
               >
@@ -279,7 +280,7 @@ export default function TranscriptionItem({
         ) : (
           <p
             dir="auto"
-            className="text-base leading-normal wrap-break-word whitespace-pre-wrap text-foreground"
+            className="text-[15px] leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground"
           >
             {item.text}
           </p>

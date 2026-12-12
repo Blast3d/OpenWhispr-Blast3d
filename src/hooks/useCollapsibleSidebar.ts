@@ -10,14 +10,18 @@ export function useCollapsibleSidebar() {
   const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const suppressPeek = useRef(false);
 
-  const toggle = useCallback(() => {
-    clearTimeout(peekTimer.current);
-    setPeek(false);
-    const next = !collapsed;
-    suppressPeek.current = next;
-    localStorage.setItem("sidebarCollapsed", String(next));
-    setCollapsed(next);
-  }, [collapsed]);
+  const toggle = useCallback(
+    (fromPointer: boolean) => {
+      clearTimeout(peekTimer.current);
+      setPeek(false);
+      const next = !collapsed;
+      // Keyboard activation has no matching mouseleave to release the hover guard.
+      suppressPeek.current = next && fromPointer;
+      localStorage.setItem("sidebarCollapsed", String(next));
+      setCollapsed(next);
+    },
+    [collapsed]
+  );
 
   const showPeek = useCallback(() => {
     if (suppressPeek.current) return;

@@ -12,8 +12,7 @@ import type {
 } from "../types/handsFree";
 
 const duration = (value?: number) => (value === undefined ? "—" : `${(value / 1000).toFixed(2)} s`);
-const fieldClass =
-  "mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus-visible:outline-primary";
+const fieldClass = "ow-input mt-1.5 min-w-0 w-full px-2";
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "The operation failed. Please retry.";
 const countdown = (ms: number) => {
@@ -32,10 +31,13 @@ export function HandsFreeStatusStrip({ state }: { state: HandsFreeState | null }
   const timings = showLast ? state.pipeline.lastTimings || {} : state.pipeline.timings;
   return (
     <div
-      className="shrink-0 border-b border-border/30 px-5 py-2 text-xs space-y-1"
+      className="ow-voice-status flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
       aria-label="Hands-free status"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <span role="status" className="ow-stage font-medium">
+        {stage}
+      </span>
+      <div className="min-w-0 flex-1 wrap-anywhere">
         <span
           title={`Mode: ${state.target.mode || "default"}; apps: ${state.target.exes || "none"}`}
         >
@@ -45,28 +47,29 @@ export function HandsFreeStatusStrip({ state }: { state: HandsFreeState | null }
             <span> · @{state.target.contactAlias}</span>
           )}
         </span>
-        <span role="status" className="text-primary font-medium">
-          {stage}
-        </span>
       </div>
+      {Object.keys(timings).length > 0 && (
+        <details className="ow-timings text-muted-foreground">
+          <summary>{showLast ? "Last result" : "Processing times"}</summary>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 py-1 tabular-nums">
+            <span>Transcription {duration(timings.transcription)}</span>
+            <span>Cleanup {duration(timings.cleanup)}</span>
+            <span>Paste/send {duration(timings.send)}</span>
+          </div>
+          <p>Times start after capture. Paste/send timing does not confirm delivery.</p>
+        </details>
+      )}
       {state.target.kind === "orchestrator" && state.target.orchestrator && (
-        <OrchestratorVoiceStatus status={state.target.orchestrator} />
+        <div className="w-full">
+          <OrchestratorVoiceStatus status={state.target.orchestrator} />
+        </div>
       )}
       {state.pipeline.stage === "listening" && state.pipeline.captureBudget && (
-        <p role="status">
+        <p role="status" className="w-full">
           Capture safety budget: {countdown(state.pipeline.captureBudget.remainingMs)} remaining ·{" "}
           {(state.pipeline.captureBudget.remainingBytes / 1024 / 1024).toFixed(1)} MiB remaining
         </p>
       )}
-      <div
-        className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1"
-        title="Processing time after capture, not recording duration. Paste/send time does not confirm delivery."
-      >
-        {showLast && <span>Last result:</span>}
-        <span>Transcription {duration(timings.transcription)}</span>
-        <span>Cleanup {duration(timings.cleanup)}</span>
-        <span>Paste/send {duration(timings.send)}</span>
-      </div>
     </div>
   );
 }
@@ -142,16 +145,21 @@ export function ApprovedContactEditor() {
     }
   };
   return (
-    <section className="space-y-3" aria-labelledby="approved-contacts-heading">
-      <h2 id="approved-contacts-heading" className="text-base font-semibold">
-        Approved contacts
-      </h2>
+    <details className="ow-contacts ow-card space-y-3">
+      <summary className="text-sm font-semibold">
+        Approved contacts{document ? " (" + document.contacts.length + ")" : ""}
+        {dirty && <span className="ms-2 text-xs text-muted-foreground">Unsaved changes</span>}
+        {error && <span className="ms-2 text-xs text-destructive">Review needed</span>}
+      </summary>
       <p className="text-xs text-muted-foreground">
         Spoken aliases open the same approved identity. Readback still requires Discord readback to
         be enabled globally and this contact to be selected.
       </p>
       {document && (
-        <p className="text-xs text-muted-foreground break-all">Private file: {document.filePath}</p>
+        <details className="text-xs text-muted-foreground wrap-anywhere">
+          <summary>Private file location</summary>
+          {document.filePath}
+        </details>
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -301,7 +309,7 @@ export function ApprovedContactEditor() {
           Use single-word aliases, such as “preacher” or “preach”. IDs are Discord’s 17–20 digit
           numeric IDs, not display names.
         </p>
-        <div className="flex gap-2 items-center">
+        <div className="flex flex-wrap gap-2 items-center">
           <Button size="sm" disabled={!document || !dirty || busy} onClick={() => void save()}>
             Save contacts
           </Button>
@@ -311,7 +319,7 @@ export function ApprovedContactEditor() {
           {dirty && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
         </div>
       </fieldset>
-    </section>
+    </details>
   );
 }
 
@@ -329,10 +337,14 @@ export default function HandsFreeDashboard({
   const commands = useSettingsStore((settings) => settings.handsFreeSpokenCommands);
   const feedback = useSettingsStore((settings) => settings.spokenFeedbackEnabled);
   const agents = useSettingsStore((settings) => settings.responseReadbackEnabled);
-  const agentReadback = commands && feedback && agents;
   const discord = useSettingsStore((settings) => settings.discordReadbackEnabled);
   const readbackVoiceProvider = useSettingsStore((settings) => settings.readbackVoiceProvider);
-  const setReadbackVoiceProvider = useSettingsStore((settings) => settings.setReadbackVoiceProvider);
+  const setReadbackVoiceProvider = useSettingsStore(
+    (settings) => settings.setReadbackVoiceProvider
+  );
+  const agentReadback = commands && feedback && agents;
+  const discordReadback = commands && feedback && discord;
+  const pending = state?.items.filter((item) => item.status === "pending").length ?? 0;
   const act = async (action: HandsFreeAction) => {
     setBusy(true);
     setError("");
@@ -345,15 +357,12 @@ export default function HandsFreeDashboard({
     }
   };
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-7">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">Hands Free</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Your send destination and readback conversation are independent.
-          </p>
-        </div>
-        <div className="flex flex-wrap justify-end gap-2">
+    <div className="ow-content ow-hands mx-auto max-w-4xl space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="ow-heading" id="readback-inbox-heading">
+          Readback inbox
+        </h2>
+        <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -366,57 +375,107 @@ export default function HandsFreeDashboard({
           </Button>
         </div>
       </header>
-      {!state && (
-        <p role="status">
-          Waiting for hands-free status. Restart OpenWhispr if you just updated it.
-        </p>
-      )}
+      {!state && <p role="status">Waiting for hands-free status…</p>}
       {state && (
         <section className="space-y-3" aria-labelledby="readback-inbox-heading">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="readback-inbox-heading" className="text-base font-semibold">
-              Readback inbox
-            </h2>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void act({ type: "stop" })}
-            >
-              Stop readback
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Agent readback: {commands && feedback && agents ? "on" : "off"} · Discord readback:{" "}
-            {commands && feedback && discord ? "on" : "off"}. Replay respects these settings.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Say “command start Discord readback” or “command stop agent readback” to control them
-            separately. Use “command stop all readback” for both. Interrupt current speech with Page
-            Down or the Back mouse button before speaking a command.
-          </p>
-          {getPlatform() === "win32" && (
-            <div className="space-y-1">
-              <label className="block text-xs">
-                Agent readback voice
+          <div className="ow-card space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="ow-badge" data-active={Boolean(agentReadback)}>
+                Agent readback {agentReadback ? "on" : "off"}
+              </span>
+              <span className="ow-badge" data-active={Boolean(discordReadback)}>
+                Discord readback {discordReadback ? "on" : "off"}
+              </span>
+              <Button
+                className="ms-auto"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void act({ type: "stop" })}
+              >
+                Stop readback
+              </Button>
+            </div>
+            <div className="ow-readback-options grid gap-3">
+              <label className="block min-w-0 text-xs">
+                Agent conversation to read
                 <select
                   className={fieldClass}
-                  value={readbackVoiceProvider}
-                  aria-describedby="agent-readback-voice-details"
-                  onChange={(event) =>
-                    setReadbackVoiceProvider(event.target.value === "openai" ? "openai" : "piper")
-                  }
+                  value={state.selectedConversation}
+                  disabled={busy}
+                  onChange={(event) => void act({ type: "select", id: event.target.value })}
                 >
-                  <option value="piper">Piper (local)</option>
-                  <option value="openai">OpenAI (AI-generated)</option>
+                  <option value="all">All agents this session</option>
+                  {state.conversations
+                    .filter((conversation) => conversation.kind !== "discord")
+                    .map((conversation) => (
+                      <option key={conversation.id} value={conversation.id}>
+                        {conversation.kind === "relay" ? "Cogo" : conversation.kind} ·{" "}
+                        {conversation.project.split(/[\\/]/).filter(Boolean).pop() ||
+                          "Project unknown"}{" "}
+                        ·{" "}
+                        {conversation.sessionId.startsWith("helper-run:")
+                          ? `Run helpers · ${conversation.sessionId.slice(-6)}`
+                          : conversation.sessionId}
+                      </option>
+                    ))}
                 </select>
               </label>
-              <p id="agent-readback-voice-details" className="text-xs text-muted-foreground">
-                OpenAI sends main agent reply text to its API and requires an OpenAI API key. API
-                usage may incur charges. Piper is used if OpenAI cannot generate the speech.
-              </p>
+              {getPlatform() === "win32" && (
+                <div className="space-y-1">
+                  <label className="block text-xs">
+                    Voice for replies and announcements
+                    <select
+                      className={fieldClass}
+                      value={readbackVoiceProvider}
+                      aria-describedby="agent-readback-voice-details"
+                      onChange={(event) =>
+                        setReadbackVoiceProvider(
+                          event.target.value === "openai" ? "openai" : "piper"
+                        )
+                      }
+                    >
+                      <option value="piper">Piper (local)</option>
+                      <option value="openai">OpenAI (AI-generated, billed)</option>
+                    </select>
+                  </label>
+                </div>
+              )}
             </div>
-          )}
+            {getPlatform() === "win32" && (
+              <p id="agent-readback-voice-details" className="text-xs text-muted-foreground">
+                {readbackVoiceProvider === "openai"
+                  ? "OpenAI receives main agent replies, startup greetings, focus details and command announcements. An API key is required and usage may incur charges. Helpers and Discord stay local. Piper handles speech if OpenAI fails."
+                  : "Piper runs locally. Switching to OpenAI sends main replies and announcements, including focus details, to its paid API."}
+              </p>
+            )}
+            <details className="text-xs text-muted-foreground">
+              <summary className="font-medium">Voice commands and conversation selection</summary>
+              <div className="mt-2 space-y-2">
+                <p>
+                  Press Page Down or the Back mouse button to interrupt speech. Say “Clanker start
+                  Discord readback”, “Clanker stop agent readback” or “Clanker stop all readback”.
+                </p>
+                <p>
+                  After interrupting a reply, say “Clanker continue where you stopped” or
+                  “Clanker go back two sentences”. Resume uses the estimated sentence.
+                  “Clanker give me the short version” reads an opening excerpt.
+                  “Clanker skip the code” reads the reply without marked code.
+                </p>
+                <p>
+                  Conversations appear as new replies arrive. Switching cancels queued replies from
+                  other agents and keeps your send target. Codex conversations include helper
+                  summaries. Sources without a session ID stay grouped.
+                </p>
+              </div>
+            </details>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <h3 className="text-sm font-semibold">Session replies</h3>
+            <span className="text-xs text-muted-foreground" role="status">
+              {pending} pending
+            </span>
+          </div>
           {state.archive?.error && (
             <p role="alert" className="text-sm text-destructive">
               {state.archive.error}
@@ -443,34 +502,6 @@ export default function HandsFreeDashboard({
               </Button>
             </div>
           )}
-          <label className="block text-xs">
-            Agent conversation to read
-            <select
-              className={fieldClass}
-              value={state.selectedConversation}
-              disabled={busy}
-              onChange={(event) => void act({ type: "select", id: event.target.value })}
-            >
-              <option value="all">All current-session agent conversations</option>
-              {state.conversations
-                .filter((conversation) => conversation.kind !== "discord")
-                .map((conversation) => (
-                  <option key={conversation.id} value={conversation.id}>
-                    {conversation.kind === "relay" ? "Cogo" : conversation.kind} ·{" "}
-                    {conversation.project.split(/[\\/]/).filter(Boolean).pop() || "Project unknown"}{" "}
-                    · {conversation.sessionId.startsWith("helper-run:")
-                      ? `Run helpers · ${conversation.sessionId.slice(-6)}`
-                      : conversation.sessionId}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <p className="text-xs text-muted-foreground">
-            Conversations appear as new final replies arrive. Switching cancels queued replies from
-            other agents; it never changes the send target. Unidentified sources cannot be separated
-            until their hook supplies a session ID. A Codex conversation includes its helper
-            summaries.
-          </p>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
@@ -481,9 +512,12 @@ export default function HandsFreeDashboard({
               No new replies this session.
             </p>
           )}
-          <ol className="space-y-2 max-h-96 overflow-y-auto">
+          <ol
+            aria-label="Session replies"
+            className="ow-replies space-y-2 max-h-[clamp(18rem,50vh,42rem)] overflow-y-auto p-0.5"
+          >
             {[...state.items].reverse().map((item) => (
-              <li key={item.id} className="rounded-lg border border-border p-3 space-y-2">
+              <li key={item.id} className="ow-card space-y-2 wrap-anywhere">
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
                   <span>
                     {item.speakerRole === "helper" && `${item.speakerName} · helper · `}
@@ -491,12 +525,17 @@ export default function HandsFreeDashboard({
                     {item.contactAlias ? ` · ${item.contactAlias}` : ` · ${item.sessionId}`} ·{" "}
                     {new Date(item.receivedAt).toLocaleTimeString()}
                   </span>
-                  <span>{item.status}</span>
+                  <span
+                    className="ow-badge capitalize"
+                    data-active={["pending", "reading", "queued"].includes(item.status)}
+                  >
+                    {item.status}
+                  </span>
                 </div>
-                <p className="text-sm whitespace-pre-wrap break-words max-h-40 overflow-y-auto">
+                <p className="text-sm whitespace-pre-wrap wrap-anywhere max-h-40 overflow-y-auto">
                   {item.text}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
                     variant="outline-flat"
@@ -547,17 +586,31 @@ export default function HandsFreeDashboard({
                   >
                     Skip
                   </Button>
+                  {!(item.kind === "discord" ? discordReadback : agentReadback) ? (
+                    <span className="text-xs text-muted-foreground">
+                      Enable {item.kind === "discord" ? "Discord" : "agent"} readback in Voice
+                      settings to replay.
+                    </span>
+                  ) : item.kind !== "discord" &&
+                    state.selectedConversation !== "all" &&
+                    item.conversationId !== state.selectedConversation ? (
+                    <span className="text-xs text-muted-foreground">
+                      Select this conversation to replay.
+                    </span>
+                  ) : null}
                 </div>
               </li>
             ))}
           </ol>
-          <p className="text-xs text-muted-foreground">
-            Pausing or turning readback off keeps unread replies pending. Use Replay after resuming.
-            Up to 500 active replies and 100 completed entries stay in memory. Overflow is saved
-            locally until read or skipped; loading it does not start speech. Discord reads only
-            messages captured from the selected approved contact’s DM, not hidden or unloaded
-            messages.
-          </p>
+          <details className="text-xs text-muted-foreground">
+            <summary>How pending and saved replies work</summary>
+            <p className="mt-2">
+              Pausing readback keeps unread replies pending. Use Replay after resuming. The inbox
+              keeps up to 500 active replies and 100 completed entries in memory. Loading older
+              replies from local storage does not start speech. Discord only reads captured messages
+              from the selected approved contact.
+            </p>
+          </details>
         </section>
       )}
       <ApprovedContactEditor />

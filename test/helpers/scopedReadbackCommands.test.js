@@ -17,7 +17,7 @@ function extractHandleSpokenTranscriptCommand() {
 
 test("generic start/stop readback stay agent-only and keep the legacy parse shape", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
-  const stop = resolveSpokenTranscriptCommand("command stop readback", {
+  const stop = resolveSpokenTranscriptCommand("Clanker stop readback", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(stop.type, "stopReadback");
@@ -25,7 +25,7 @@ test("generic start/stop readback stay agent-only and keep the legacy parse shap
   assert.equal(stop.body, "");
   assert.equal(shouldStopForSpokenPreviewCommand(stop), true);
 
-  const start = resolveSpokenTranscriptCommand("command start readback", {
+  const start = resolveSpokenTranscriptCommand("Clanker start readback", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(start.type, "startReadback");
@@ -36,13 +36,13 @@ test("generic start/stop readback stay agent-only and keep the legacy parse shap
 test("scoped agent, discord, and all readback commands parse a channel", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   const cases = [
-    ["command start agent readback", "startReadback", "agent"],
-    ["command stop agent readback", "stopReadback", "agent"],
-    ["command enable discord readback", "startReadback", "discord"],
-    ["command disable discord read back", "stopReadback", "discord"],
-    ["command turn on all readback", "startReadback", "all"],
-    ["command turn off all reading back", "stopReadback", "all"],
-    ["command resume agent talking", "startReadback", "agent"],
+    ["Clanker start agent readback", "startReadback", "agent"],
+    ["Clanker stop agent readback", "stopReadback", "agent"],
+    ["Clanker enable discord readback", "startReadback", "discord"],
+    ["Clanker disable discord read back", "stopReadback", "discord"],
+    ["Clanker turn on all readback", "startReadback", "all"],
+    ["Clanker turn off all reading back", "stopReadback", "all"],
+    ["Clanker resume agent talking", "startReadback", "agent"],
     ["cue start discord readback", "startReadback", "discord"],
     ["queue stop all readback", "stopReadback", "all"],
   ];
@@ -83,7 +83,7 @@ test("incomplete scoped phrases never become contact aliases or stop preview", a
     "stop agent reading",
     "turn on all response",
   ]) {
-    const command = resolveSpokenTranscriptCommand(`command ${fragment}`, {
+    const command = resolveSpokenTranscriptCommand(`Clanker ${fragment}`, {
       spokenCommandPrefixRequired: true,
     });
     assert.equal(command?.type, "incompleteCommand", fragment);
@@ -94,30 +94,30 @@ test("incomplete scoped phrases never become contact aliases or stop preview", a
 test("existing target, finish, home/away, question, and contact parsing still resolve", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   assert.equal(
-    resolveSpokenTranscriptCommand("command switch to Discord", {
+    resolveSpokenTranscriptCommand("Clanker switch to Discord", {
       spokenCommandPrefixRequired: true,
     })?.type,
     "autoSubmit"
   );
   assert.equal(
-    resolveSpokenTranscriptCommand("Please use this. Command send now.", {
+    resolveSpokenTranscriptCommand("Please use this. Clanker send now.", {
       spokenCommandPrefixRequired: true,
     })?.type,
     "finish"
   );
   assert.equal(
-    resolveSpokenTranscriptCommand("command switch to away audio", {
+    resolveSpokenTranscriptCommand("Clanker switch to away audio", {
       spokenCommandPrefixRequired: true,
     })?.profile,
     "away"
   );
   assert.equal(
-    resolveSpokenTranscriptCommand("command answer question", {
+    resolveSpokenTranscriptCommand("Clanker answer question", {
       spokenCommandPrefixRequired: true,
     })?.type,
     "answerQuestion"
   );
-  const contact = resolveSpokenTranscriptCommand("command dax are you free tonight", {
+  const contact = resolveSpokenTranscriptCommand("Clanker dax are you free tonight", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(contact.commandText, "message dax");
@@ -244,22 +244,22 @@ test("the real transcript handler discards scoped readback bodies without paste 
   const handle = vm.runInNewContext(`(${extractHandleSpokenTranscriptCommand()})`, context);
   const settings = { handsFreeSpokenCommands: true, spokenCommandPrefixRequired: true };
 
-  assert.equal((await handle("please note this command start discord readback", settings)).discard, true);
+  assert.equal((await handle("please note this Clanker start discord readback", settings)).discard, true);
   assert.equal(flags.discord, true);
   assert.equal(flags.response, false);
   assert.deepEqual(feedback, ["Discord readback on."]);
 
   feedback.length = 0;
-  assert.equal((await handle("command stop agent readback", settings)).discard, true);
+  assert.equal((await handle("Clanker stop agent readback", settings)).discard, true);
   assert.equal(flags.response, false);
   assert.equal(flags.discord, true);
   assert.deepEqual(feedback, []);
 
-  assert.equal((await handle("command start all readback", settings)).discard, true);
+  assert.equal((await handle("Clanker start all readback", settings)).discard, true);
   assert.equal(flags.response, true);
   assert.equal(flags.discord, true);
 
-  assert.equal((await handle("command stop discord", settings)).discard, true);
+  assert.equal((await handle("Clanker stop discord", settings)).discard, true);
   assert.equal(electronCalls.length, 0);
   assert.match(feedback.at(-1), /part of that command/);
 });

@@ -593,6 +593,12 @@
     }
   },
   "controlPanel": {
+    "startup": {
+      "project": "プロジェクト",
+      "previousFocus": "起動前のフォーカス",
+      "focus": "起動時のフォーカス",
+      "unavailable": "取得できません"
+    },
     "updateRequiredByOrg": {
       "title": "アップデートが必要です",
       "description": "組織では OpenWhispr {{version}} 以降が必要です。アプリを更新してください。"
@@ -1938,7 +1944,7 @@
         "pressEnterAfterTargetPaste": "音声ターゲットへの貼り付け後に送信する",
         "pressEnterAfterTargetPasteDescription": "VS Code に送信などの音声ターゲットが有効なとき、貼り付け後に Enter を押します",
         "handsFreeSpokenCommands": "ハンズフリー音声コマンド",
-        "handsFreeSpokenCommandsDescription": "command send to VS Code のような末尾のターゲットコマンドを、コマンド語句を貼り付けずに処理します",
+        "handsFreeSpokenCommandsDescription": "Clanker send to VS Code のような末尾のターゲットコマンドを、コマンド語句を貼り付けずに処理します",
         "alwaysListeningDictation": "常時リスニング",
         "alwaysListeningDictationDescription": "音声で録音を開始し、ヘッドセットのミュートまたは無音で確定できるようにディクテーションを待機状態に保ちます",
         "spokenFeedback": "音声フィードバック",
@@ -1949,8 +1955,8 @@
         "questionReadbackDescription": "最終回答の読み上げがオフでも、新しいCodexの質問と選択肢を音声ビジュアライザーで読み上げます。",
         "autoFocusQuestions": "回答欄に自動でフォーカスする",
         "autoFocusQuestionsDescription": "質問の読み上げ後、確認済みのCodex回答欄にフォーカスし、次に話す回答を自動で入力して送信します。",
-        "spokenCommandPrefixRequired": "末尾コマンドの前に command を必須にする",
-        "spokenCommandPrefixRequiredDescription": "command send to VS Code のように command で始まる場合だけ、末尾のターゲット語句をコマンドとして扱います",
+        "spokenCommandPrefixRequired": "末尾コマンドの前に Clanker を必須にする",
+        "spokenCommandPrefixRequiredDescription": "Clanker send to VS Code のように Clanker で始まる場合だけ、末尾のターゲット語句をコマンドとして扱います",
         "keepInClipboard": "文字起こしをクリップボードに保持",
         "keepInClipboardDescription": "必要に応じて手動で貼り付けできるよう、音声入力テキストをクリップボードに保持します",
         "helperReadback": "ヘルパーの短い要約",

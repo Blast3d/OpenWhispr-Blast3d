@@ -89,6 +89,7 @@ const EXPECTED_NATIVE_FIELD_DIRECTIONS = {
   "src/components/ApiKeysSection.tsx": ["inherit"],
   "src/components/CommandSearch.tsx": ["auto"],
   // Contact aliases follow their own script; IDs use an explicit LTR branch.
+  "src/components/OrchestratorVoiceStatus.tsx": ["ltr"],
   "src/components/HandsFreeDashboard.tsx": ["auto", "auto", "inherit", "inherit"],
   "src/components/HistoryView.tsx": ["auto"],
   "src/components/MeetingTranscriptRecovery.tsx": ["auto"],

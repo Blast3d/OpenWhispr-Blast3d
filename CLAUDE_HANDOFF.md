@@ -1,5 +1,9 @@
 # OpenWhispr fork handoff
 
+Use **Clanker** for spoken commands. Say **“Clanker, show commands”** in
+Hands Free mode to see the list, or see the [manual](docs/USER_MANUAL.md#spoken-commands).
+Older test transcripts below retain the wake word used at the time.
+
 ## Mission Control and VS Code docking, December 11, 2026
 
 The Mission Control feature commit on `feat/unified-workspace` builds on
@@ -20,6 +24,38 @@ At the next authorized live session, check Float and Dock across monitors,
 speak a named routine and verify audible readback. Use a reviewed test
 prompt if checking Workshop with a real provider. No app restart or editor
 reload was part of publication.
+
+## Current workspace, December 11, 2026
+
+OpenWhispr and Agent Orchestrator are separate checkouts. Both were on
+`feat/unified-workspace` at the start of this review, with local edits over
+OpenWhispr `ad46b981` and Agent Orchestrator `d5379fa`. Inspect both working
+trees before relying on these revisions.
+
+- The [workspace panel](src/components/WorkspacePanel.tsx) displays a native
+  child view. [WorkspaceService](src/helpers/workspaceService.js) starts or
+  reuses the local Python service. Agent Orchestrator's `app/workspace_desktop.py`
+  uses one `ViewerServer` for Orchestrator and Brain. Quitting OpenWhispr stops
+  a service it launched and leaves an independently started viewer running.
+- Start with [Workspace setup](docs/USER_MANUAL.md#orchestrator-workspace) and
+  [task skill plans](docs/USER_MANUAL.md#choose-skills-for-one-task).
+  [Editor discovery](AGENTS.md#project-skills) and the project catalog are
+  separate. The [November survey](docs/ASTRA_UNIFIED_WORKSPACE_HANDOFF.md)
+  predates this integration.
+- Check [when to use orchestration](docs/AI_ORCHESTRATION.md#when-to-use-orchestration)
+  before a new run. For a docked panel issue, see the
+  [workspace skill](.agents/skills/openwhispr-unified-workspace/SKILL.md)
+  and [agent lessons](docs/agent-lessons.md).
+
+The documentation checks covered local links, control labels and project skill
+mirrors. `npm.cmd run skills:check` reported nine skills, zero errors and length
+advisories for `openwhispr-api` and `openwhispr-cli`.
+
+A live check should confirm desktop and VS Code navigation, then verify the
+voice target separately with a harmless request after confirming the
+recipient. Coordinate any restart with the user to
+preserve active dictation. The dated entries below record earlier tests and
+decisions. Check their branch, model and publication claims before reuse.
 
 ## Away call greeting latency, November 14, 2026 Mountain
 
@@ -332,8 +368,8 @@ Changes are local; preserve the existing dirty work and question-routing fixes.
 Fresh structured Codex clarification questions now enter the normal Piper and
 visualizer queue, introduced by **"Question for you. Please answer."** Readback
 and automatic question focus have independent default-on preferences under
-General > Hands free and Read back. Voice opt-outs are `command stop questions`
-and `command stop question focus`; replace stop with start to re-enable them.
+General > Hands free and Read back. Voice opt-outs are `Clanker stop questions`
+and `Clanker stop question focus`; replace stop with start to re-enable them.
 
 The Windows VS Code route binds the raw prompt, single visible card, native
 window, foreground, current reading attempt and preferences before focusing
@@ -1149,7 +1185,7 @@ the direct-contact parser's start-only match. The parser now accepts a trailing
 selection with an empty message body, reserves incomplete control prefixes, and
 waits for silence/physical commit through contact-message bodies. An observed
 `answered question` transcription has a narrow alias. A live paste failure after
-entering question-answer mode exposed unclear recovery wording; use `command
+entering question-answer mode exposed unclear recovery wording; use `Clanker
 switch to Codex` to return to chat. The native question-heading matcher now
 checks the heading container as well as the text node. See the follow-up section
 in the audit report for validation and remaining live-check limits. The user
@@ -1166,7 +1202,7 @@ were preserved before implementation in
 
 New local behavior:
 
-- `command answer question` verifies one visible Codex async Question card,
+- `Clanker answer question` verifies one visible Codex async Question card,
   then fills its pinned field on the next dictation without Enter. The route
   expires after two minutes, refuses ambiguity/changed identities, and retains
   failed-answer text on the clipboard. It requires Windows and a live check.
@@ -1196,7 +1232,7 @@ tested. Background noise holding final replies remains unresolved.
 The historical publication notes below are retained as dated evidence. The new
 audit additions and previously dirty recording/privacy/window fixes are local.
 
-## Start here
+## Reference links
 
 - [User manual](docs/USER_MANUAL.md): daily operation, Home/Away wiring, Discord
   contacts/readback, meeting export, shutdown, and recovery.
@@ -1238,7 +1274,7 @@ asks, to the verified personal remote/branch, never upstream by assumption.
 - Keep the working headset-mute/quiet-to-send behavior and its existing timing.
   Page Down/mouse Back commits active dictation and interrupts Piper during speech;
   it is not a global microphone mute or a general start hotkey.
-- Keep deliberate `command ...` parsing. Missed keywords in raw STT are an open
+- Keep deliberate `Clanker ...` parsing. Missed keywords in raw STT are an open
   recognition issue, not proof that cleanup or output volume is broken.
 - Gemma is the user's chosen primary cleanup LLM. Transcription and Piper are
   separate model roles. Read the current selection instead of silently changing it.
@@ -1248,7 +1284,7 @@ asks, to the verified personal remote/branch, never upstream by assumption.
   messages from the selected approved DM contact, never the user's outgoing text.
 - A direct approved alias selects/pins Discord; subsequent dictation stays with
   that person until switched. Contact-name-only means open/select, not send.
-  There is no extra implemented `command confirm send` step.
+  There is no extra implemented `Clanker confirm send` step.
 - Keep Home/Away presets. Both request `Voicemeeter Input` for Piper; the input
   changes from the Arctis microphone to `CABLE Output`. Never loop Piper into the
   incoming cable. Profiles do not configure Discord/Voicemeeter themselves.
@@ -1461,7 +1497,7 @@ no matching backup or VS Code local-history entry was found. Do not invent alias
 or overwrite identity fields. Restore only the user's supplied aliases, using the
 existing revision-checked editor and backup workflow.
 
-The formerly deferred `command answer question` request now has a local
+The formerly deferred `Clanker answer question` request now has a local
 implementation; see the current audit section above. Ordinary dictation uses the
 chat composer unless that explicit question route has been selected.
 

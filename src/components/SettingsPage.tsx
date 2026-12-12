@@ -239,7 +239,7 @@ function SectionHeader({
 }) {
   return (
     <div className="mb-3">
-      <h3 className="text-xs font-semibold text-foreground tracking-tight">{title}</h3>
+      <h3 className="text-sm font-semibold text-foreground tracking-tight">{title}</h3>
       {description && (
         <p className="text-xs text-muted-foreground/80 mt-0.5 leading-relaxed">{description}</p>
       )}
@@ -1172,6 +1172,13 @@ export default function SettingsPage({
   initialSubTab,
 }: SettingsPageProps) {
   const { isCompact } = useSettingsLayout();
+  const readbackSection = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (activeSection === "general" && initialSubTab === "handsFreeReadback") {
+      readbackSection.current?.scrollIntoView({ block: "start" });
+      readbackSection.current?.focus({ preventScroll: true });
+    }
+  }, [activeSection, initialSubTab]);
   const {
     confirmDialog,
     alertDialog,
@@ -3200,7 +3207,13 @@ export default function SettingsPage({
             </div>
 
             {/* Hands free and Read back */}
-            <div>
+            <div
+              ref={readbackSection}
+              tabIndex={-1}
+              role="region"
+              aria-label={t("settingsPage.general.handsFreeReadback.title")}
+              className="scroll-mt-5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            >
               <SectionHeader title={t("settingsPage.general.handsFreeReadback.title")} />
               <SettingsPanel>
                 <SettingsPanelRow>

@@ -91,7 +91,7 @@ function switchHarness({ failFocus = false } = {}) {
 test("the main process displays Cogo and retains the Relay mode for either target name", async () => {
   for (const name of ["Cogo", "Relay"]) {
     const h = switchHarness();
-    const result = await h.paste("command switch to " + name, { spokenCommandOnly: true });
+    const result = await h.paste("Clanker switch to " + name, { spokenCommandOnly: true });
     assert.equal(result.success, true);
     assert.match(result.message, /Cogo/);
     assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE, "relay");
@@ -102,7 +102,7 @@ test("the main process displays Cogo and retains the Relay mode for either targe
 test("the spoken Notepad switch opens or focuses its window before confirming", async () => {
   for (const failFocus of [false, true]) {
     const h = switchHarness({ failFocus });
-    const result = await h.paste("command switch to notepad", { spokenCommandOnly: true });
+    const result = await h.paste("Clanker switch to notepad", { spokenCommandOnly: true });
     assert.deepEqual(h.calls, ["focus Notepad"]);
     assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES, "notepad.exe");
     assert.equal(result.success, !failFocus);
@@ -112,15 +112,15 @@ test("the spoken Notepad switch opens or focuses its window before confirming", 
 
 test("Antigravity switches from desktop to its VS Code composer by default", async () => {
   for (const phrase of [
-    "command open antigravity",
-    "command focus antigravity",
-    "command switch to antigravity",
-    "command open anti gravity",
-    "command switch to VS Code Antigravity",
+    "Clanker open antigravity",
+    "Clanker focus antigravity",
+    "Clanker switch to antigravity",
+    "Clanker open anti gravity",
+    "Clanker switch to VS Code Antigravity",
   ]) {
     for (const failFocus of [false, true]) {
       const h = switchHarness({ failFocus });
-      await h.paste("command switch to antigravity desktop", { spokenCommandOnly: true });
+      await h.paste("Clanker switch to antigravity desktop", { spokenCommandOnly: true });
       assert.deepEqual(h.calls.splice(0), ["focus Antigravity"]);
       assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES, "antigravity.exe");
       assert.match(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_LAUNCH, /Antigravity\.exe$/i);
@@ -137,7 +137,7 @@ test("Antigravity switches from desktop to its VS Code composer by default", asy
 
 test("the main-process Claude switch saves the Claude target and focuses its VS Code composer", async () => {
   const h = switchHarness();
-  const result = await h.paste("command switch to claude code", { spokenCommandOnly: true });
+  const result = await h.paste("Clanker switch to claude code", { spokenCommandOnly: true });
   assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE, "vscode-claude-code");
   assert.equal(result.composerFocused, true);
   assert.match(result.message, /Claude Code.*composer focused/);
@@ -146,7 +146,7 @@ test("the main-process Claude switch saves the Claude target and focuses its VS 
 
 test("a missing Claude composer reports focus failure while retaining the Claude target", async () => {
   const h = switchHarness({ failFocus: true });
-  const result = await h.paste("command switch to claude code", { spokenCommandOnly: true });
+  const result = await h.paste("Clanker switch to claude code", { spokenCommandOnly: true });
   assert.equal(result.success, false);
   assert.equal(result.targetSelected, true);
   assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE, "vscode-claude-code");
@@ -156,11 +156,11 @@ test("a missing Claude composer reports focus failure while retaining the Claude
 test("the todex correction reaches the main-process Codex target and focus route", async () => {
   const parser = await import("../../src/helpers/spokenCommands.js");
   const h = switchHarness();
-  const command = parser.resolveSpokenTranscriptCommand("Command switch todex", {
+  const command = parser.resolveSpokenTranscriptCommand("Clanker switch todex", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(command?.type, "autoSubmit");
-  const result = await h.paste(`command ${command.commandText}`, { spokenCommandOnly: true });
+  const result = await h.paste(`Clanker ${command.commandText}`, { spokenCommandOnly: true });
   assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE, "vscode-codex-chat");
   assert.equal(result.composerFocused, true);
   assert.deepEqual(h.calls, [["A001", "vscode-codex-chat"]]);
@@ -182,9 +182,9 @@ test("raw tod code survives cleanup and reaches the real main-process Claude tar
     }
   );
   const result = await handle(
-    "Command switch to code",
+    "Clanker switch to code",
     { handsFreeSpokenCommands: true, spokenCommandPrefixRequired: true },
-    "Command switch tod code"
+    "Clanker switch tod code"
   );
   assert.equal(result.discard, true);
   assert.equal(h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE, "vscode-claude-code");

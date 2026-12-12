@@ -190,6 +190,9 @@ export const useAudioRecording = (toast, options = {}) => {
       try {
         return await window.electronAPI?.speakText?.(message, {
           interrupt: true,
+          ...(!playbackOptions.backend && (!playbackOptions.queue || playbackOptions.announcement)
+            ? { announcement: "feedback", readbackVoiceProvider: settings.readbackVoiceProvider }
+            : {}),
           piperOutputDevice: getProfilePiperOutputDevice(settings.audioProfile),
           ...playbackOptions,
         });
@@ -240,37 +243,6 @@ export const useAudioRecording = (toast, options = {}) => {
       disposed = true;
       requestGeneration++;
       unsubscribe();
-    };
-  }, [speakFeedback]);
-
-  // Announce the configured auto-send destination once the renderer is ready.
-  // This uses the same main-process status source as "command where am I", so
-  // the startup announcement cannot drift from the actual paste target.
-  useEffect(() => {
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      void (async () => {
-        const settings = getSettings();
-        if (!settings.handsFreeSpokenCommands || !settings.spokenFeedbackEnabled) return;
-        try {
-          const status = await window.electronAPI?.getChannelStatus?.();
-          if (cancelled || appServicesShuttingDownRef.current) return;
-          const message = status?.spoken || "No auto-send target.";
-          logger.info("Startup channel status spoken", status || {}, "clipboard");
-          await speakFeedback(message, settings, {
-            interrupt: false,
-            queue: true,
-            onlyWhenIdle: true,
-          });
-        } catch (error) {
-          logger.warn("Startup channel status failed", { error: error?.message }, "clipboard");
-        }
-      })();
-    }, 750);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
     };
   }, [speakFeedback]);
 
@@ -449,7 +421,7 @@ export const useAudioRecording = (toast, options = {}) => {
         .replace(/\s+/g, " ")
         .trim();
       const questionControl = notificationCommand.match(
-        /^command (start|stop) (questions|question focus)$/
+        /^clanker (start|stop) (questions|question focus)$/
       );
       if (questionControl) {
         const enabled = questionControl[1] === "start";
@@ -466,10 +438,10 @@ export const useAudioRecording = (toast, options = {}) => {
         return { discard: true };
       }
       const notificationMode = {
-        "command busy": "message",
-        "command message only": "message",
-        "command call when done": "call",
-        "command notifications off": "off",
+        "clanker busy": "message",
+        "clanker message only": "message",
+        "clanker call when done": "call",
+        "clanker notifications off": "off",
       }[notificationCommand];
       if (notificationMode) {
         try {
@@ -539,7 +511,7 @@ export const useAudioRecording = (toast, options = {}) => {
         return { discard: true };
       }
 
-      // The words after `command` were a control phrase the recognizer garbled,
+      // The words after `Clanker` were a control phrase the recognizer garbled,
       // not a person. Nothing is pasted or sent; say so and let the user retry.
       if (command?.type === "unrecognizedCommand") {
         logger.info(
@@ -614,6 +586,19 @@ export const useAudioRecording = (toast, options = {}) => {
 
       if (!command) return { text };
 
+      if (detectedCommand?.type === "visualizerCommands") {
+        const shown = await window.electronAPI?.setVisualizerCommands?.({
+          show: detectedCommand.show,
+          feedback: !!settings.spokenFeedbackEnabled,
+          readback: !!settings.responseReadbackEnabled,
+          discord: !!settings.discordReadbackEnabled,
+          questions: !!settings.questionReadbackEnabled,
+          focus: !!settings.autoFocusQuestions,
+        }).catch(() => false);
+        if (!shown) await speakFeedback("I couldn't update the visualizer commands.", settings);
+        return { discard: true };
+      }
+
       if (command.type === "openWorkspaceDashboard") {
         const label = { tasks: "Tasks", brain: "Memory", orchestrator: "Orchestrator" }[command.id];
         const requested = await window.electronAPI?.openVscodeWorkspaceDashboard?.(command.id)
@@ -626,7 +611,7 @@ export const useAudioRecording = (toast, options = {}) => {
       }
 
       if (command.type === "answerQuestion") {
-        const result = await window.electronAPI?.pasteText?.("command answer question", {
+        const result = await window.electronAPI?.pasteText?.("Clanker answer question", {
           spokenCommandOnly: true,
         });
         await speakFeedback(
@@ -637,7 +622,7 @@ export const useAudioRecording = (toast, options = {}) => {
       }
 
       if (command.type === "autoSubmit") {
-        const result = await window.electronAPI?.pasteText?.("command " + command.commandText, {
+        const result = await window.electronAPI?.pasteText?.("Clanker " + command.commandText, {
           spokenCommandOnly: true,
         });
         logger.info(
@@ -658,8 +643,8 @@ export const useAudioRecording = (toast, options = {}) => {
         // the dictated body must be discarded here too, not pasted into
         // whatever window happens to have focus.
         if (result?.blocked || result?.success !== true) return { discard: true };
-        // A generic `command switch to dax` selects a contact only. The short
-        // `command dax <message>` and legacy `command message dax <message>`
+        // A generic `Clanker switch to dax` selects a contact only. The short
+        // `Clanker dax <message>` and legacy `Clanker message dax <message>`
         // forms are the explicit, approved-contact send paths.
         if (result?.contactSelected && !command.contactMessage) return { discard: true };
         if (!command.body) return { discard: true };
@@ -1044,6 +1029,7 @@ export const useAudioRecording = (toast, options = {}) => {
           !settings.spokenFeedbackEnabled ||
           !(
             kind === "completion" ||
+            kind === "startup" ||
             (kind === "codex" && entry?.responseType === "question"
               ? settings.questionReadbackEnabled !== false
               : kind === "discord"
@@ -1146,9 +1132,22 @@ export const useAudioRecording = (toast, options = {}) => {
           !(await window.electronAPI?.canReadHandsFreeMessage?.(entry))
         )
           return "skipped";
+        const startupGreeting =
+          kind === "startup" ? await window.electronAPI?.resolveStartupGreeting?.() : null;
         if (cancellation.status) return cancellation.status;
         if (attempt.preempted) return "deferred";
         if (generation !== responseReadbackGenerationRef.current) return "skipped";
+        if (kind === "startup") {
+          const settings = getSettings();
+          if (
+            !startupGreeting?.text ||
+            appServicesShuttingDownRef.current ||
+            handsFreePausedRef.current ||
+            !settings.handsFreeSpokenCommands ||
+            !settings.spokenFeedbackEnabled
+          )
+            return "skipped";
+        }
         // Manual capture can start while the live call check is pending.
         const playbackState = audioManagerRef.current?.getState?.();
         if (
@@ -1162,11 +1161,15 @@ export const useAudioRecording = (toast, options = {}) => {
           stopLockRef.current
         )
           return "skipped";
-        const result = await speakFeedback(text, getSettings(), {
+        const result = await speakFeedback(startupGreeting?.text || text, getSettings(), {
           queue: kind !== "completion",
           interrupt: kind === "completion",
           readbackVoiceProvider: getSettings().readbackVoiceProvider,
-          ...(kind === "completion" || kind === "mission" ? { backend: "piper-only" } : { speakerKind: kind }),
+          ...(kind === "startup"
+            ? { speakerKind: startupGreeting.speakerKind, announcement: "startup" }
+            : kind === "completion" || kind === "mission"
+              ? { backend: "piper-only" }
+              : { speakerKind: kind }),
           ...(entry?.speakerRole === "helper"
             ? {
                 speakerRole: "helper",
@@ -1237,7 +1240,7 @@ export const useAudioRecording = (toast, options = {}) => {
                 await speakFeedback(
                   "I couldn't select the question's answer box. Please open the question panel.",
                   getSettings(),
-                  { queue: true, interrupt: false }
+                  { queue: true, interrupt: false, announcement: "question-notice" }
                 );
               } catch (error) {
                 logger.warn(
@@ -1265,7 +1268,7 @@ export const useAudioRecording = (toast, options = {}) => {
   // and holds those replies until availability capture and call readout finish.
   const speakPushedTargetResponse = useCallback(
     (text, kind, entry) => {
-      if (!text) return;
+      if (!text && kind !== "startup") return;
       const generation = responseReadbackGenerationRef.current;
       const channel =
         kind === "codex" && entry?.responseType === "question"
@@ -1335,6 +1338,31 @@ export const useAudioRecording = (toast, options = {}) => {
       }),
     [speakPushedTargetResponse]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const settings = getSettings();
+      if (!settings.handsFreeSpokenCommands || !settings.spokenFeedbackEnabled) return;
+      try {
+        const shouldGreet = await window.electronAPI?.takeStartupGreeting?.();
+        if (
+          shouldGreet &&
+          !cancelled &&
+          !appServicesShuttingDownRef.current &&
+          !handsFreePausedRef.current
+        ) {
+          speakPushedTargetResponse("", "startup");
+        }
+      } catch (error) {
+        logger.warn("Startup greeting unavailable", { error: error?.message }, "clipboard");
+      }
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [speakPushedTargetResponse]);
 
   const startHandsFreeAutoStop = useCallback(() => {
     if (autoStopIntervalRef.current) return;
@@ -1612,7 +1640,7 @@ export const useAudioRecording = (toast, options = {}) => {
           await speakFeedback(
             "I couldn't confirm the question answer was sent. Please check the question panel before trying again.",
             latest,
-            { queue: true, interrupt: false }
+            { queue: true, interrupt: false, announcement: "question-notice" }
           ).catch((speechError) =>
             logger.warn(
               "Question answer notice unavailable",

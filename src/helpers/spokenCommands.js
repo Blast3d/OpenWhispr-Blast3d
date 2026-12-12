@@ -19,7 +19,7 @@ const SPOKEN_CLAUDE_CODE_PATTERN =
   SPOKEN_CLAUDE_WORD_PATTERN +
   "(?:\\s+code)?)";
 // Known apps first so "switch to visual studio code" is not eaten as the
-// single-word alias "visual". The trailing alias is how `command switch to
+// single-word alias "visual". The trailing alias is how `clanker switch to
 // Manny` reaches the approved-contacts handler.
 const SPOKEN_CONTACT_ALIAS_PATTERN = "[a-z][a-z0-9'-]{0,31}";
 const SPOKEN_ANTIGRAVITY_NAME = "(?:antigravity|anti[\\s-]+gravity)";
@@ -42,8 +42,8 @@ const SPOKEN_APP_TARGET_PATTERN =
   "|orchestrator|" +
   SPOKEN_DOT_NAME_PATTERN +
   "|hermes|windsurf|discord|teams|(?:notepad|nopad|note\\s+pad|totepad)|chrome|edge|browser)";
-// Command-prefixed launch/focus phrases for Antigravity so `command open
-// antigravity` or `command focus antigravity` opens and focuses it without
+// clanker-prefixed launch/focus phrases for Antigravity so `clanker open
+// antigravity` or `clanker focus antigravity` opens and focuses it without
 // turning ordinary phrases like "let's open antigravity" into commands.
 const SPOKEN_OPEN_ANTIGRAVITY_PATTERN =
   "(?:(?:open|launch|focus(?:\\s+on)?|open\\s+and\\s+focus(?:\\s+on)?)\\s+(?:the\\s+)?" +
@@ -58,7 +58,7 @@ const SPOKEN_ROUTING_VERB_PATTERN =
 const SPOKEN_TARGET_VERB_PATTERN =
   "(?:" + SPOKEN_ROUTING_VERB_PATTERN + "|send|sent)\\s+(?:the\\s+)?";
 const SPOKEN_TARGET_COMMAND_PATTERN = SPOKEN_TARGET_VERB_PATTERN + SPOKEN_TARGET_PATTERN;
-// Selected dot names require the deliberate command prefix.
+// Selected dot names require the deliberate clanker prefix.
 const SPOKEN_BARE_TARGET_COMMAND_PATTERN =
   "(?:" +
   SPOKEN_TARGET_VERB_PATTERN +
@@ -84,7 +84,7 @@ const SPOKEN_AUDIO_PROFILE_COMMAND_PATTERN =
 // The streaming recognizer has rendered the deliberate phrase as "answered question".
 const SPOKEN_ANSWER_QUESTION_COMMAND_PATTERN = "answer(?:ed)?\\s+(?:the\\s+)?question";
 // "where am I" / "what channel" — spoken status of the auto-send target.
-// Requires the command prefix so ordinary dictation of those words is kept.
+// Requires the clanker prefix so ordinary dictation of those words is kept.
 const SPOKEN_CHANNEL_STATUS_COMMAND_PATTERN =
   "(?:where(?:\\s+am\\s+i(?:\\s+sending)?)?|" +
   "what(?:'?s|s)?(?:\\s+my)?\\s+channel(?:\\s+am\\s+i(?:\\s+in)?)?|" +
@@ -128,7 +128,7 @@ const SPOKEN_READBACK_COMMAND_PATTERN =
 const SPOKEN_FINISH_COMMAND_PATTERN =
   "(?:(?:send|sent|sense|sentence|commands?)\\s+(?:and\\s+)?(?:now|it)|(?:i'?m\\s+)?done|finish)";
 // Short local-transcription fragments can append a polite sign-off after a
-// complete command (for example, "command where am I, thank you"). This is
+// complete command (for example, "Clanker where am I, thank you"). This is
 // considered only as a fallback after normal parsing fails, so actual dictated
 // text is never changed unless it reveals a valid trailing command.
 const SPOKEN_TRAILING_COURTESY_PATTERN = /(?:[\s,.;:!?]+)(?:thank\s+you|thanks?|please)\s*[.!?]*$/i;
@@ -157,12 +157,12 @@ const SPOKEN_ANY_COMMAND_PATTERN =
   SPOKEN_DOT_NAME_PATTERN +
   ")";
 // Confirmed by the user as "switch to Claude Code" (October 24, 2026).
-// Keep this phrase in the command-prefixed matcher so bare "code" routing stays unchanged.
+// Keep this phrase in the clanker-prefixed matcher so bare "code" routing stays unchanged.
 const SPOKEN_CLAUDE_SWITCH_ALIAS = "switch tod code";
 // Confirmed by the user as "switch to Codex" (October 29, 2026).
 const SPOKEN_CODEX_SWITCH_ALIAS = "switch todex";
 const SPOKEN_PREFIXED_COMMAND_AT_END = new RegExp(
-  "^([\\s\\S]*?)(?:^|[\\s,.;:!?])command(?:\\s*[:;,.-]\\s*|\\s+)(" +
+  "^([\\s\\S]*?)(?:^|[\\s,.;:!?])clanker(?:\\s*[:;,.-]\\s*|\\s+)(" +
     SPOKEN_ANY_COMMAND_PATTERN +
     "|" +
     SPOKEN_CLAUDE_SWITCH_ALIAS.replace(/ /g, "\\s+") +
@@ -187,7 +187,7 @@ const SPOKEN_BARE_TARGET_COMMAND_AT_END = new RegExp(
 );
 // A finished dot command with a message uses the ChatGPT route.
 const SPOKEN_RELAY_AT_START = new RegExp(
-  "^\\s*command(?:\\s*[:;,.-]\\s*|\\s+)" +
+  "^\\s*clanker(?:\\s*[:;,.-]\\s*|\\s+)" +
     SPOKEN_DOT_NAME_PATTERN +
     "(?:[\\s,.;:!?]+([\\s\\S]+))?$",
   "i"
@@ -196,7 +196,7 @@ const SPOKEN_RELAY_AT_START = new RegExp(
 // Single-word aliases only — multi-word names are not disambiguated from
 // the start of the message body.
 const SPOKEN_MESSAGE_CONTACT_AT_START = new RegExp(
-  "^\\s*command(?:\\s*[:;,.-]\\s*|\\s+)message\\s+(" +
+  "^\\s*clanker(?:\\s*[:;,.-]\\s*|\\s+)message\\s+(" +
     SPOKEN_CONTACT_ALIAS_PATTERN +
     ")(?:[\\s,.;:!?]+([\\s\\S]+))?$",
   "i"
@@ -206,7 +206,7 @@ const SPOKEN_MESSAGE_CONTACT_AT_START = new RegExp(
 // main process, against contacts.local.json; keeping this parser generic means
 // contact edits take effect without rebuilding the renderer.
 const SPOKEN_DIRECT_CONTACT_AT_START = new RegExp(
-  "^\\s*command(?:\\s*[:;,.-]\\s*|\\s+)(" +
+  "^\\s*clanker(?:\\s*[:;,.-]\\s*|\\s+)(" +
     SPOKEN_CONTACT_ALIAS_PATTERN +
     ")(?:[\\s,.;:!?]+([\\s\\S]+))?$",
   "i"
@@ -214,17 +214,20 @@ const SPOKEN_DIRECT_CONTACT_AT_START = new RegExp(
 // A deliberate, trailing selection is also valid after a misheard fragment or
 // a repeated selection. Its preceding text is never a message to the contact.
 const SPOKEN_CONTACT_SELECTION_AT_END = new RegExp(
-  "(?:^|[\\s,.;:!?])command(?:\\s*[:;,.-]\\s*|\\s+)(" +
+  "(?:^|[\\s,.;:!?])clanker(?:\\s*[:;,.-]\\s*|\\s+)(" +
     SPOKEN_CONTACT_ALIAS_PATTERN +
     ")\\s*[.!?]*$",
   "i"
 );
-// Verbs and control words of the app's own commands. A name after `command` that
+// Verbs and control words of the app's own commands. A name after `clanker` that
 // is one of these is a command that was not understood, never a person: the
 // recognizer turns "switch to Notepad" into "switch tod code" and the like, and
 // that must not be sent down the Discord contact path. An explicit
-// `command message <name>` can still use any alias.
+// `clanker message <name>` can still use any alias.
 const SPOKEN_RESERVED_CONTROL_WORDS = new Set([
+  "show",
+  "hide",
+  "close",
   "switch",
   "set",
   "send",
@@ -273,8 +276,7 @@ const SPOKEN_RESERVED_CONTROL_WORDS = new Set([
   "reading",
   "readback",
 ]);
-// "that last command, Claude?" uses the word as a noun inside a sentence. A word
-// that introduces a noun right before `command` means it is not a spoken command.
+// Keep references to the wake word as a noun in ordinary dictation.
 const SPOKEN_NOUN_BEFORE_COMMAND =
   /(?:^|\s)(?:the|that|this|those|these|a|an|my|your|our|his|her|their|its|last|next|previous|first|second|another|each|every|which|what|same|voice|spoken|npm|git|build|shell|terminal|cli|sql|bash|powershell)$/i;
 const SPOKEN_NOUN_AFTER_COMMAND = /^(?:palette|line|prompt)\b/i;
@@ -285,9 +287,9 @@ const SPOKEN_BODY_BEFORE_COMMAND =
 const SPOKEN_CONTROL_VERB_AFTER_COMMAND =
   /^(?:switch|set|send|sent|start|stop|turn|answer|answered|pause|unpause|resume|continue|disable|enable|open|launch|focus)\b/i;
 const SPOKEN_COMMAND_FRAGMENT_AT_END =
-  /(?:^|[\s,.;:!?])command(?:\s*[:;,.-]\s*|\s+)((?:(?!\bcommand\b)[\s\S])+)$/i;
+  /(?:^|[\s,.;:!?])clanker(?:\s*[:;,.-]\s*|\s+)((?:(?!\bclanker\b)[\s\S])+)$/i;
 // These are unfinished forms of supported controls, not fuzzy aliases. Without
-// this guard, `command switch to` becomes a message to a contact named "switch"
+// this guard, `clanker switch to` becomes a message to a contact named "switch"
 // and a streaming preview can stop the microphone before the target is spoken.
 const SPOKEN_INCOMPLETE_CONTROL_PATTERNS = [
   /^(?:switch(?: target)?|set(?: (?:auto send|autosend))?(?: target)?)(?: to(?: the)?)?$/,
@@ -365,7 +367,8 @@ function findSpokenCommandAtEnd(source, settings, hasLeadingRecipient) {
 
   if (settings.spokenCommandPrefixRequired !== true && !hasLeadingRecipient) {
     match = source.match(SPOKEN_BARE_TARGET_COMMAND_AT_END);
-    if (match) return { match, prefixed: false };
+    // An old wake phrase must not become a bare switch with "command" as its body.
+    if (match && !/\bcommand[\s,.;:!?-]*$/i.test(match[1])) return { match, prefixed: false };
   }
 
   return null;
@@ -438,21 +441,21 @@ function classifySpokenCommand(commandText) {
 function identifyMissionCommand(text) {
   const command = text.toLowerCase().replace(/[.,:!?]/g, " ").replace(/\s+/g, " ").trim();
   const nav = {
-    "command give me the short version": "short",
-    "command short version": "short",
-    "command go back two sentences": "back",
-    "command go back 2 sentences": "back",
-    "command skip the code": "skip-code",
-    "command skip code": "skip-code",
-    "command continue where you stopped": "continue",
-    "command continue readback": "continue",
+    "clanker give me the short version": "short",
+    "clanker short version": "short",
+    "clanker go back two sentences": "back",
+    "clanker go back 2 sentences": "back",
+    "clanker skip the code": "skip-code",
+    "clanker skip code": "skip-code",
+    "clanker continue where you stopped": "continue",
+    "clanker continue readback": "continue",
   };
   if (Object.hasOwn(nav, command)) return { type: "navigate", id: nav[command] };
-  if (command === "command what did i miss" || command === "command catch me up")
+  if (command === "clanker what did i miss" || command === "clanker catch me up")
     return { type: "brief", id: "" };
-  if (command === "command open mission control" || command === "command open workshop")
+  if (command === "clanker open mission control" || command === "clanker open workshop")
     return { type: "open", id: command.endsWith("workshop") ? "Workshop" : "Overview" };
-  const match = /^command (search workspace|run routine)(?: (.*))?$/.exec(command);
+  const match = /^clanker (search workspace|run routine)(?: (.*))?$/.exec(command);
   if (match) return { type: match[1] === "run routine" ? "routine" : "search", id: match[2] || "" };
   return null;
 }
@@ -461,13 +464,20 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
   const source = String(text || "").trim();
   if (!source) return null;
 
+  // Only a complete help request opens the list. A streaming preview may still grow.
+  const help = /^clanker(?:\s*[,.:;!?-]\s*|\s+)(show|hide|close)\s+commands[.!?]*$/i.exec(source);
+  if (help) {
+    return { type: "visualizerCommands", show: help[1].toLowerCase() === "show",
+      commandText: source, body: "", prefixed: true };
+  }
+
   const mission = identifyMissionCommand(source);
   if (mission) return { type: "mission", mission, commandText: source, body: "", prefixed: true };
 
-  // Wait for the complete utterance so "command open task manager" cannot
+  // Wait for the complete utterance so "clanker open task manager" cannot
   // navigate away while the speaker is still dictating.
   const dashboard = source.match(
-    /^command(?:\s*[:;,.-]\s*|\s+)open\s+(tasks?|memory|brain|orchestrator)[.!?]*$/i
+    /^clanker(?:\s*[:;,.-]\s*|\s+)open\s+(tasks?|memory|brain|orchestrator)[.!?]*$/i
   );
   if (dashboard) {
     const name = dashboard[1].toLowerCase();
@@ -572,7 +582,7 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
 
 // Commands on this list are self-contained once the recognizer has matched
 // the full phrase, so dictation can stop immediately instead of waiting for
-// the hands-free silence timeout. A bare "command" prefix never reaches this
+// the hands-free silence timeout. A bare "clanker" prefix never reaches this
 // function as a command, which leaves room for the rest of the spoken phrase.
 function shouldStopForSpokenPreviewCommand(command, { handsFreePaused = false } = {}) {
   if (!command) return false;
@@ -581,7 +591,7 @@ function shouldStopForSpokenPreviewCommand(command, { handsFreePaused = false } 
   if (command.type === "unpause") return !command.body || handsFreePaused;
   // Neither a selection nor the first message word proves that the utterance
   // is finished. Wait for the existing silence timer or physical commit so
-  // `command dax are you free tonight` is not cut off after "are".
+  // `clanker dax are you free tonight` is not cut off after "are".
   if (command.type === "autoSubmit" && command.contactMessage) return false;
   // A preview can still grow into "VS Code Antigravity" or "Antigravity desktop".
   if (

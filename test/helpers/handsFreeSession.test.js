@@ -307,10 +307,10 @@ test("identical texts resolve to the reply most recently marked reading", () => 
 
 test("only a local Codex final can assign the verified Astra model to a matching readback", () => {
   const session = new HandsFreeSession();
-  const accepted = { text: "Finished.", sessionId: "parent", speakerModel: "gpt-6.2-astra" };
+  const accepted = { text: "Finished.", sessionId: "parent", speakerModel: "gpt-6.3-astra" };
   const final = session.receive("codex", accepted);
   session.ack(final, "reading");
-  assert.equal(session.readingSpeaker(final.text).speakerModel, "gpt-6.2-astra");
+  assert.equal(session.readingSpeaker(final.text).speakerModel, "gpt-6.3-astra");
   assert.equal(session.readingSpeaker("Different text."), null);
   session.ack(final, "read");
   for (const [kind, overrides] of [

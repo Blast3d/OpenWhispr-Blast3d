@@ -133,6 +133,8 @@ class OrchestratorTarget {
         "Orchestrator admission was not confirmed for this request. Check its outcome before retrying."
       );
     }
+    // A completed, deduplicated admission must not play the old answer again.
+    if (result.reused === true && result.status === "final" && !this.pending[id]) return result;
     this.lastAdmission = { requestId: id, acceptedAt: Date.now() };
     if (!this.pending[id]) {
       this.pending[id] = { after: 0, question: null, recovered: false };
@@ -174,6 +176,9 @@ class OrchestratorTarget {
   async answer(text) {
     const question = this.currentQuestion();
     if (!question) throw new Error("No single Orchestrator question is awaiting an answer.");
+    if (/^use\s+skill\s+plan\b/i.test(String(text).trim())) {
+      throw new Error("Answer the pending Orchestrator question before sending a skill plan.");
+    }
     await this.request("POST", `/v1/requests/${question.requestId}/answers`, {
       question_id: question.questionId,
       text: String(text).trim(),

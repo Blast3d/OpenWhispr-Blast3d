@@ -40,6 +40,11 @@ test("the real voice status shows exact answer IDs, blocked ambiguity, and a cop
     render({ ...status, mode: "new-request", question: null, admission: null }),
     /Copy admission ID/
   );
+  assert.doesNotMatch(html, /Send reviewed plan/);
+  const ready = render({ ...status, mode: "new-request", question: null, admission: null });
+  assert.match(ready, /Use a reviewed skill plan/);
+  assert.match(ready, /Send reviewed plan/);
+  assert.match(ready, /disabled/);
   const writes = [];
   await copyAdmissionId(status.admission, async (id) => {
     writes.push(id);

@@ -120,3 +120,78 @@ test("main-frame status refresh includes preview changes without requiring a ses
   assert.equal(changed.target.orchestrator.question.questionId, "question-one");
   assert.throws(() => read({ sender, senderFrame: {} }), /Unauthorized/);
 });
+
+test("only the current panel can submit a copied skill request through a free Orchestrator target", async (t) => {
+  const env = process.env;
+  const original = [env.OPENWHISPR_AUTO_SUBMIT_VSCODE, env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE];
+  t.after(() => {
+    for (const [i, key] of [
+      "OPENWHISPR_AUTO_SUBMIT_VSCODE",
+      "OPENWHISPR_AUTO_SUBMIT_TARGET_MODE",
+    ].entries()) {
+      if (original[i] === undefined) delete env[key];
+      else env[key] = original[i];
+    }
+    handsFreeSession.removeAllListeners();
+  });
+  env.OPENWHISPR_AUTO_SUBMIT_VSCODE = "true";
+  env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = "orchestrator";
+  const sent = [];
+  const target = fixture(t, async (method, route, body) => {
+    if (method === "GET") return { events: [] };
+    assert.equal(route, "/v1/requests");
+    sent.push(body);
+    return {
+      request_id: body.request_id,
+      status: sent.length > 1 ? "final" : "accepted",
+      reused: sent.length > 1,
+    };
+  });
+  const sender = { mainFrame: {} };
+  const event = { sender, senderFrame: sender.mainFrame };
+  const handlers = new Map();
+  registerHandsFreeIpc({
+    ipcMain: { handle: (key, fn) => handlers.set(key, fn), on() {} },
+    windowManager: { controlPanelWindow: { isDestroyed: () => false, webContents: sender } },
+    broadcast() {},
+    stopSpeech() {},
+    getOrchestratorStatus: () => target.voiceStatus(),
+    submitOrchestratorPlan: (text, id) => target.submit(text, id),
+  });
+  const submit = handlers.get("orchestrator-submit-plan");
+  const plan = "a".repeat(32);
+  const text = "use skill plan " + plan + ": Check this\nworkspace";
+  await assert.rejects(submit({ ...event, senderFrame: {} }, text), /Unauthorized/);
+  for (const bad of [
+    null,
+    "Ordinary text",
+    "use skill plan invalid: test",
+    text + "x".repeat(4100),
+  ]) {
+    await assert.rejects(submit(event, bad), /copied request/i);
+  }
+  env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = "relay";
+  await assert.rejects(submit(event, text), /target/i);
+  env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = "orchestrator";
+  target.pending.one = { question: { text: "Which?" } };
+  await assert.rejects(submit(event, text), /question/i);
+  delete target.pending.one;
+  assert.equal(sent.length, 0);
+  const first = submit(event, text);
+  await assert.rejects(submit(event, text), /in progress/i);
+  const receipt = await first;
+  assert.equal(receipt.requestId, "skill-plan-" + plan);
+  assert.deepEqual(sent, [
+    {
+      schema_version: 1,
+      text: "Check this\nworkspace",
+      request_id: receipt.requestId,
+      project_id: "openwhispr",
+      skill_plan_id: plan,
+    },
+  ]);
+  delete target.pending[receipt.requestId];
+  assert.equal((await submit(event, text)).reused, true);
+  assert.equal(sent[0].request_id, sent[1].request_id);
+  assert.equal(target.pending[receipt.requestId], undefined);
+});

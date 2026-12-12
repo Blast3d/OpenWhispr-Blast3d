@@ -6,16 +6,16 @@ const load = () => import("../../src/helpers/spokenCommands.js");
 test("answer question requires a deliberate command prefix and stops preview", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const text of [
-    "command answer question",
-    "Command: answer the question.",
-    "command answer question, thanks",
-    "command answered question",
-    "Command question Command answered question",
+    "Clanker answer question",
+    "Clanker: answer the question.",
+    "Clanker answer question, thanks",
+    "Clanker answered question",
+    "Clanker question Clanker answered question",
   ]) {
     const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false });
     assert.equal(command.type, "answerQuestion");
     assert.equal(command.commandText, "answer question");
-    assert.equal(command.body, text.startsWith("Command question ") ? "Command question" : "");
+    assert.equal(command.body, text.startsWith("Clanker question ") ? "Clanker question" : "");
     assert.equal(shouldStopForSpokenPreviewCommand(command), true);
   }
   for (const text of [
@@ -33,14 +33,14 @@ test("answer question requires a deliberate command prefix and stops preview", a
 
 test("answer question preserves preceding text as a body for the focus-only handler to discard", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const command = resolveSpokenTranscriptCommand("This is an answer command answer question");
+  const command = resolveSpokenTranscriptCommand("This is an answer Clanker answer question");
   assert.equal(command.type, "answerQuestion");
   assert.equal(command.body, "This is an answer");
 });
 
-test("recognizes command switch to Discord", async () => {
+test("recognizes Clanker switch to Discord", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command switch to Discord", {
+  const result = resolveSpokenTranscriptCommand("Clanker switch to Discord", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "autoSubmit");
@@ -50,7 +50,7 @@ test("recognizes command switch to Discord", async () => {
 
 test("recognizes the explicit Orchestrator target", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command switch to orchestrator", {
+  const result = resolveSpokenTranscriptCommand("Clanker switch to orchestrator", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "autoSubmit");
@@ -64,18 +64,18 @@ test("Cogo and legacy Relay commands select the dot and stop for the next uttera
     { spokenCommandPrefixRequired: false },
   ]) {
     for (const text of [
-      "command Relay",
-      "Command relay.",
-      "COMMAND: RELAY!",
-      "command switch to Relay",
-      "command switch to the relay",
-      "command send to relay",
-      "command relay, thanks",
-      "command Cogo",
-      "COMMAND: COGO!",
-      "command switch to Cogo",
-      "command switch to the cogo",
-      "command send to cogo",
+      "Clanker Relay",
+      "Clanker relay.",
+      "CLANKER: RELAY!",
+      "Clanker switch to Relay",
+      "Clanker switch to the relay",
+      "Clanker send to relay",
+      "Clanker relay, thanks",
+      "Clanker Cogo",
+      "CLANKER: COGO!",
+      "Clanker switch to Cogo",
+      "Clanker switch to the cogo",
+      "Clanker send to cogo",
     ]) {
       const result = resolveSpokenTranscriptCommand(text, settings);
       assert.equal(result?.type, "autoSubmit", text);
@@ -93,18 +93,18 @@ test("Cogo and legacy Relay commands select the dot and stop for the next uttera
 
 test("an inline message for Cogo or Relay uses the ChatGPT route", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command Relay, what's on my calendar today?", {});
+  const result = resolveSpokenTranscriptCommand("Clanker Relay, what's on my calendar today?", {});
   assert.deepEqual(result, {
     type: "autoSubmit",
     commandText: "switch to relay",
     body: "what's on my calendar today",
     prefixed: true,
   });
-  const trailing = resolveSpokenTranscriptCommand("Book the table command relay", {});
+  const trailing = resolveSpokenTranscriptCommand("Book the table Clanker relay", {});
   assert.equal(trailing.commandText, "switch to relay");
   assert.equal(trailing.body, "Book the table");
   assert.deepEqual(
-    resolveSpokenTranscriptCommand("command Cogo, what's on my calendar today?", {}),
+    resolveSpokenTranscriptCommand("Clanker Cogo, what's on my calendar today?", {}),
     result
   );
 });
@@ -134,7 +134,7 @@ test("ordinary dictated mentions of Cogo and Relay stay dictation", async () => 
   }
   // Other bare targets keep their existing prefix-free behavior.
   for (const alias of ["team-cogo", "cogo-team"]) {
-    for (const prefix of ["command ", ""]) {
+    for (const prefix of ["Clanker ", ""]) {
       const text = prefix + "switch to " + alias;
       assert.equal(
         resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: false })?.commandText,
@@ -149,9 +149,9 @@ test("ordinary dictated mentions of Cogo and Relay stay dictation", async () => 
   );
 });
 
-test("recognizes command switch to an approved-contact alias", async () => {
+test("recognizes Clanker switch to an approved-contact alias", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command switch to Manny", {
+  const result = resolveSpokenTranscriptCommand("Clanker switch to Manny", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "autoSubmit");
@@ -160,7 +160,7 @@ test("recognizes command switch to an approved-contact alias", async () => {
 
 test("keeps multi-word VS Code targets instead of eating the first word as an alias", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("check this command send to visual studio code", {
+  const result = resolveSpokenTranscriptCommand("check this Clanker send to visual studio code", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "autoSubmit");
@@ -168,9 +168,9 @@ test("keeps multi-word VS Code targets instead of eating the first word as an al
   assert.equal(result.body, "check this");
 });
 
-test("splits command message alias and body", async () => {
+test("splits Clanker message alias and body", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command message manny hey are you free tonight", {
+  const result = resolveSpokenTranscriptCommand("Clanker message manny hey are you free tonight", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "autoSubmit");
@@ -178,9 +178,9 @@ test("splits command message alias and body", async () => {
   assert.equal(result.body, "hey are you free tonight");
 });
 
-test("allows command message alias with no body", async () => {
+test("allows Clanker message alias with no body", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command message manny", {
+  const result = resolveSpokenTranscriptCommand("Clanker message manny", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "autoSubmit");
@@ -191,7 +191,7 @@ test("allows command message alias with no body", async () => {
 
 test("recognizes a short approved-contact message without truncating its streaming body", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command dax are you free tonight", {
+  const result = resolveSpokenTranscriptCommand("Clanker dax are you free tonight", {
     spokenCommandPrefixRequired: true,
   });
 
@@ -202,9 +202,9 @@ test("recognizes a short approved-contact message without truncating its streami
   assert.equal(shouldStopForSpokenPreviewCommand(result), false);
 });
 
-test("keeps the short approved-contact selection command open for a possible message", async () => {
+test("keeps the short approved-contact selection Clanker open for a possible message", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command dax", {
+  const result = resolveSpokenTranscriptCommand("Clanker dax", {
     spokenCommandPrefixRequired: true,
   });
 
@@ -254,7 +254,7 @@ test("unfinished control phrases neither become contact messages nor stop previe
     "send and",
     "I'm",
   ]) {
-    const command = resolveSpokenTranscriptCommand(`command ${fragment}`, {
+    const command = resolveSpokenTranscriptCommand(`Clanker ${fragment}`, {
       spokenCommandPrefixRequired: true,
     });
     assert.equal(command?.type, "incompleteCommand", fragment);
@@ -265,18 +265,18 @@ test("unfinished control phrases neither become contact messages nor stop previe
 test("complete controls still resolve after their incomplete streaming fragments", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const [text, type] of [
-    ["command switch to codex", "autoSubmit"],
-    ["command send to dax", "autoSubmit"],
-    ["command answer the question", "answerQuestion"],
-    ["command turn off readback", "stopReadback"],
-    ["command turn on response read back", "startReadback"],
-    ["command stop taking dictation", "pause"],
-    ["command continue dictation", "unpause"],
-    ["command resume", "unpause"],
-    ["command who am i talking to", "channelStatus"],
-    ["command auto send", "autoSubmit"],
-    ["command send now", "finish"],
-    ["command switch home", "audioProfile"],
+    ["Clanker switch to codex", "autoSubmit"],
+    ["Clanker send to dax", "autoSubmit"],
+    ["Clanker answer the question", "answerQuestion"],
+    ["Clanker turn off readback", "stopReadback"],
+    ["Clanker turn on response read back", "startReadback"],
+    ["Clanker stop taking dictation", "pause"],
+    ["Clanker continue dictation", "unpause"],
+    ["Clanker resume", "unpause"],
+    ["Clanker who am i talking to", "channelStatus"],
+    ["Clanker auto send", "autoSubmit"],
+    ["Clanker send now", "finish"],
+    ["Clanker switch home", "audioProfile"],
   ]) {
     const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
     assert.equal(command?.type, type, text);
@@ -287,10 +287,10 @@ test("complete controls still resolve after their incomplete streaming fragments
 test("trailing and repeated contact selections never turn preceding fragments into a message", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const text of [
-    "Preach Preacher Command Preacher Command Preacher",
-    "command preacher command preacher",
-    "a misheard fragment, Command: manny.",
-    "command dax command manny",
+    "Preach Preacher Clanker Preacher Clanker Preacher",
+    "Clanker preacher Clanker preacher",
+    "a misheard fragment, Clanker: manny.",
+    "Clanker dax Clanker manny",
   ]) {
     const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
     assert.equal(command?.type, "autoSubmit", text);
@@ -307,7 +307,7 @@ test("trailing and repeated contact selections never turn preceding fragments in
 
 test("contact message previews keep accumulating a real multiword message", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
-  for (const prefix of ["command dax", "command message dax"]) {
+  for (const prefix of ["Clanker dax", "Clanker message dax"]) {
     for (const body of ["", "are", "are you", "are you free", "are you free tonight"]) {
       const command = resolveSpokenTranscriptCommand(`${prefix} ${body}`, {
         spokenCommandPrefixRequired: true,
@@ -321,7 +321,7 @@ test("contact message previews keep accumulating a real multiword message", asyn
 
 test("explicit contact messages can use a reserved control word as a contact alias", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const command = resolveSpokenTranscriptCommand("command message switch please check this", {
+  const command = resolveSpokenTranscriptCommand("Clanker message switch please check this", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(command?.commandText, "message switch");
@@ -336,9 +336,9 @@ test("does not treat unprefixed contact switches as commands when a prefix is re
   assert.equal(result, null);
 });
 
-test("recognizes command where am I as a channel-status query", async () => {
+test("recognizes Clanker where am I as a channel-status query", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command where am I", {
+  const result = resolveSpokenTranscriptCommand("Clanker where am I", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "channelStatus");
@@ -347,7 +347,7 @@ test("recognizes command where am I as a channel-status query", async () => {
 
 test("stops immediately when a complete channel-status command is previewed", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
-  const command = resolveSpokenTranscriptCommand("command where am I", {
+  const command = resolveSpokenTranscriptCommand("Clanker where am I", {
     spokenCommandPrefixRequired: true,
   });
 
@@ -365,7 +365,7 @@ test("does not stop for an incomplete command prefix", async () => {
 
 test("ignores a trailing thank-you fragment after a command", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command where am I, thank you", {
+  const result = resolveSpokenTranscriptCommand("Clanker where am I, thank you", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "channelStatus");
@@ -375,7 +375,7 @@ test("ignores a trailing thank-you fragment after a command", async () => {
 test("ignores a trailing courtesy fragment after an explicit send", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand(
-    "Please use the latest design. Command send now, thanks.",
+    "Please use the latest design. Clanker send now, thanks.",
     { spokenCommandPrefixRequired: true }
   );
   assert.equal(result?.type, "finish");
@@ -392,24 +392,24 @@ test("does not treat ordinary thanks as a command", async () => {
 
 test("preserves thank-you as a message-command body", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command message manny thank you", {
+  const result = resolveSpokenTranscriptCommand("Clanker message manny thank you", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "autoSubmit");
   assert.equal(result?.body, "thank you");
 });
 
-test("recognizes command what channel am I in", async () => {
+test("recognizes Clanker what channel am I in", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command what channel am I in", {
+  const result = resolveSpokenTranscriptCommand("Clanker what channel am I in", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "channelStatus");
 });
 
-test("recognizes command who am I talking to", async () => {
+test("recognizes Clanker who am I talking to", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command who am I talking to", {
+  const result = resolveSpokenTranscriptCommand("Clanker who am I talking to", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "channelStatus");
@@ -423,9 +423,9 @@ test("does not treat unprefixed where am I as a command when a prefix is require
   assert.equal(result, null);
 });
 
-test("recognizes command stop readback", async () => {
+test("recognizes Clanker stop readback", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command stop readback", {
+  const result = resolveSpokenTranscriptCommand("Clanker stop readback", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "stopReadback");
@@ -435,7 +435,7 @@ test("recognizes command stop readback", async () => {
 test("recognizes explicit send even when send now is mistranscribed", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   const result = resolveSpokenTranscriptCommand(
-    "This is an explicit send test. Command commands and now.",
+    "This is an explicit send test. Clanker commands and now.",
     { spokenCommandPrefixRequired: true }
   );
   assert.equal(result?.type, "finish");
@@ -445,13 +445,13 @@ test("recognizes explicit send even when send now is mistranscribed", async () =
 test("recognizes deliberate home and away audio profile commands", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   assert.equal(
-    resolveSpokenTranscriptCommand("command switch to away audio", {
+    resolveSpokenTranscriptCommand("Clanker switch to away audio", {
       spokenCommandPrefixRequired: true,
     })?.profile,
     "away"
   );
   assert.equal(
-    resolveSpokenTranscriptCommand("command switch to home audio", {
+    resolveSpokenTranscriptCommand("Clanker switch to home audio", {
       spokenCommandPrefixRequired: true,
     })?.profile,
     "home"
@@ -476,16 +476,16 @@ test("recognizes cue start readback as a cue-word command", async () => {
   assert.equal(result.prefixed, "cue");
 });
 
-test("recognizes command start readback", async () => {
+test("recognizes Clanker start readback", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("command start readback", {
+  const result = resolveSpokenTranscriptCommand("Clanker start readback", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "startReadback");
 });
 test("recognizes Hermes as a direct spoken target", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const result = resolveSpokenTranscriptCommand("write a quick summary command send to Hermes", {
+  const result = resolveSpokenTranscriptCommand("write a quick summary Clanker send to Hermes", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(result?.type, "autoSubmit");
@@ -500,12 +500,12 @@ test("recognizes Hermes as a direct spoken target", async () => {
 test("a reserved control word is never a Discord contact name", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const text of [
-    "Command Switch tod cod",
-    "Command open claw code",
-    "command open the file",
-    "Command send them the file tonight",
-    "command set up the meeting",
-    "Command stop that please now",
+    "Clanker Switch tod cod",
+    "Clanker open claw code",
+    "Clanker open the file",
+    "Clanker send them the file tonight",
+    "Clanker set up the meeting",
+    "Clanker stop that please now",
   ]) {
     const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
     assert.equal(command?.type, "unrecognizedCommand", text);
@@ -518,7 +518,7 @@ test("a reserved control word is never a Discord contact name", async () => {
 
 test("a reserved control word as a trailing selection is not a contact either", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const command = resolveSpokenTranscriptCommand("a misheard fragment, Command: switch.", {
+  const command = resolveSpokenTranscriptCommand("a misheard fragment, Clanker: switch.", {
     spokenCommandPrefixRequired: true,
   });
   assert.equal(command?.type, "incompleteCommand");
@@ -526,13 +526,13 @@ test("a reserved control word as a trailing selection is not a contact either", 
 
 test("real contact names still select and message normally", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
-  const message = resolveSpokenTranscriptCommand("command dax are you free tonight", {});
+  const message = resolveSpokenTranscriptCommand("Clanker dax are you free tonight", {});
   assert.equal(message?.commandText, "message dax");
   assert.equal(message.contactMessage, true);
-  const selection = resolveSpokenTranscriptCommand("Okay. Command Manny", {});
+  const selection = resolveSpokenTranscriptCommand("Okay. Clanker Manny", {});
   assert.equal(selection?.commandText, "message manny");
   assert.equal(selection.contactMessage, true);
-  const explicit = resolveSpokenTranscriptCommand("command message switch please check this", {});
+  const explicit = resolveSpokenTranscriptCommand("Clanker message switch please check this", {});
   assert.equal(explicit?.commandText, "message switch");
 });
 
@@ -549,7 +549,7 @@ test("the word command inside an ordinary sentence does not select a contact", a
     assert.equal(resolveSpokenTranscriptCommand(text, {}), null, text);
   }
   // A new sentence that starts with the word is still a deliberate command.
-  for (const text of ["Did you hear that. Command Manny", "Got the last one! Command: Manny"]) {
+  for (const text of ["Did you hear that. Clanker Manny", "Got the last one! Clanker: Manny"]) {
     const command = resolveSpokenTranscriptCommand(text, {});
     assert.equal(command?.commandText, "message manny", text);
   }
@@ -558,17 +558,17 @@ test("the word command inside an ordinary sentence does not select a contact", a
 test("misheard Notepad, Codex and Claude Code names reach their targets", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   const cases = [
-    ["Command switch to dex", "switch to dex"],
-    ["Command switch to Nopad", "switch to nopad"],
-    ["Command switch to note pad", "switch to note pad"],
-    ["Command switch totepad", "switch to totepad"],
-    ["Command switch totepad.", "switch to totepad"],
-    ["Command Switch Totepad Note", null],
-    ["Command: Switch to Clot Code", "switch to clot code"],
-    ["Command switch to clot", "switch to clot"],
-    ["Command switch to claw code", "switch to claw code"],
+    ["Clanker switch to dex", "switch to dex"],
+    ["Clanker switch to Nopad", "switch to nopad"],
+    ["Clanker switch to note pad", "switch to note pad"],
+    ["Clanker switch totepad", "switch to totepad"],
+    ["Clanker switch totepad.", "switch to totepad"],
+    ["Clanker Switch Totepad Note", null],
+    ["Clanker: Switch to Clot Code", "switch to clot code"],
+    ["Clanker switch to clot", "switch to clot"],
+    ["Clanker switch to claw code", "switch to claw code"],
     ["Switch to CL code", "switch to cl code"],
-    ["command switch to cl code", "switch to cl code"],
+    ["Clanker switch to cl code", "switch to cl code"],
   ];
   for (const [text, commandText] of cases) {
     const command = resolveSpokenTranscriptCommand(text, {});
@@ -587,9 +587,9 @@ test("the confirmed todex mishearing selects Codex only with a command prefix", 
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const spokenCommandPrefixRequired of [false, true]) {
     for (const text of [
-      "Command switch todex",
-      "Command: switch  todex.",
-      "command switch todex, thank you",
+      "Clanker switch todex",
+      "Clanker: switch  todex.",
+      "Clanker switch todex, thank you",
     ]) {
       const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired });
       assert.equal(command?.type, "autoSubmit", text);
@@ -608,11 +608,11 @@ test("the confirmed todex mishearing selects Codex only with a command prefix", 
         text
       );
     }
-    const message = resolveSpokenTranscriptCommand("command message dax command switch todex", {
+    const message = resolveSpokenTranscriptCommand("Clanker message dax Clanker switch todex", {
       spokenCommandPrefixRequired,
     });
     assert.equal(message.commandText, "message dax");
-    assert.equal(message.body, "command switch todex");
+    assert.equal(message.body, "Clanker switch todex");
   }
 });
 
@@ -620,11 +620,11 @@ test("the confirmed tod code mishearing selects Claude Code only with a command 
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const spokenCommandPrefixRequired of [false, true]) {
     for (const [text, body] of [
-      ["Command switch tod code", ""],
-      ["Command: switch tod code.", ""],
-      ["command switch  tod   code", ""],
-      ["command switch tod code, thank you", ""],
-      ["Review the diff. Command switch tod code.", "Review the diff"],
+      ["Clanker switch tod code", ""],
+      ["Clanker: switch tod code.", ""],
+      ["Clanker switch  tod   code", ""],
+      ["Clanker switch tod code, thank you", ""],
+      ["Review the diff. Clanker switch tod code.", "Review the diff"],
     ]) {
       const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired });
       assert.equal(command?.type, "autoSubmit", text);
@@ -650,20 +650,20 @@ test("the tod code correction preserves dictation, contacts and the plain Code t
       assert.equal(command, null, text);
       assert.equal(shouldStopForSpokenPreviewCommand(command), false, text);
     }
-    for (const text of ["command switch tod cod", "command switch to tod code"]) {
+    for (const text of ["Clanker switch tod cod", "Clanker switch to tod code"]) {
       const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired });
       assert.equal(command?.type, "unrecognizedCommand", text);
       assert.equal(command.contactMessage, undefined, text);
       assert.equal(shouldStopForSpokenPreviewCommand(command), false, text);
     }
-    const message = resolveSpokenTranscriptCommand("command message dax command switch tod code", {
+    const message = resolveSpokenTranscriptCommand("Clanker message dax Clanker switch tod code", {
       spokenCommandPrefixRequired,
     });
     assert.equal(message.commandText, "message dax");
-    assert.equal(message.body, "command switch tod code");
+    assert.equal(message.body, "Clanker switch tod code");
     assert.equal(message.contactMessage, true);
     assert.equal(
-      resolveSpokenTranscriptCommand("command switch to code", { spokenCommandPrefixRequired })
+      resolveSpokenTranscriptCommand("Clanker switch to code", { spokenCommandPrefixRequired })
         .commandText,
       "switch to code"
     );
@@ -697,20 +697,20 @@ test("the main process knows every misheard alias the parser accepts", () => {
   assert.equal(targetOf("antigravity"), "ANTIGRAVITY_AUTO_SUBMIT_TARGET");
 });
 
-test("recognizes command open, focus and switch forms for Antigravity without hijacking dictation", async () => {
+test("recognizes Clanker open, focus and switch forms for Antigravity without hijacking dictation", async () => {
   const { resolveSpokenTranscriptCommand, shouldStopForSpokenPreviewCommand } = await load();
   for (const text of [
-    "command open antigravity",
-    "Command: open anti gravity.",
-    "command focus antigravity",
-    "command focus on anti-gravity",
-    "command open and focus antigravity",
-    "command launch antigravity",
-    "command switch to antigravity",
-    "command switch to anti gravity",
-    "command switch to anti-gravity",
-    "command switch to VS Code Antigravity",
-    "command focus visual studio code anti gravity",
+    "Clanker open antigravity",
+    "Clanker: open anti gravity.",
+    "Clanker focus antigravity",
+    "Clanker focus on anti-gravity",
+    "Clanker open and focus antigravity",
+    "Clanker launch antigravity",
+    "Clanker switch to antigravity",
+    "Clanker switch to anti gravity",
+    "Clanker switch to anti-gravity",
+    "Clanker switch to VS Code Antigravity",
+    "Clanker focus visual studio code anti gravity",
   ]) {
     const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
     assert.equal(command?.type, "autoSubmit", text);
@@ -719,12 +719,12 @@ test("recognizes command open, focus and switch forms for Antigravity without hi
     assert.equal(command?.contactMessage, undefined, text);
     assert.equal(shouldStopForSpokenPreviewCommand(command), false, text);
   }
-  for (const text of ["command switch to antigravity desktop", "command open anti-gravity desktop"]) {
+  for (const text of ["Clanker switch to antigravity desktop", "Clanker open anti-gravity desktop"]) {
     const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
     assert.equal(command?.commandText, "switch to antigravity desktop", text);
     assert.equal(shouldStopForSpokenPreviewCommand(command), true, text);
   }
-  for (const preview of ["command switch to VS", "command switch to VS Code"]) {
+  for (const preview of ["Clanker switch to VS", "Clanker switch to VS Code"]) {
     const command = resolveSpokenTranscriptCommand(preview, { spokenCommandPrefixRequired: true });
     assert.equal(shouldStopForSpokenPreviewCommand(command), false, preview);
   }
@@ -740,7 +740,7 @@ test("recognizes command open, focus and switch forms for Antigravity without hi
       text
     );
   }
-  for (const partial of ["command open", "command open anti", "command switch to anti"]) {
+  for (const partial of ["Clanker open", "Clanker open anti", "Clanker switch to anti"]) {
     const command = resolveSpokenTranscriptCommand(partial, { spokenCommandPrefixRequired: true });
     assert.equal(command?.type, "incompleteCommand", partial);
     assert.equal(shouldStopForSpokenPreviewCommand(command), false, partial);

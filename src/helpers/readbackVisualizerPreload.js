@@ -2,6 +2,16 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("openWhisprVisualizer", {
   getPlayback: () => ipcRenderer.invoke("readback-visualizer-state"),
+  onCommands: (callback) => {
+    const listener = (_event, packet) => callback(packet);
+    ipcRenderer.on("readback-visualizer-commands", listener);
+    return () => ipcRenderer.removeListener("readback-visualizer-commands", listener);
+  },
+  onSpotify: (callback) => {
+    const listener = (_event, packet) => callback(packet);
+    ipcRenderer.on("readback-visualizer-spotify", listener);
+    return () => ipcRenderer.removeListener("readback-visualizer-spotify", listener);
+  },
   getSettings: () => ipcRenderer.invoke("readback-visualizer-settings"),
   saveSettings: (patch) => ipcRenderer.invoke("readback-visualizer-save-settings", patch),
   getActivity: () => ipcRenderer.invoke("readback-visualizer-activity-state"),

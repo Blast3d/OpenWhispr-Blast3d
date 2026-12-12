@@ -13,6 +13,7 @@ import {
 import logoIcon from "../assets/icon.png";
 import { useTranslation } from "react-i18next";
 import { cn } from "./lib/utils";
+import { getCachedPlatform } from "../utils/platform";
 import SupportDropdown from "./ui/SupportDropdown";
 import { Button } from "./ui/button";
 import type { UpsellDecision } from "../lib/upsell";
@@ -25,7 +26,7 @@ const rowIconClass =
 const rowLabelClass =
   "text-[13px] text-foreground/90 group-hover:text-foreground dark:text-foreground/85 dark:group-hover:text-foreground transition-colors duration-150";
 const rowButtonClass =
-  "group flex items-center gap-2.5 w-full h-8 px-2.5 rounded-md text-start outline-none hover:bg-foreground/4 dark:hover:bg-white/4 focus-visible:ring-1 focus-visible:ring-primary/30 transition-colors duration-150";
+  "ow-nav-action group flex items-center gap-2.5 w-full h-9 px-2.5 rounded-md text-start outline-none hover:bg-foreground/4 dark:hover:bg-white/4 focus-visible:ring-1 focus-visible:ring-primary/30 transition-colors duration-150";
 
 interface ControlPanelSidebarProps {
   activeView: ControlPanelView;
@@ -74,13 +75,23 @@ export default function ControlPanelSidebar({
   const navItems = useControlPanelNavItems();
 
   return (
-    <div className="w-48 h-full shrink-0 flex flex-col bg-surface-window">
+    <div className="ow-nav w-48 h-full shrink-0 flex flex-col bg-surface-window overflow-y-auto">
       <div
-        className="w-full h-10 shrink-0"
+        className="ow-brand flex items-center gap-2 px-4 h-14 shrink-0 text-sm font-semibold"
         style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
-      />
+      >
+        {getCachedPlatform() !== "darwin" && (
+          <>
+            <img src={logoIcon} alt="" className="size-6 rounded-lg" />
+            <span>OpenWhispr</span>
+          </>
+        )}
+      </div>
 
-      <nav className="flex flex-col gap-0.5 px-2 pt-2 pb-2">
+      <nav
+        aria-label={t("sidebar.navigation", { defaultValue: "Main navigation" })}
+        className="flex flex-col gap-1 px-2 py-2"
+      >
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
@@ -88,10 +99,15 @@ export default function ControlPanelSidebar({
           return (
             <button
               key={item.id}
+              type="button"
+              aria-label={item.label}
+              aria-current={isActive ? "page" : undefined}
+              title={item.label}
               onClick={() => onViewChange(item.id)}
               className={cn(
-                "group relative flex items-center gap-2.5 w-full h-8 px-2.5 rounded-md outline-none transition-colors duration-150 text-start",
+                "ow-nav-action group relative flex items-center gap-2.5 w-full h-9 px-2.5 rounded-md outline-none transition-colors duration-150 text-start",
                 "focus-visible:ring-1 focus-visible:ring-primary/30",
+                item.id === "insights" && "mt-3",
                 isActive
                   ? "bg-primary/8 dark:bg-primary/10"
                   : "hover:bg-foreground/4 dark:hover:bg-white/4 active:bg-foreground/6"
@@ -121,10 +137,21 @@ export default function ControlPanelSidebar({
         })}
       </nav>
 
-      <div className="flex-1" />
+      <div className="flex-1 min-h-3" />
 
+      {(showLimitBanner || showUpgradeBanner) && (
+        <button
+          type="button"
+          className="ow-compact-upgrade"
+          aria-label={t(showLimitBanner ? "sidebar.limitReached" : "sidebar.upgradeTitle")}
+          title={t("sidebar.viewPlans")}
+          onClick={onUpgrade}
+        >
+          <Zap size={16} />
+        </button>
+      )}
       {showLimitBanner && (
-        <div className="px-2 pb-2">
+        <div className="ow-upgrade px-2 pb-2">
           <div className="rounded-lg border border-destructive/25 bg-destructive/5 dark:bg-destructive/10 p-3">
             <div className="flex flex-col items-center text-center">
               <img src={logoIcon} alt="" className="w-7 h-7 rounded-md mb-2" />
@@ -143,7 +170,7 @@ export default function ControlPanelSidebar({
       )}
 
       {showUpgradeBanner && (
-        <div className="px-2 pb-2">
+        <div className="ow-upgrade px-2 pb-2">
           <div className="relative rounded-xl border border-[#6c50e9]/25 dark:border-[#6c50e9]/40 bg-card bg-gradient-to-b from-[#6c50e9]/15 via-[#6c50e9]/5 to-transparent dark:from-[#6c50e9]/30 dark:via-[#6c50e9]/10 p-3">
             <button
               onClick={() => {
@@ -183,9 +210,12 @@ export default function ControlPanelSidebar({
         </div>
       )}
 
-      <div className="px-2 pb-2 space-y-0.5">
+      <div className="ow-nav-footer px-2 pb-2 space-y-0.5">
         {updateAction && (
-          <div className="px-1 pb-1" style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}>
+          <div
+            className="ow-update px-1 pb-1"
+            style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
+          >
             {updateAction}
           </div>
         )}
@@ -194,6 +224,7 @@ export default function ControlPanelSidebar({
           <button
             onClick={onInviteTeam}
             aria-label={t("sidebar.inviteTeam")}
+            title={t("sidebar.inviteTeam")}
             className={rowButtonClass}
           >
             <UserPlus size={16} className={rowIconClass} />
@@ -205,6 +236,7 @@ export default function ControlPanelSidebar({
           <button
             onClick={onOpenReferrals}
             aria-label={t("sidebar.referral")}
+            title={t("sidebar.referral")}
             className={rowButtonClass}
           >
             <Gift size={16} className={rowIconClass} />
@@ -215,6 +247,7 @@ export default function ControlPanelSidebar({
         <button
           onClick={onOpenSettings}
           aria-label={t("sidebar.settings")}
+          title={t("sidebar.settings")}
           className={rowButtonClass}
         >
           <Settings size={16} className={rowIconClass} />
@@ -223,7 +256,11 @@ export default function ControlPanelSidebar({
 
         <SupportDropdown
           trigger={
-            <button aria-label={t("sidebar.support")} className={rowButtonClass}>
+            <button
+              aria-label={t("sidebar.support")}
+              title={t("sidebar.support")}
+              className={rowButtonClass}
+            >
               <HelpCircle size={16} className={rowIconClass} />
               <span className={rowLabelClass}>{t("sidebar.support")}</span>
             </button>
@@ -232,7 +269,7 @@ export default function ControlPanelSidebar({
 
         <div className="mx-1 h-px bg-border/10 dark:bg-white/6 my-1.5!" />
 
-        <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-md">
+        <div className="ow-account flex items-center gap-2.5 px-2.5 py-1.5 rounded-md">
           {userImage && userImage !== failedImage ? (
             <img
               src={userImage}
@@ -259,9 +296,7 @@ export default function ControlPanelSidebar({
                 )}
               </>
             ) : authLoaded && !isSignedIn ? (
-              <p className="text-xs text-foreground/45 dark:text-foreground/55">
-                {t("sidebar.notSignedIn")}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("sidebar.notSignedIn")}</p>
             ) : null}
           </div>
         </div>

@@ -60,13 +60,13 @@ test("new voice actions require explicit complete commands and never run from a 
     ["continue where you stopped", "navigate", "continue"],
     ["skip the code", "navigate", "skip-code"],
   ]) {
-    const cmd = p.resolveSpokenTranscriptCommand("Command " + text);
+    const cmd = p.resolveSpokenTranscriptCommand("Clanker " + text);
     assert.deepEqual(cmd.mission, { type, id });
     assert.equal(p.shouldStopForSpokenPreviewCommand(cmd), false);
     assert.notEqual(p.resolveSpokenTranscriptCommand(text)?.type, "mission");
-    assert.notEqual(p.resolveSpokenTranscriptCommand("I said command " + text)?.type, "mission");
+    assert.notEqual(p.resolveSpokenTranscriptCommand("I said Clanker " + text)?.type, "mission");
   }
-  assert.notEqual(p.resolveSpokenTranscriptCommand("command skip the code today")?.type, "mission");
+  assert.notEqual(p.resolveSpokenTranscriptCommand("Clanker skip the code today")?.type, "mission");
 });
 test("only raw, unpaused Mission Control speech reaches the intended receiver", async () => {
   const { extractFunctionSource } = require("./harness/functionSource");
@@ -96,17 +96,17 @@ test("only raw, unpaused Mission Control speech reaches the intended receiver", 
     responseReadbackEnabled: true,
     spokenFeedbackEnabled: true,
   };
-  const phrase = "command run routine coding session";
+  const phrase = "Clanker run routine coding session";
   assert.equal((await handle(phrase, settings, "ordinary dictation")).text, phrase);
   assert.equal((await handle(phrase, { handsFreeSpokenCommands: false })).text, phrase);
   paused.current = true;
   assert.equal((await handle(phrase, settings)).paused, true);
   paused.current = false;
-  await handle("command skip code", { ...settings, responseReadbackEnabled: false });
+  await handle("Clanker skip code", { ...settings, responseReadbackEnabled: false });
   assert.match(feedback.at(-1), /readback/);
   assert.equal(calls.length, 0);
   assert.equal((await handle(phrase, settings)).discard, true);
-  await handle("command give me the short version", settings);
+  await handle("Clanker give me the short version", settings);
   assert.deepEqual(calls, [
     ["panel", "routine", "coding session"],
     ["session", "navigate", "short"],

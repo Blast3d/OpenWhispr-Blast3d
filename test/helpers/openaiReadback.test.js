@@ -134,13 +134,15 @@ test("OpenAI readback rejects audio when the model adds words", async () => {
   assert.equal(socket.readyState, 3);
 });
 
-test("only the two exact Astra model IDs add British pronunciation without changing the voice or text", async () => {
+test("only known exact Astra model IDs add British pronunciation without changing the voice or text", async () => {
   for (const [speakerModel, british] of [
     [undefined, false],
     ["gpt-6-sol", false],
     ["gpt-6-astra-extra", false],
     ["gpt-6-astra", true],
     ["gpt-6.2-astra", true],
+    ["gpt-6.3-astra", true],
+    ["gpt-6.3-astra-extra", false],
   ]) {
     const { result, socket, reply } = startRequest({ speakerModel });
     const settlement = assert.rejects(result, /openai_readback_transcript_mismatch/);

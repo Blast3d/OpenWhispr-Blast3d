@@ -52,6 +52,8 @@ export default function NewNoteMenu({ onNewNote, onNewChat }: NewNoteMenuProps) 
       <div className={cn(SPLIT_BUTTON_GROUP_CLASS, SOFT_GROUP_CLASS, "h-8")}>
         <button
           type="button"
+          aria-label={t("notes.list.newNote")}
+          title={t("notes.list.newNote")}
           onClick={onNewNote}
           className={cn(
             SPLIT_BUTTON_SEGMENT_CLASS,
@@ -60,7 +62,7 @@ export default function NewNoteMenu({ onNewNote, onNewChat }: NewNoteMenuProps) 
           )}
         >
           <Plus size={14} />
-          {t("notes.list.newNote")}
+          <span className="ow-new-label">{t("notes.list.newNote")}</span>
         </button>
         <span aria-hidden="true" className={cn(SPLIT_BUTTON_DIVIDER_CLASS, SOFT_DIVIDER_CLASS)} />
         <DropdownMenu>

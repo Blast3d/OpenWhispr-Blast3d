@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   spikes: 100,
   size: 100,
   motion: null,
+  spotify: true,
   controlsOpen: false,
   activityOpen: true,
   claudeActivityOpen: true,

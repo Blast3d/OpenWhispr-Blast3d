@@ -1,6 +1,6 @@
   const speakerVisuals=(()=>{
     const root=new THREE.Group();scene.add(root);root.add(rig,nucleus);
-    const main={root,rig,geometry,uniforms,glyphs,glow,mask,nucleus,orbits};
+    const main={root,rig,geometry,uniforms,glyphs,glow,mask,skin,nucleus,orbits};
     const helpers=[],workers=new Map(),resetListeners=new Set(),baseFar=camera.far;
     function makeHelper(id,name) {
       const helperGeometry=new THREE.BufferGeometry();
@@ -37,7 +37,7 @@
       const helper={id,name,index:helpers.length,state:createSpeakerState(palettes,reduced),
         root:helperRoot,rig:objectCopies.get(rig),geometry:helperGeometry,
         uniforms:Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)])),
-        glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
+        glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),skin:objectCopies.get(skin),
         nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits),uniformCopies,objectCopies,
         updatedAt:performance.now(),orbitClock:0,orbitPace:{value:0,speed:0},view:'',reach:0};
       helpers.push(helper);workers.set(id,helper);return helper;
@@ -316,6 +316,7 @@
         speaker.glyphs.visible=speaker.glow.visible=!depth;
         // Quiet workers keep their code bodies, not invisible inner-effect draws.
         speaker.nucleus.visible=speaker.orbits.visible=!depth&&speaker.uniforms.uNucleusPulse.value>.008;
+        speaker.skin.visible=!depth;
         speaker.mask.visible=depth;
       }
       neckGlyphs.visible=neckGlow.visible=!depth;neckMask.visible=depth;

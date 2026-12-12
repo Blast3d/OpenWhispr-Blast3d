@@ -1,6 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { useSettingsLayout } from "./useSettingsLayout";
+import { SettingsControlContext } from "./SettingsControlContext";
 import type { InferenceMode } from "../../types/electron";
 
 interface SettingsSectionProps {
@@ -70,20 +71,30 @@ export const SettingsRow: React.FC<SettingsRowProps> = ({
   className = "",
 }) => {
   const { isCompact } = useSettingsLayout();
-
+  const labelId = React.useId();
+  const descriptionId = description ? labelId + "-description" : undefined;
   return (
     <div
+      data-settings-row=""
       className={`flex ${
         isCompact ? "flex-col items-start gap-2" : "items-center justify-between gap-4"
       } ${className}`}
     >
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium text-foreground">{label}</p>
+        <p id={labelId} className="text-[13px] font-medium text-foreground">
+          {label}
+        </p>
         {description && (
-          <p className="text-xs text-muted-foreground/80 mt-0.5 leading-relaxed">{description}</p>
+          <p id={descriptionId} className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+            {description}
+          </p>
         )}
       </div>
-      <div className={isCompact ? "" : "shrink-0"}>{children}</div>
+      <div className={isCompact ? "max-w-full" : "shrink-0"}>
+        <SettingsControlContext.Provider value={{ labelId, descriptionId }}>
+          {children}
+        </SettingsControlContext.Provider>
+      </div>
     </div>
   );
 };

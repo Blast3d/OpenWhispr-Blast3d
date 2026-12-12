@@ -1,57 +1,54 @@
-# Codex and Claude Code collaboration workflow
+# OpenWhispr collaboration workflow
 
-Updated October 2, 2026. Either agent can work on this repository directly.
-Standalone Hermes is an optional legacy target, not an app dependency.
-For this configured workspace, substantial work uses the installed
-`multi-model-orchestrator` workflow and maintained Agent-Orchestrator startup.
-Small self-contained tasks can stay with the current lead.
+## When to use orchestration
 
-## Orient before changing anything
-
-Read [AGENTS.md](../AGENTS.md), the [current handoff](../CLAUDE_HANDOFF.md), and the
-relevant [agent lessons](agent-lessons.md). Use the [user manual](USER_MANUAL.md)
-for intended operation and [Collaborator features](../COLLABORATOR_FEATURES.md)
-for fork scope. Check the current source when a document and implementation differ.
-
-Codex discovers project skills in `.agents/skills/`; Claude Code uses matching
-`.claude/skills/` entries. These are guidance, not background programs or proof
-that every skill's full instructions were loaded. Read the relevant skill for the
-task. Keep the canonical and mirrored copies aligned if changing them.
-
-In the existing checkout:
+Routine questions, Git operations and small changes stay with the current agent
+unless the user requests a run. Before substantial coding, research or team work,
+check the switch from the Agent Orchestrator installation.
 
 ```powershell
-git status --short
-git branch --show-current
-git remote -v
+python "$env:USERPROFILE\Documents\Agent-Orchestrator\orchestrator.py" automatic status
 ```
 
-Preserve the dirty worktree, local contact registry, private settings, model files,
-and unrelated user projects. Do not infer permission to commit, push, restart the
-voice app, send a real message, or install system software from a review request.
+- **Off or unavailable** — work directly without creating a run or dispatching
+  workers. A user-requested manual run uses `start` without `--automatic`.
+- **On** — use the installed `multi-model-orchestrator` skill and `start --automatic`
+  with the actual lead, workspace, objective, name and project `openwhispr`.
+  A `disabled` response means continue directly.
+- **Existing run** — the switch only affects new starts. Resume the exact run
+  with its current owner, session and generation. Read the checkpoint, reviewed
+  results, operating guide and scoped Brain recall. Reload startup after the
+  generation changes. Follow the policy recorded for that run through closeout.
 
-## Small implementation and review cycle
+The Agent Orchestrator guide `docs/startup-and-closeout.md` covers review,
+capture and delivery. New runs use a weighted team mix that includes the lead.
+Each other provider family needs accepted work. The lead switch and team mix
+are separate from OpenWhispr's voice target.
 
-1. State the behavior being changed and what must stay the same.
-2. Resolve material product choices before coding; ask one focused question at a
-   time when needed. Record the answer in the relevant design/decision document.
-3. Implement a bounded change with focused regression tests.
-4. Review the diff for IPC trust boundaries, privacy, target/contact correctness,
-   microphone/readback races, shutdown, and accidental data loss.
-5. Validate in proportion to the change and report automated versus live evidence.
-6. Update the manual, feature inventory, and handoff when behavior changes. Add a
-   project lesson only for verified reusable knowledge not already documented.
+## Skills and worker context
 
-Before substantial coding, research or multi-agent work, start a scoped run or
-resume its exact owner/session/generation with `orchestrator.py start`. Read the
-returned operating guide and scoped Brain recall before assigning workers; reload
-startup after a checkpoint changes the generation. Give native workers that
-guidance and relevant authorized recall in their actual assignments. Use bounded
-non-overlapping ownership or read-only review with exact inputs and acceptance
-criteria. Suitable independent workers can participate automatically within
-existing content and provider authorization. Do not silently send private
-transcripts, logs, contacts or credentials to another tool. Resolve disagreements
-against current source; ask when a material product choice remains.
+Follow [project skill discovery](../AGENTS.md#project-skills) for the local
+editor. For a [reviewed task plan](USER_MANUAL.md#choose-skills-for-one-task),
+Agent Orchestrator reads `config/skill-packs.json` and checks the project,
+catalog and selected files before delivery. A new repository skill can pass
+the mirror check without appearing in that catalog.
+
+Give each native worker `app/assets/worker-guide.md` from Agent Orchestrator,
+authorized recall, its scope and checks, and any approved skill text in the
+assignment. The guarded dispatcher includes the worker guide even when recall
+is off. A saved plan documents selection. The actual request documents delivery.
+Record usefulness after reviewing the answer.
+
+## Protect the working checkout
+
+Check [shared instructions](../AGENTS.md), the [current handoff](../CLAUDE_HANDOFF.md)
+and relevant [lessons](agent-lessons.md). Inspect the branch and both staged
+and unstaged changes. Preserve existing edits, the local contact registry,
+settings and models. Keep private transcripts, logs, contacts and credentials
+out of worker assignments unless specifically authorized for that provider.
+Review contact targeting, IPC boundaries, microphone and readback races, and
+shutdown when changing these paths. A review request alone gives no permission
+to restart dictation, send a message, install system software or publish changes.
 
 For an upstream backend/model change that overlaps custom files, use an isolated
 branch/worktree trial with the user's intended scope. Do not merge upstream
@@ -61,8 +58,8 @@ wholesale or remove working local changes to get a clean test environment.
 
 Use the project's Node version (`.nvmrc`, currently 24). On this Windows machine,
 use `npm.cmd` so blocked PowerShell shims do not interfere. For focused tests,
-invoke Node's test runner directly; appending a filename to the broad npm test
-script is not the same as narrowing its existing glob.
+invoke Node's test runner directly. The npm test script already includes a
+glob that selects the entire suite.
 
 ```powershell
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/spokenCommands.test.js test/helpers/audioProfiles.test.js
@@ -72,9 +69,9 @@ npm.cmd run build:renderer
 git diff --check
 ```
 
-For docs-only changes, formatting, link checks, and source verification usually
-suffice. For a broader code change, run `npm.cmd test` as appropriate and report
-any failures/skips honestly. Synthetic IPC/audio fixtures do not prove real
+For docs-only changes, check formatting, links and source references. For a
+broader code change, run `npm.cmd test` as appropriate and report failures
+and skipped checks. Synthetic IPC/audio fixtures do not prove real
 Discord capture, audible Piper output, startup behavior, or long-session stability.
 
 Avoid packaging or starting the app just to validate prose. `npm.cmd run dev`,
@@ -82,42 +79,39 @@ Avoid packaging or starting the app just to validate prose. `npm.cmd run dev`,
 helpers, or download artifacts. Coordinate live restarts with the user because
 they use OpenWhispr to communicate.
 
-## Shared Jev memory for OpenWhispr work
+## Brain memory and optional Jev advice
 
-Agent-Orchestrator's Brain is configured for the `openwhispr` project as well as
-`agent-orchestrator`. It reads only `OPENROUTER_API_KEY` from this app's `.env`;
-the example contains the variable name, never a real key. Jev provides bounded
-semantic advice while Brain retains reviewed memories and their source proofs.
+Brain stores reviewed memories with their sources. Use `openwhispr` for this
+fork and `agent-orchestrator` for the Python service. Jev can make billed
+requests for advice when configured. It reads the configured credential from
+the environment first, then from the configured dotenv file.
 
-Use the Memory dashboard's **Jev workflows** page and select `openwhispr` for
+Open **Workspace → More → Jev** and select `openwhispr` for
 evidence checks, supported-memory proposals, duplicate and relationship advice,
 known fixes, handoff evidence and the other reviewed workflows. The
 Agent-Orchestrator `docs/jev-workflows.md` operator guide lists the payloads,
 limits, cache behavior and commands.
 
-To prepare evidence for a native coding worker:
+The following command prepares evidence for a native coding worker.
 
 ```powershell
-python "C:\path\to\Agent-Orchestrator\orchestrator.py" jev packet "recording never starts recovery" --project openwhispr --profile implementation --recipient codex
+python "$env:USERPROFILE\Documents\Agent-Orchestrator\orchestrator.py" jev packet "recording never starts recovery" --project openwhispr --profile implementation --recipient codex
 ```
 
-The lead must supply that packet and the operating guide in the actual worker
-assignment. Guarded Orchestrator dispatch supplies scoped recall automatically.
-An independent chat does not read Brain merely because the API key is configured.
-Use the existing Recall activity feedback to record whether memory helped,
-was neutral, or harmed an accepted task. Advice never approves memories, sends
-messages, starts handlers, or changes the current lead.
+Include approved evidence in the native assignment. An independent chat does
+not read Brain just because a key is configured. Use **Recall activity** for
+memory feedback. Jev cannot approve memories, send messages, start handlers or
+change the lead.
 
 ## Handoff and publishing
 
 Record the actual branch/commit, scoped changes, commands/results, unresolved
 risks, and the next safe live check in [CLAUDE_HANDOFF.md](../CLAUDE_HANDOFF.md).
 Keep older decisions explicitly historical when implementation supersedes them.
-Do not turn “tested helper” into “tested end-to-end.”
 
 When commit/push is explicitly requested, review the exact diff and destination,
 exclude private/generated data, and write a descriptive commit message. The
-personal fork is `Blast3d/OpenWhispr-Blast3d`; verify the current remote and branch
+personal fork is `Blast3d/OpenWhispr-Blast3d`. Verify the current remote and branch
 before pushing. Never assume the request authorizes an upstream PR or merge.
 
 The fork's `electron-builder.json` publication destination and release workflow

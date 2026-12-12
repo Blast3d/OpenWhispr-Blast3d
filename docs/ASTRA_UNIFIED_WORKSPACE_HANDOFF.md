@@ -1,8 +1,12 @@
-# Handoff for ASTRA: one OpenWhispr workspace app
+# Historical proposal for one OpenWhispr workspace
 
-Prepared 2026-11-17 by Claude (Opus 5.5) from a read-only survey. Nothing below
-has been changed yet. Paths and facts were checked on that date; re-check
-anything you depend on before acting.
+> **Archived survey, November 17, 2026.** Claude (Opus 5.5) wrote this before
+> OpenWhispr embedded the workspace. The two-server design, browser launchers,
+> branches and proposed work below describe that snapshot. Use the
+> [current handoff](../CLAUDE_HANDOFF.md) for implementation status and the
+> [user manual](USER_MANUAL.md#orchestrator-workspace) for launch instructions.
+> The proposals below confer no current authority to remove data, publish
+> changes or start another run.
 
 ## What Jacob wants
 
@@ -21,7 +25,7 @@ My reading of "one application", for you to confirm or correct in your plan:
 - The Python Orchestrator stays the owner of data and rules. Its CLI keeps working,
   because agents call it from the global `CLAUDE.md` / `AGENTS.md` instructions.
 
-## How it fits together today
+## Architecture on November 17
 
 ### Agent Orchestrator (`C:\Users\jacob\Documents\Agent-Orchestrator`, Python)
 

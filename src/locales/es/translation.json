@@ -593,6 +593,12 @@
     }
   },
   "controlPanel": {
+    "startup": {
+      "project": "Proyecto",
+      "previousFocus": "Foco antes de iniciar",
+      "focus": "Foco al iniciar",
+      "unavailable": "No disponible"
+    },
     "updateRequiredByOrg": {
       "title": "Actualización obligatoria",
       "description": "Tu organización requiere OpenWhispr {{version}} o una versión más reciente. Actualiza la aplicación."
@@ -1991,7 +1997,7 @@
         "pressEnterAfterTargetPaste": "Pulsar enviar después de pegar en un destino hablado",
         "pressEnterAfterTargetPasteDescription": "Pulsar Enter después de pegar cuando esté activo un destino hablado, como enviar a VS Code",
         "handsFreeSpokenCommands": "Comandos de voz manos libres",
-        "handsFreeSpokenCommandsDescription": "Gestionar comandos de destino al final, como comando enviar a VS Code, sin pegar las palabras del comando",
+        "handsFreeSpokenCommandsDescription": "Gestionar comandos de destino al final, como Clanker send to VS Code, sin pegar las palabras del comando",
         "alwaysListeningDictation": "Siempre escuchando",
         "alwaysListeningDictationDescription": "Mantener el dictado listo para que la voz inicie la captura y el silencio o silenciar el auricular la confirme",
         "spokenFeedback": "Respuesta hablada",
@@ -2002,8 +2008,8 @@
         "questionReadbackDescription": "Leer en voz alta las nuevas preguntas de Codex y sus opciones mediante el visualizador de voz, aunque la lectura de respuestas finales esté desactivada.",
         "autoFocusQuestions": "Enfocar respuestas automáticamente",
         "autoFocusQuestionsDescription": "Después de leer una pregunta, enfocar su campo de respuesta verificado de Codex y rellenar y enviar automáticamente la siguiente respuesta hablada.",
-        "spokenCommandPrefixRequired": "Requerir comando antes de comandos finales",
-        "spokenCommandPrefixRequiredDescription": "Tratar las frases de destino finales como comandos solo cuando empiecen con comando, como comando enviar a VS Code",
+        "spokenCommandPrefixRequired": "Requerir Clanker antes de comandos finales",
+        "spokenCommandPrefixRequiredDescription": "Tratar las frases de destino finales como comandos solo cuando empiecen con Clanker, como Clanker send to VS Code",
         "keepInClipboard": "Mantener transcripción en el portapapeles",
         "keepInClipboardDescription": "Mantener el texto dictado en el portapapeles para poder pegarlo manualmente si es necesario",
         "helperReadback": "Resúmenes breves de los ayudantes",

@@ -80,16 +80,40 @@ function sourceIndex(local, sourceLength, destLength) {
   return Math.floor(((2 * local + 1) * sourceLength) / (2 * destLength));
 }
 
+// Edges are rounded independently so adjacent views tile without gaps.
+// Clipping bounds the work by the parent raster, whatever childBounds says.
+function placeChild(bounds, scaleX, scaleY, parent) {
+  const left = Math.round(bounds.x * scaleX);
+  const top = Math.round(bounds.y * scaleY);
+  const width = Math.round((bounds.x + bounds.width) * scaleX) - left;
+  const height = Math.round((bounds.y + bounds.height) * scaleY) - top;
+  const clipLeft = Math.max(left, 0);
+  const clipTop = Math.max(top, 0);
+  const clipRight = Math.min(left + width, parent.width);
+  const clipBottom = Math.min(top + height, parent.height);
+  return {
+    left,
+    top,
+    width,
+    height,
+    clipLeft,
+    clipTop,
+    clipRight,
+    clipBottom,
+    visible: width > 0 && height > 0 && clipLeft < clipRight && clipTop < clipBottom,
+  };
+}
+
 function compositeChildImage(nativeImage, parentImage, childImage, parentDips, childBounds) {
   if (!nativeImage || typeof nativeImage.createFromBitmap !== "function") {
     throw new TypeError("nativeImage must provide createFromBitmap");
   }
   const dips = readDipSize(parentDips);
   const bounds = readBounds(childBounds);
-  const parent = readRaster(parentImage, "parentImage");
+  let parent = readRaster(parentImage, "parentImage");
 
-  const scaleX = parent.width / dips.width;
-  const scaleY = parent.height / dips.height;
+  let scaleX = parent.width / dips.width;
+  let scaleY = parent.height / dips.height;
   for (const [axis, scale] of [
     ["x", scaleX],
     ["y", scaleY],
@@ -101,23 +125,48 @@ function compositeChildImage(nativeImage, parentImage, childImage, parentDips, c
     }
   }
 
-  // Edges are rounded independently so adjacent views tile without gaps.
-  const destLeft = Math.round(bounds.x * scaleX);
-  const destTop = Math.round(bounds.y * scaleY);
-  const destWidth = Math.round((bounds.x + bounds.width) * scaleX) - destLeft;
-  const destHeight = Math.round((bounds.y + bounds.height) * scaleY) - destTop;
+  let place = placeChild(bounds, scaleX, scaleY, parent);
+  const child = place.visible ? readRaster(childImage, "childImage") : null;
+
+  // Hidden-window emulation shrinks the parent to fit its native compositor, while
+  // the child renders at full size in its own host. Enlarge the parent instead of
+  // dropping the child's rows and columns, so the dashboard reaches the frame intact.
+  if (child && (child.width > place.width + 1 || child.height > place.height + 1)) {
+    const sharpX = Math.max(scaleX, child.width / bounds.width);
+    const sharpY = Math.max(scaleY, child.height / bounds.height);
+    const width = Math.round(dips.width * sharpX);
+    const height = Math.round(dips.height * sharpY);
+    if (
+      width <= MAX_RASTER_EDGE &&
+      height <= MAX_RASTER_EDGE &&
+      width * height <= MAX_RASTER_PIXELS
+    ) {
+      const source = nativeImage.createFromBitmap(parent.bitmap, {
+        width: parent.width,
+        height: parent.height,
+        scaleFactor: 1,
+      });
+      parent = readRaster(source.resize({ width, height, quality: "best" }), "enlarged parent");
+      scaleX = sharpX;
+      scaleY = sharpY;
+      place = placeChild(bounds, scaleX, scaleY, parent);
+    }
+  }
 
   // NativeImage.toBitmap() already returned a writable copy of the parent raster.
   const output = parent.bitmap;
+  const {
+    left: destLeft,
+    top: destTop,
+    width: destWidth,
+    height: destHeight,
+    clipLeft,
+    clipTop,
+    clipRight,
+    clipBottom,
+  } = place;
 
-  // Clipping bounds the work by the parent raster, whatever childBounds says.
-  const clipLeft = Math.max(destLeft, 0);
-  const clipTop = Math.max(destTop, 0);
-  const clipRight = Math.min(destLeft + destWidth, parent.width);
-  const clipBottom = Math.min(destTop + destHeight, parent.height);
-
-  if (destWidth > 0 && destHeight > 0 && clipLeft < clipRight && clipTop < clipBottom) {
-    const child = readRaster(childImage, "childImage");
+  if (child && place.visible) {
     const clippedWidth = clipRight - clipLeft;
     // Mapping uses the unclipped origin, so clipping never shifts the source.
     const sourceColumns = new Int32Array(clippedWidth);

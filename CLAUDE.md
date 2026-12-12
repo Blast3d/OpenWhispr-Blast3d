@@ -1,35 +1,35 @@
-# OpenWhispr Technical Reference for AI Assistants
+# OpenWhispr technical reference
 
-This document provides comprehensive technical details about the OpenWhispr project architecture for AI assistants working on the codebase.
-
-Read [AGENTS.md](AGENTS.md) for shared skill discovery and project lesson-capture rules.
-
-For this personalized Windows fork, also read the
-[current handoff](CLAUDE_HANDOFF.md) and [collaborator feature inventory](COLLABORATOR_FEATURES.md).
-The [user manual](docs/USER_MANUAL.md) covers Home/Away audio, Discord setup,
-hands-free commands, readback, meeting export, and shutdown. Follow the
-[shared collaboration workflow](docs/AI_ORCHESTRATION.md); Hermes is not required.
-The architectural reference below is broader than the fork's day-to-day workflow.
-
-## Response Style
-
-Follow the [shared guidance for lead replies](docs/lead-responses.md).
-
-## Project Overview
-
-OpenWhispr is an Electron-based desktop dictation application that uses whisper.cpp for speech-to-text transcription. It supports both local (privacy-focused) and cloud (OpenAI API) processing modes.
+Start with [AGENTS.md](AGENTS.md) for this fork's project skills, lessons and
+[lead reply guidance](docs/lead-responses.md). Check the [current handoff](CLAUDE_HANDOFF.md)
+and [user manual](docs/USER_MANUAL.md) for behavior. Follow the
+[collaboration workflow](docs/AI_ORCHESTRATION.md) for startup and validation.
 
 ## Architecture Overview
 
 ### Core Technologies
 
 - **Frontend**: React 19, TypeScript, Tailwind CSS v4, Vite
-- **Desktop Framework**: Electron 41 with context isolation
+- **Desktop Framework**: Electron with context isolation. Check [package.json](package.json) for dependency versions.
 - **Database**: better-sqlite3 for local transcription history
 - **UI Components**: shadcn/ui with Radix primitives
 - **Speech Processing**: whisper.cpp + NVIDIA Parakeet (via sherpa-onnx) + OpenAI API
 - **Audio Processing**: FFmpeg (bundled via ffmpeg-static)
 - **Node.js**: 24 (pinned in `.nvmrc` — CI uses Node 24, do NOT regenerate `package-lock.json` with a different major version)
+
+### Local Orchestrator workspace
+
+The [Workspace panel](src/components/WorkspacePanel.tsx) sends the selected
+page, view bounds and theme through `setWorkspaceView`.
+[WorkspaceDashboards](src/helpers/workspaceDashboards.js) hosts a sandboxed
+`WebContentsView` for the desktop and docked control panel.
+[WorkspaceService](src/helpers/workspaceService.js) starts or reuses the Python
+viewer. Agent Orchestrator owns the routes, Brain data and team rules.
+
+The optional [voice target](src/helpers/orchestratorTarget.js) talks to the
+separate voice gateway. A successful Workspace page load verifies neither
+voice admission nor playback. See the [manual](docs/USER_MANUAL.md#orchestrator-workspace)
+for setup and reviewed task plans.
 
 ### Key Architectural Decisions
 
@@ -53,7 +53,7 @@ OpenWhispr is an Electron-based desktop dictation application that uses whisper.
 ### Main Process Files
 
 - **main.js**: Application entry point, initializes all managers
-- **preload.js**: Exposes safe IPC methods to renderer via window.api
+- **preload.js** exposes renderer IPC methods through `window.electronAPI`.
 
 ### Native Resources (resources/)
 
@@ -360,7 +360,12 @@ Settings stored in localStorage with these keys:
 - `hasCompletedOnboarding`: Onboarding completion flag
 - `customDictionary`: JSON array of words/phrases for improved transcription accuracy
 
-Secret env vars (the BYOK keys in `src/config/secretKeys.js` plus the enterprise, Corti and custom-endpoint creds — see `SECRET_KEYS` in `environment.js`) are encrypted at rest via Electron `safeStorage` and stored as per-key files under `userData/secure-keys/`. They are loaded into `process.env` at startup by `EnvironmentManager.init()`. Renderer reads them via IPC (`get-*-key`) and writes via debounced IPC (`save-*-key`). On Linux without a keyring, secrets fall back to plaintext.
+[`EnvironmentManager`](src/helpers/environment.js) loads `SECRET_KEYS` into
+`process.env` at startup. [`secretCrypto`](src/helpers/secretCrypto.js) prefers
+a keychain-backed master key and can fall back to Electron `safeStorage`.
+Encrypted files live under `userData/secure-keys/`. If encryption is unavailable
+or migration is incomplete, the user profile's `.env` may contain plaintext
+secrets. Keep both locations out of logs and patches.
 
 Non-secret env vars persisted to `.env` (via `saveAllKeysToEnvFile()`):
 
@@ -539,27 +544,15 @@ Native Windows support for true push-to-talk functionality using low-level keybo
 
 ### 13. Custom Dictionary
 
-Improve transcription accuracy for specific words, names, or technical terms:
+Use **Dictionary** in the control panel to add, edit or remove words such as
+names and technical terms. [DictionaryView](src/components/DictionaryView.tsx)
+uses `useSettings`. The [settings store](src/stores/settingsStore.ts) syncs
+`customDictionary` between localStorage and SQLite.
 
-**How it works**:
-
-- User adds words/phrases through Settings → Custom Dictionary
-- Words stored as JSON array in localStorage (`customDictionary` key)
-- On transcription, words are joined and passed as `prompt` parameter to Whisper
-- Works with both local whisper.cpp and cloud OpenAI Whisper API
-
-**Implementation**:
-
-- `src/hooks/useSettings.ts`: Manages `customDictionary` state
-- `src/components/SettingsPage.tsx`: UI for adding/removing dictionary words
-- `src/helpers/audioManager.js`: Reads dictionary and adds to transcription options
-- `src/helpers/whisperServer.js`: Includes dictionary as `prompt` in API request
-
-**Whisper Prompt Parameter**:
-
-- Whisper uses the prompt as context/hints for transcription
-- Words in the prompt are more likely to be recognized correctly
-- Useful for: uncommon names, technical jargon, brand names, domain-specific terms
+`src/helpers/audioManager.js` builds recognition hints for supported transcription
+routes. For local Whisper, `src/helpers/whisperServer.js` includes these hints in
+the `prompt` field. A hint can influence recognition without guaranteeing a
+particular spelling.
 
 ### 14. GNOME Wayland Global Hotkeys
 
@@ -735,7 +728,7 @@ Live meeting transcription runs two streams (mic + system-audio tap) and must ke
 
 All user-facing strings **must** use the i18n system. Never hardcode UI text in components.
 
-**Setup**: react-i18next (v15) with i18next (v25). Translation files in `src/locales/{lang}/translation.json`.
+Use react-i18next with i18next. Translation files live in `src/locales/{lang}/translation.json`.
 
 **Supported languages**: ar, de, en, es, fr, it, ja, pt, ru, zh-CN, zh-TW
 
@@ -783,14 +776,17 @@ UI icons come from `src/components/icons/` (vendored Nucleo core outline compone
 
 ### Adding New Features
 
-1. **New IPC Channel**: Add to both ipcHandlers.js and preload.js
+1. **New IPC Channel** — update `src/helpers/ipcHandlers.js`, `preload.js` and `src/types/electron.ts`.
 2. **New Setting**: Update useSettings.ts and SettingsPage.tsx
-3. **New UI Component**: Follow shadcn/ui patterns in src/components/ui
+3. **New UI Component** — use TypeScript and follow the patterns in `src/components/ui`.
 4. **New Manager**: Create in src/helpers/, initialize in main.js
 5. **New UI Strings**: Add translation keys to every language file under `src/locales/` (see i18n section above)
 6. **New Sidecar Binary**: Add download script in `scripts/`, add to `prebuild*` scripts in package.json, add manager in `src/helpers/`, initialize in `main.js`. Spawn the child with `detached: process.platform !== "win32"` so it has its own process group on Unix. Right after spawn call `sidecarPidFile.write(name, child.pid)` and on `close` call `sidecarPidFile.clear(name)`. Add the binary fragment to `EXPECTED_BINARY_FRAGMENTS` in `sidecarReaper.js`. Register a stop function via `sidecarRegistry.register(name, () => manager.stop())` in `registerSidecars()` — that single registration replaces the old `will-quit` line.
 
 ### Testing Checklist
+
+Choose checks for the affected features. See the [validation ladder](docs/AI_ORCHESTRATION.md#validation-ladder)
+before running builds or live checks. Use isolated data and processes for failure tests.
 
 - [ ] Test both local and cloud processing modes
 - [ ] Verify hotkey works globally
@@ -920,15 +916,6 @@ UI icons come from `src/components/icons/` (vendored Nucleo core outline compone
   - Falls back to X11/globalShortcut if GNOME integration fails
   - D-Bus transport: `@homebridge/dbus-native` (pure JavaScript, no native addons)
 
-## Code Style and Conventions
-
-- Use TypeScript for new React components
-- Follow existing patterns in helpers/
-- Descriptive error messages for users
-- Comprehensive debug logging
-- Clean up resources (files, listeners)
-- Handle edge cases gracefully
-
 ## Performance Considerations
 
 - Whisper model size vs speed tradeoff
@@ -942,15 +929,7 @@ UI icons come from `src/components/icons/` (vendored Nucleo core outline compone
 
 ## Security Considerations
 
-- API keys and enterprise cloud creds encrypted at rest via Electron `safeStorage` → OS keychain (Keychain / DPAPI / libsecret), stored as per-key files in `userData/secure-keys/`. Linux without a keyring falls back to plaintext (Electron default).
-- Context isolation enabled
-- No remote code execution
-- Sanitized file paths
-- Limited IPC surface area
-
-## Future Enhancements to Consider
-
-- Custom wake word detection
-- Cloud model selection
-- Batch transcription
-- Export formats beyond clipboard
+Keep context isolation enabled and expose only the required IPC operations.
+Validate caller, input and file paths in the main process. Keep Node integration
+off in the embedded workspace and restrict navigation to the verified local
+origin. See [settings storage](#5-settings-storage) before changing secret handling.

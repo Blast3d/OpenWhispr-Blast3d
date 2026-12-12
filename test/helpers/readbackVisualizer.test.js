@@ -110,6 +110,7 @@ function harness({ savedWindowState = null, workAreas = [] } = {}) {
   const dashboard = new Window({});
   const mocks = {
     "node:path": path,
+    "node:events": { EventEmitter },
     "node:fs/promises": {
       stat: async () => ({ size: 44 }),
       readFile: () => new Promise((resolve) => reads.push(resolve)),
@@ -132,6 +133,10 @@ function harness({ savedWindowState = null, workAreas = [] } = {}) {
       },
     },
     "./debugLogger": { debug() {}, warn() {} },
+    "./spotifySpectrum": class extends EventEmitter {
+      setEnabled(enabled) { this.enabled = enabled; }
+      watch(view, active) { this.view = active ? view : null; }
+    },
     "./visualizerSettings": class {
       snapshot() {
         return { ...settings };
@@ -442,6 +447,48 @@ for (const name of ["antigravity", "grok"]) {
     assert.equal(h.agentFeeds[name].listenerCount("changed"), 0);
   });
 }
+
+test("only dictation can request the command list, with no transcript or contact data", async () => {
+  const { visualizer, handlers } = harness();
+  const sender = { mainFrame: {} };
+  visualizer.windowManager.mainWindow = { webContents: sender, isDestroyed: () => false };
+  const event = { sender, senderFrame: sender.mainFrame };
+  const request = handlers.get("readback-visualizer-commands");
+  assert.equal(await request({ ...event, senderFrame: {} }, { show: true }), false);
+  assert.equal(await request(event, { show: "yes" }), false);
+  assert.equal(await request(event, { show: false }), true);
+  assert.ok(!visualizer.window);
+  assert.equal(await request(event, { show: true, readback: true, text: "private" }), true);
+  const { channel, data } = visualizer.window.sent.at(-1);
+  assert.equal(channel, "readback-visualizer-commands");
+  assert.equal(data, visualizer.commands.packet);
+  assert.equal(data.sequence, 2);
+  assert.equal(data.show, true);
+  assert.equal(data.readback, true);
+  assert.equal(data.text, undefined);
+  visualizer.dispose();
+});
+
+test("only an open visualizer receives Spotify levels and its setting stops the meter", async () => {
+  const { visualizer, handlers } = harness();
+  await visualizer.open();
+  const view = visualizer.window;
+  const music = visualizer.spotify;
+  assert.equal(music.view, view);
+  assert.equal(music.enabled, true);
+  const packet = { sequence: 1, bands: Array(32).fill(74) };
+  music.emit("changed", packet);
+  assert.equal(view.sent.at(-1).channel, "readback-visualizer-spotify");
+  assert.equal(view.sent.at(-1).data, packet);
+  const save = handlers.get("readback-visualizer-save-settings");
+  save({ sender: view.webContents, senderFrame: {} }, { spotify:false });
+  assert.equal(music.enabled, true);
+  save({ sender: view.webContents, senderFrame: view.webContents.mainFrame }, { spotify:false });
+  assert.equal(music.enabled, false);
+  view.destroy();
+  assert.equal(music.view, null);
+  visualizer.dispose();
+});
 
 test("settings and silent activity IPC accept only the visualizer main frame and clean up subscriptions", async () => {
   const h = harness();

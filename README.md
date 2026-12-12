@@ -20,20 +20,24 @@
 <p align="center">
   <a href="https://openwhispr.com">Website</a> &middot;
   <a href="https://docs.openwhispr.com">Docs</a> &middot;
-  <a href="https://github.com/OpenWhispr/openwhispr/releases/latest">Download</a> &middot;
+  <a href="https://github.com/OpenWhispr/openwhispr/releases/latest">Upstream download</a> &middot;
   <a href="https://docs.openwhispr.com/api/overview">API</a> &middot;
   <a href="https://github.com/OpenWhispr/openwhispr/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
 ---
 
-OpenWhispr turns your voice into text, notes, and actions from your desktop. Press a hotkey, speak, and your words appear at your cursor. Choose between fully private offline transcription with local speech-to-text models like Orukeet, Whisper, NVIDIA Parakeet, and Cohere Transcribe — where your audio never leaves your device — or cloud processing for speed. No data collection, no telemetry, fully open source.
+OpenWhispr turns your voice into text, notes, and actions from your desktop. Press a hotkey, speak, and your words appear at your cursor. Choose local or cloud transcription. Check the cleanup model and send target separately to see where the transcript goes.
 
 ## Using this personalized fork
 
 This repository is `Blast3d/OpenWhispr-Blast3d`. Its Windows hands-free commands,
 Home/Away audio routing, approved Discord contacts, and final-reply readback are
 documented in the [user manual](docs/USER_MANUAL.md).
+
+With Agent Orchestrator installed, open **Workspace** in the control panel to
+review runs, tasks and project memory. See [Workspace setup](docs/USER_MANUAL.md#orchestrator-workspace)
+and [how to choose skills for a task](docs/USER_MANUAL.md#choose-skills-for-one-task).
 
 See [Collaborator features](COLLABORATOR_FEATURES.md) for the original-versus-fork
 comparison and [the current handoff](CLAUDE_HANDOFF.md) for implementation status and
@@ -70,6 +74,9 @@ tree. Do not replace your working fork assuming its additions are included.
 - **Public API & MCP** — manage notes and transcriptions programmatically or connect your AI assistant via the [MCP server](https://docs.openwhispr.com/integrations/mcp)
 
 ## Quick start
+
+For this Windows fork, use the [checkout and launch instructions](docs/USER_MANUAL.md#start-and-use-dictation).
+The example below clones the upstream project.
 
 ```bash
 git clone https://github.com/OpenWhispr/openwhispr.git

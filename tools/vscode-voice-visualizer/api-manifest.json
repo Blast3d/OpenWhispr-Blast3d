@@ -25,6 +25,8 @@
   ],
   "subscriptions": {
     "onPlayback": "playback",
+    "onSpotify": "spotify",
+    "onCommands": "commands",
     "onActivity": "activity",
     "onClaudeActivity": "claude-activity",
     "onAntigravityActivity": "antigravity-activity",

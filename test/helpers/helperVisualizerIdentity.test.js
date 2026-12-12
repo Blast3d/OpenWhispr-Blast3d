@@ -130,9 +130,16 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
   const calls = [];
   const webContents = { mainFrame: {} };
   const event = { sender: webContents, senderFrame: webContents.mainFrame };
+  const startup = {
+    text: "Hey Jacob. Project is OpenWhispr. Focus is Codex with ASTRA.",
+    speakerKind: "codex",
+    agent: "ASTRA",
+  };
   const handler = vm.runInNewContext(`(${source.slice(...node.arguments[1].range)})`, {
     windowManager: { mainWindow: { webContents, isDestroyed: () => false } },
     environmentManager: { getOpenAIKey: () => "main-process-key" },
+    announcementVoice: require("../../src/helpers/announcementPolicy").announcementVoice,
+    pendingStartupAnnouncement: startup,
     handsFreeSession: session,
     normalizeSpeechSpeaker: normalize,
     speakText: async (text, options) => {
@@ -218,6 +225,42 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
   await handler(event, astra.text, { queue: true, readbackVoiceProvider: "piper" });
   assert.equal(calls.at(-1).options.backend, undefined);
   assert.equal(calls.at(-1).options.speakerModel, undefined);
+  const feedback = { readbackVoiceProvider: "openai", announcement: "feedback" };
+  for (const [status, kind] of [
+    ["You're in VS Code Codex.", "codex"],
+    ["You're in VS Code Claude Code.", "claude-code"],
+    ["You're in Antigravity in VS Code.", "antigravity"],
+    ["Claude Code selected and its composer focused.", "claude-code"],
+    ["Paused.", undefined],
+  ]) {
+    await handler(event, status, {
+      ...feedback,
+      speakerModel: "gpt-6.3-astra",
+      speakerKind: "forged",
+    });
+    assert.equal(calls.at(-1).options.backend, "openai");
+    assert.equal(calls.at(-1).options.speakerKind, kind);
+    assert.equal(calls.at(-1).options.speakerModel, undefined);
+  }
+  for (const bad of [
+    { speakerRole: "helper" },
+    { queue: true },
+    { remoteDelivery: true },
+    { backend: "piper-only" },
+    { readbackVoiceProvider: "piper" },
+    { announcement: undefined },
+  ]) {
+    await handler(event, "Paused.", { ...feedback, ...bad });
+    assert.equal(calls.at(-1).options.backend, undefined);
+  }
+  const greeting = { ...feedback, announcement: "startup", queue: true };
+  await handler(event, "Fake greeting.", greeting);
+  assert.equal(calls.at(-1).options.backend, undefined);
+  await handler(event, startup.text, greeting);
+  assert.equal(calls.at(-1).options.backend, "openai");
+  assert.equal(calls.at(-1).options.speakerKind, "codex");
+  await handler(event, startup.text, greeting);
+  assert.equal(calls.at(-1).options.backend, undefined);
   const count = calls.length;
   assert.equal((await handler({}, "untrusted")).success, false);
   assert.equal((await handler({ ...event, senderFrame: {} }, "subframe")).success, false);
@@ -231,14 +274,15 @@ test("renderer speech options carry each lead's kind and reserve helper identity
     (item) =>
       item.type === "CallExpression" &&
       item.callee.name === "speakFeedback" &&
-      item.arguments[0]?.name === "text" &&
       item.arguments[1]?.callee?.name === "getSettings" &&
-      item.arguments[2]?.type === "ObjectExpression"
+      item.arguments[2]?.type === "ObjectExpression" &&
+      source.slice(...item.arguments[2].range).includes("helperSessionId")
   );
-  const options = (entry, kind = "codex") =>
+  const options = (entry, kind = "codex", startupGreeting = null) =>
     vm.runInNewContext(`(${source.slice(...node.arguments[2].range)})`, {
       entry,
       kind,
+      startupGreeting,
       getSettings: () => ({ readbackVoiceProvider: "openai" }),
     });
   const helper = options({
@@ -256,6 +300,10 @@ test("renderer speech options carry each lead's kind and reserve helper identity
   assert.equal(main.readbackVoiceProvider, "openai");
   assert.equal(options(undefined, "claude-code").speakerKind, "claude-code");
   assert.equal(options(undefined, "completion").speakerKind, undefined);
+  const startup = options(undefined, "startup", { speakerKind: "codex" });
+  assert.equal(startup.speakerKind, "codex");
+  assert.equal(startup.readbackVoiceProvider, "openai");
+  assert.equal(startup.announcement, "startup");
   for (const key of ["speakerRole", "helperSessionId", "speakerName"])
     assert.equal(Object.hasOwn(main, key), false);
 });

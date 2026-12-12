@@ -1,19 +1,38 @@
 # Liquid code voice visualizer
 
+On Windows 11, **Controls → Spotify equalizer** is on by default. When Spotify
+Desktop plays locally, the main body becomes 32 columns of Vesper code. The
+same behavior works with the Spotify MCP, keyboard controls and the player.
+Pausing, silence and voice readback bring back the usual body and palette.
+The browser preview and playback on another device do not provide local audio.
+
+Run `npm.cmd run compile:spotify` with Visual Studio C++ Build Tools and a
+Windows 11 SDK. The local WASAPI helper targets the Spotify process tree.
+Only 32 band levels per frame leave the helper. It never opens the microphone,
+saves audio or falls back to the whole computer's audio. Close the last view
+or turn off the control to stop it. Run `npm.cmd run test:spotify` for the
+synthetic tone checks. Build both pages and sync the extension as described
+below. The Electron fixture is `test/fixtures/spotifyEqualizer.cjs`.
+
 Run `node ui/readback-avatar/build.cjs` from the project root to generate
 the previews and bundled app page. Then double-click `Open Avatar Preview.cmd`,
 or open `preview.html` in Chrome or Edge.
 `preview.html` now opens the liquid version too. Choose a sample voice clip or
 load a WAV/MP3 from the bottom **Controls** button. The avatar fills the window;
 subtitles and a silent activity console remain visible with the controls closed. Escape
-closes the controls. The globule swirls and rotates at rest; speech pushes sharp,
-irregular code tendrils out of its surface. The protrusions rise and retract
-with voice energy while the code brightens and ripples.
-The 480 varied spikes share one continuous surface with the resting globule.
-Each section morphs into a straight, pointed projection, with no second rounded
-blob drawn underneath. Extension and retraction follow a smoothed voice signal.
-The approved spike geometry is unchanged by the code and nucleus refinements.
-The view makes room for speech and any retained workers.
+closes the controls. At rest, the code follows the original slow swirl.
+Speech lifts broad folds and brings up 480 tapered tips on the same surface.
+A translucent rim catches the light as the folds turn. The camera pulls back
+gently so the letters stay together. Raise **Spikes** for longer tips or set
+it to zero to keep the rounded shape. **Response** controls how strongly the
+voice moves the surface. Reduced motion softens the response and slows the
+rise and fall of the tips.
+
+Keep the CPU projection in `surface-sampler.js` aligned with the shader in
+`liquid.js` so subtitles and dashboard shortcuts emerge from the visible
+surface. Run `node ui/readback-avatar/build-vr.cjs` for both app pages and
+`node tools/vscode-voice-visualizer/scripts/sync-page.js` before packaging
+the VS Code extension.
 
 Press **Dashboards** to lift dashboard shortcuts from the liquid surface into
 steady clickable positions around the blob. They stop following its deformation

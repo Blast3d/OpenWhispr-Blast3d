@@ -6,6 +6,7 @@ yarn-error.log*
 pnpm-debug.log*
 
 # Runtime data
+/log.txt
 pids
 *.pid
 *.seed
@@ -341,6 +342,8 @@ HERMES_LOG.md
 
 # Local orchestration evidence and machine screenshots
 .orchestration/
+# Local Orchestrator service state and Brain data from a misdirected launch.
+/runtime/
 /brain-audit-final.png
 /brain-dashboard-live.png
 

@@ -40,9 +40,9 @@ function harness({ response, bindFails = false, sendEnabled = true } = {}) {
     isOrchestratorTarget: () => false,
     isRelayTarget: () => env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE === "relay",
     resolveAutoSubmitCommand: (text) =>
-      text === "command relay"
+      text === "Clanker relay"
         ? { action: "target", target: { mode: "relay" } }
-        : text === "command clear target"
+        : text === "Clanker clear target"
           ? { action: "off" }
           : null,
     applyAutoSubmitCommand: (command) => {
@@ -79,7 +79,7 @@ function harness({ response, bindFails = false, sendEnabled = true } = {}) {
 test("production Relay switch binds before changing target; unavailable UI leaves it unchanged", async () => {
   const h = harness({ bindFails: true });
   h.env.OPENWHISPR_AUTO_SUBMIT_TARGET_MODE = "vscode-codex-chat";
-  const result = await h.invoke("command relay", { spokenCommandOnly: true });
+  const result = await h.invoke("Clanker relay", { spokenCommandOnly: true });
   assert.equal(result.success, false);
   assert.equal(result.blocked, true);
   assert.equal(h.applied.length, 0);
@@ -98,7 +98,7 @@ test("persisted Relay selection needs fresh UI binding after startup", async () 
 
 test("production command and dictation use verified UI with stable request ID", async () => {
   const h = harness();
-  assert.equal((await h.invoke("command relay", { spokenCommandOnly: true })).success, true);
+  assert.equal((await h.invoke("Clanker relay", { spokenCommandOnly: true })).success, true);
   const result = await h.invoke("Synthetic IPC connectivity", {
     autoSubmitRequestId: "ipc-connectivity-request",
   });
@@ -113,7 +113,7 @@ test("production command and dictation use verified UI with stable request ID", 
 for (const sendEnabled of [true, false]) {
   test(`production send settings preserve unsent drafts (environment send=${sendEnabled})`, async () => {
     const h = harness({ sendEnabled, response: { status: "draft", draftVerified: true } });
-    await h.invoke("command relay", { spokenCommandOnly: true });
+    await h.invoke("Clanker relay", { spokenCommandOnly: true });
     const result = await h.invoke("Synthetic unsent draft", {
       autoSubmitRequestId: "ipc-draft-request",
       pressEnterAfterTargetPaste: false,
@@ -128,7 +128,7 @@ test("unexpected UI receipt remains uncertain without fallback or resend", async
   const h = harness({
     response: { status: "submitted", composerCleared: false, uiEchoObserved: true },
   });
-  await h.invoke("command relay", { spokenCommandOnly: true });
+  await h.invoke("Clanker relay", { spokenCommandOnly: true });
   const result = await h.invoke("Synthetic uncertain receipt", {
     autoSubmitRequestId: "ipc-uncertain-request",
   });
@@ -140,14 +140,14 @@ test("unexpected UI receipt remains uncertain without fallback or resend", async
 
 test("explicit clear target drops the desktop binding", async () => {
   const h = harness();
-  await h.invoke("command relay", { spokenCommandOnly: true });
-  await h.invoke("command clear target", { spokenCommandOnly: true });
+  await h.invoke("Clanker relay", { spokenCommandOnly: true });
+  await h.invoke("Clanker clear target", { spokenCommandOnly: true });
   assert.equal(h.desktop.binding, null);
 });
 
 test("question cue never reads or replays historical mailbox bodies", async () => {
   const h = harness();
-  const result = await h.invoke("command answer question", { spokenCommandOnly: true });
+  const result = await h.invoke("Clanker answer question", { spokenCommandOnly: true });
   assert.match(result.message, /Reply directly by dictating/);
   assert.equal(h.calls.length, 0);
 });
@@ -180,11 +180,11 @@ test("retained mailbox question advertises Replay and manual chat input without 
   assert.match(payload.text, /^Cogo mailbox asks: Which fixture\?/);
   assert.match(payload.text, /Replay/);
   assert.match(payload.text, /manually dictate/);
-  assert.ok(!payload.text.includes("command answer the question"));
+  assert.ok(!payload.text.includes("Clanker answer the question"));
   assert.equal(payload.recovered, true);
   assert.equal(payload.responseType, "question");
   assert.equal(payload.sourceEventId, "relay:historical-question");
   const h = harness();
-  await h.invoke("command answer the question", { spokenCommandOnly: true });
+  await h.invoke("Clanker answer the question", { spokenCommandOnly: true });
   assert.equal(h.calls.length, 0, "question guidance never sends historical text to the desktop");
 });

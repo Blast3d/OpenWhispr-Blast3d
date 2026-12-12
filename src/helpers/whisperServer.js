@@ -629,8 +629,6 @@ class WhisperServerManager extends EventEmitter {
       threads: threadResolution,
     });
 
-    const startTime = Date.now();
-
     this.process = spawn(serverBinary, args, {
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -913,7 +911,7 @@ class WhisperServerManager extends EventEmitter {
           `Content-Disposition: form-data; name="prompt"\r\n\r\n` +
           `${initialPrompt}\r\n`
       );
-      debugLogger.info("Using custom dictionary prompt", { prompt: initialPrompt });
+      debugLogger.info("Using custom dictionary prompt", { characters: initialPrompt.length });
     }
 
     parts.push(

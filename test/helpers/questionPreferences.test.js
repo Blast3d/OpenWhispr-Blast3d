@@ -104,10 +104,10 @@ test("explicit question voice controls change only their setting and never paste
     context
   );
   for (const text of [
-    "command stop question focus",
-    "Command start question focus.",
-    "command stop questions",
-    "command start questions",
+    "Clanker stop question focus",
+    "Clanker start question focus.",
+    "Clanker stop questions",
+    "Clanker start questions",
   ])
     assert.equal((await handler(text, { handsFreeSpokenCommands: true })).discard, true);
   assert.deepEqual(changes, [

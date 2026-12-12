@@ -1,3 +1,4 @@
+const { isAstraModel } = require("./astraModels");
 const SAMPLE_RATE = 24000;
 const MAX_PCM_BYTES = SAMPLE_RATE * 2 * 180;
 const MODEL = "gpt-realtime-2.1-mini";
@@ -39,10 +40,7 @@ function synthesizeOpenAIReadback(
 ) {
   if (!apiKey?.trim()) return Promise.reject(new Error("openai_readback_missing_key"));
   if (signal?.aborted) return Promise.reject(new Error("openai_readback_cancelled"));
-  const instructions =
-    speakerModel === "gpt-6-astra" || speakerModel === "gpt-6.2-astra"
-      ? INSTRUCTIONS + BRITISH_ACCENT
-      : INSTRUCTIONS;
+  const instructions = isAstraModel(speakerModel) ? INSTRUCTIONS + BRITISH_ACCENT : INSTRUCTIONS;
 
   return new Promise((resolve, reject) => {
     let socket;

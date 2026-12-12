@@ -12,7 +12,7 @@ A mode where OpenWhispr re-arms recording after each completed transcription/sen
 
 **Soft pause**
 
-A spoken pause state entered with commands like `command pause`. Normal speech is discarded and readback is cancelled, but the app still listens so `command unpause` can be heard. This does not release the microphone.
+A spoken pause state entered with commands like `Clanker pause`. Normal speech is discarded and readback is cancelled, but the app still listens so `Clanker unpause` can be heard. This does not release the microphone.
 
 **Hard suspend**
 
@@ -35,7 +35,7 @@ Piper. Profiles do not configure the call, mixer buses, or send recipient.
 
 **Spoken target command**
 
-A command embedded in the transcript that changes or uses the auto-submit target, such as `command send to VS Code` or `command switch to Discord`.
+A command embedded in the transcript that changes or uses the auto-submit target, such as `Clanker send to VS Code` or `Clanker switch to Discord`.
 
 **Trailing command**
 
@@ -43,7 +43,7 @@ A spoken target command at the end of an utterance. The body before the command 
 
 **Prefix-anchored command**
 
-A command at the beginning of an utterance where the command needs parameters before the body. Current example: `command message <name> <body>`.
+A command at the beginning of an utterance where the command needs parameters before the body. Current example: `Clanker message <name> <body>`.
 
 **Auto-submit target**
 

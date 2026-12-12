@@ -622,7 +622,7 @@ test("speech during greeting cannot reach the target; busy command cancels avail
   f.service.submit(event());
   await until(() => finishGreeting);
   assert.equal(f.service.acceptTranscript("yes").consumed, true);
-  assert.equal(f.service.acceptTranscript("command busy").understood, true);
+  assert.equal(f.service.acceptTranscript("Clanker busy").understood, true);
   finishGreeting(false);
   await f.service.running;
   assert.equal(f.service.settings.mode, "message");

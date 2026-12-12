@@ -593,6 +593,12 @@
     }
   },
   "controlPanel": {
+    "startup": {
+      "project": "Projekt",
+      "previousFocus": "Fokus vor dem Start",
+      "focus": "Fokus beim Start",
+      "unavailable": "Nicht verfügbar"
+    },
     "updateRequiredByOrg": {
       "title": "Update erforderlich",
       "description": "Ihre Organisation erfordert OpenWhispr {{version}} oder neuer. Bitte aktualisieren Sie die App."
@@ -2231,7 +2237,7 @@
         "pressEnterAfterTargetPaste": "Nach gesprochenem Ziel-Einfügen senden drücken",
         "pressEnterAfterTargetPasteDescription": "Nach dem Einfügen die Eingabetaste drücken, wenn ein gesprochenes Ziel wie „An VS Code senden“ aktiv ist",
         "handsFreeSpokenCommands": "Freihändige Sprachbefehle",
-        "handsFreeSpokenCommandsDescription": "Nachgestellte Zielbefehle wie „Befehl an VS Code senden“ verarbeiten, ohne die Befehlswörter einzufügen",
+        "handsFreeSpokenCommandsDescription": "Nachgestellte Zielbefehle wie „Clanker send to VS Code“ verarbeiten, ohne die Befehlswörter einzufügen",
         "alwaysListeningDictation": "Immer zuhören",
         "alwaysListeningDictationDescription": "Diktat bereit halten, damit Sprache die Aufnahme startet und Headset-Stummschaltung oder Ruhe sie übernimmt",
         "spokenFeedback": "Gesprochenes Feedback",
@@ -2242,8 +2248,8 @@
         "questionReadbackDescription": "Neue Codex-Fragen und Auswahlmöglichkeiten über die Sprachvisualisierung vorlesen, auch wenn das Vorlesen abschließender Antworten ausgeschaltet ist.",
         "autoFocusQuestions": "Antwortfeld automatisch fokussieren",
         "autoFocusQuestionsDescription": "Nach dem Vorlesen einer Frage das überprüfte Codex-Antwortfeld fokussieren und die nächste gesprochene Antwort automatisch einfügen und senden.",
-        "spokenCommandPrefixRequired": "„Befehl“ vor nachgestellten Befehlen verlangen",
-        "spokenCommandPrefixRequiredDescription": "Nachgestellte Zielphrasen nur als Befehle behandeln, wenn sie mit „Befehl“ beginnen, z. B. „Befehl an VS Code senden\"",
+        "spokenCommandPrefixRequired": "„Clanker“ vor nachgestellten Befehlen verlangen",
+        "spokenCommandPrefixRequiredDescription": "Nachgestellte Zielphrasen nur als Befehle behandeln, wenn sie mit „Clanker“ beginnen, z. B. „Clanker send to VS Code“",
         "keepInClipboard": "Transkription in der Zwischenablage behalten",
         "keepInClipboardDescription": "Diktierten Text in der Zwischenablage behalten, damit Sie ihn bei Bedarf manuell einfügen können",
         "helperReadback": "Kurze Zusammenfassungen von Helfern",

@@ -58,6 +58,11 @@
     }
   }
   if(bridge) {
+    if(typeof bridge.onSpotify==='function') {
+      $('spotifyControl').hidden=false;
+      const off=bridge.onSpotify(spotifyEqualizer.receive);
+      addEventListener('pagehide',()=>off?.(),{once:true});
+    }
     const unsubscribe=bridge.onPlayback(packet=>void receiveLivePlayback(packet));
     const loadPlayback=()=>Promise.resolve(bridge.getPlayback()).then(receiveLivePlayback);
     void loadPlayback().catch(()=>{if(liveSequence<0){playbackState='sync-failed';showError('The OpenWhispr connection is unavailable.');}});

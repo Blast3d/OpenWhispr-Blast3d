@@ -31,6 +31,15 @@ test("Orchestrator target submits once, recovers question, and forwards the answ
   await target.poll();
   assert.equal(target.currentQuestion().text, "Which project?");
   assert.equal(emitted.filter(([type]) => type === "question").length, 1);
+  await assert.rejects(
+    target.answer("  Use skill plan " + "a".repeat(32) + ": Investigate this"),
+    /pending Orchestrator question/
+  );
+  assert.equal(
+    calls.some(({ route }) => route.endsWith("/answers")),
+    false
+  );
+  assert.equal(target.currentQuestion().text, "Which project?");
   await target.answer("OpenWhispr");
   assert.deepEqual(calls.find(({ route }) => route.endsWith("/answers")).body, {
     question_id: "question-1",

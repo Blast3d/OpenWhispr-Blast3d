@@ -6,7 +6,7 @@ Source integration: October 3, 2026. The original candidate used baseline
 guidance repairs are included in the current source. Final required-database
 tests, quality checks and renderer build pass; live UI delivery remains unverified.
 
-`command Cogo` binds one visible Cogo document/header and its Message composer
+`Clanker Cogo` binds one visible Cogo document/header and its Message composer
 and Send button in the existing ChatGPT desktop app. The legacy Relay command
 and title are also recognized. Ordinary Cogo dictation
 uses Windows UI Automation text entry. With the existing send setting disabled,

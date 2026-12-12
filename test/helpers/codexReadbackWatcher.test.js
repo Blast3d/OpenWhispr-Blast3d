@@ -86,6 +86,7 @@ function harness({ helpersEnabled = false, realDelivery = false } = {}) {
     os: { homedir: () => "synthetic-home" },
     path,
     "./debugLogger": { debug() {}, info() {}, warn() {} },
+    "./astraModels": require("../../src/helpers/astraModels"),
     "./completionQuestion": require("../../src/helpers/completionQuestion"),
     "./handsFreeSession": { handsFreeSession: session },
     "./windowBroadcast": realDelivery ? broadcaster.exports : {
@@ -172,6 +173,8 @@ test("only a fresh matching Astra turn on a verified parent session carries a mo
   // Sessions can start their first turn in the same second as the header.
   const header = sessionMeta({ id: "parent", source: "vscode", timestamp: new Date(HELPER_NOW - 4801).toISOString() });
   h.write(header, "model.jsonl");
+  h.append(start() + context("gpt-6.3-astra") + end(), "model.jsonl");
+  assert.equal(h.events.at(-1).speakerModel, "gpt-6.3-astra");
   h.append(start() + context("gpt-6.2-astra") + end(), "model.jsonl");
   assert.equal(h.events.at(-1).speakerModel, "gpt-6.2-astra");
   h.append(start() + context("gpt-6-astra") + end(), "model.jsonl");

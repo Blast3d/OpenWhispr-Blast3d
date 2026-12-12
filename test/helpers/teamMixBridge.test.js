@@ -4,6 +4,25 @@ const test = require("node:test");
 const TeamMixBridge = require("../../src/helpers/teamMixBridge");
 
 const ROOT = "C:\\Users\\tester\\Documents\\Agent-Orchestrator";
+test("workspace, worker activity and team settings follow the same installation override", () => {
+  const { OrchestratorActivityWatcher } = require("../../src/helpers/orchestratorActivityWatcher");
+  const WorkspaceService = require("../../src/helpers/workspaceService");
+  const key = "OPENWHISPR_RELAY_ORCHESTRATOR_ROOT";
+  const saved = process.env[key];
+  const customRoot = path.resolve("test", "alternative installation");
+  try {
+    process.env[key] = customRoot;
+    assert.equal(new WorkspaceService().root, customRoot);
+    assert.equal(new TeamMixBridge().root, customRoot);
+    assert.equal(new OrchestratorActivityWatcher().root, customRoot);
+    assert.equal(new TeamMixBridge({ root: ROOT }).root, ROOT);
+    assert.equal(new OrchestratorActivityWatcher({ root: ROOT }).root, path.resolve(ROOT));
+  } finally {
+    if (saved === undefined) delete process.env[key];
+    else process.env[key] = saved;
+  }
+});
+
 const SCRIPT = path.join(ROOT, "orchestrator.py");
 const BUNDLED = path.join(ROOT, "python", "python.exe");
 
@@ -73,14 +92,7 @@ test("get with runId lists runs then show --run path", async (t) => {
   const result = await mix.get("abc");
   assert.equal(result.success, true);
   assert.deepEqual(calls[0].args, [SCRIPT, "mix", "runs", "--json"]);
-  assert.deepEqual(calls[1].args, [
-    SCRIPT,
-    "mix",
-    "show",
-    "--json",
-    "--run",
-    LISTING.runs[0].path,
-  ]);
+  assert.deepEqual(calls[1].args, [SCRIPT, "mix", "show", "--json", "--run", LISTING.runs[0].path]);
 });
 
 test("runs uses mix runs --json", async (t) => {
@@ -140,12 +152,14 @@ test("unknown patch keys are rejected before spawn", async (t) => {
 });
 
 test("Python validates numeric shares and named tiers and its error reaches the caller", async (t) => {
-  const { mix, calls } = bridge(t, {stdout: JSON.stringify({ error: "Invalid mix from Python" })});
+  const { mix, calls } = bridge(t, {
+    stdout: JSON.stringify({ error: "Invalid mix from Python" }),
+  });
   for (const patch of [
-    {shares: {OpenAI: 40, Anthropic: 40, xAI: 15, Google: 15}},
-    {tiers: {OpenAI: "best", Anthropic: "fast", xAI: "balanced", Google: "best"}},
+    { shares: { OpenAI: 40, Anthropic: 40, xAI: 15, Google: 15 } },
+    { tiers: { OpenAI: "best", Anthropic: "fast", xAI: "balanced", Google: "best" } },
   ]) {
-    assert.deepEqual(await mix.save(patch), {success: false, error: "Invalid mix from Python"});
+    assert.deepEqual(await mix.save(patch), { success: false, error: "Invalid mix from Python" });
   }
   assert.equal(calls.length, 2);
 });
@@ -155,7 +169,10 @@ test("runId missing from listing fails without set", async (t) => {
   const result = await mix.save({ runId: "missing", preset: "balanced" });
   assert.equal(result.success, false);
   assert.match(result.error, /listed run/i);
-  assert.equal(calls.some((call) => call.args.includes("set")), false);
+  assert.equal(
+    calls.some((call) => call.args.includes("set")),
+    false
+  );
 });
 
 test("oversized output fails", async (t) => {
@@ -210,7 +227,12 @@ test("concurrent save calls run one at a time", async (t) => {
 test("non-JSON output from a real asynchronous callback is a failure, not a crash", async (t) => {
   const { mix } = bridge(t, {
     execFile: (python, args, opts, callback) => {
-      setImmediate(() => callback(Object.assign(new Error("exit 1"), { code: 1 }), "Traceback (most recent call last):"));
+      setImmediate(() =>
+        callback(
+          Object.assign(new Error("exit 1"), { code: 1 }),
+          "Traceback (most recent call last):"
+        )
+      );
     },
   });
   const result = await mix.get();
@@ -221,7 +243,9 @@ test("the CLI's own validation message reaches the panel", async (t) => {
   const { mix } = bridge(t, {
     execFile: (python, args, opts, callback) => {
       const reply = args.includes("runs") ? LISTING : { error: "Completed runs cannot be retuned" };
-      setImmediate(() => callback(args.includes("runs") ? null : new Error("exit 2"), JSON.stringify(reply)));
+      setImmediate(() =>
+        callback(args.includes("runs") ? null : new Error("exit 2"), JSON.stringify(reply))
+      );
     },
   });
   const result = await mix.save({ runId: "abc", preset: "code" });
@@ -234,7 +258,21 @@ test("a custom mix sends shares, and a named preset wins over shares", async (t)
   await mix.save({ runId: null, preset: null, shares });
   await mix.save({ preset: "code", shares: { OpenAI: 30, Anthropic: 40, xAI: 15, Google: 15 } });
   assert.deepEqual(calls[0].args.slice(1), [
-    "mix", "set", "--json", "--source", "visualizer", "--shares", "OpenAI=30,Anthropic=40,xAI=20,Google=10",
+    "mix",
+    "set",
+    "--json",
+    "--source",
+    "visualizer",
+    "--shares",
+    "OpenAI=30,Anthropic=40,xAI=20,Google=10",
   ]);
-  assert.deepEqual(calls[1].args.slice(1), ["mix", "set", "--json", "--source", "visualizer", "--preset", "code"]);
+  assert.deepEqual(calls[1].args.slice(1), [
+    "mix",
+    "set",
+    "--json",
+    "--source",
+    "visualizer",
+    "--preset",
+    "code",
+  ]);
 });

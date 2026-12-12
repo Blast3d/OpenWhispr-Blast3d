@@ -27,6 +27,9 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
   let pendingFreshCheck;
   let deferFreshCheck = false;
   let activeSpeech;
+  let releaseStartupClaim;
+  let foreground = { text: "Hey Jacob, you're in VS Code Codex.", speakerKind: "codex" };
+  let foregroundReads = 0;
   let stops = 0;
   t.after(async () => {
     activeSpeech?.({ success: true, skipped: true });
@@ -34,8 +37,13 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
     delete globalThis.__completionPriorityAudio;
   });
   const api = {
-    getChannelStatus: async () => {
-      throw new Error("No startup announcement in this harness");
+    takeStartupGreeting: () =>
+      new Promise((resolve) => {
+        releaseStartupClaim = resolve;
+      }),
+    resolveStartupGreeting: async () => {
+      foregroundReads++;
+      return foreground;
     },
     updateCompletionContext: async () => ({}),
     canReadHandsFreeMessage: async () => true,
@@ -92,7 +100,7 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
         startRecording() { this.starts++; this.state.isRecording = true; return Promise.resolve(true); }
         cleanup() {}
       }`,
-      "/stores/settingsStore": `const settings = { audioProfile: 'away', handsFreeSpokenCommands: true, spokenFeedbackEnabled: true, alwaysListeningDictation: true, responseReadbackEnabled: true, discordReadbackEnabled: true, useLocalWhisper: false, snippets: [] }; export const getSettings = () => settings; export const useSettingsStore = { getState: () => settings, subscribe: () => () => {} };`,
+      "/stores/settingsStore": `const settings = { audioProfile: 'away', readbackVoiceProvider: 'openai', handsFreeSpokenCommands: true, spokenFeedbackEnabled: true, alwaysListeningDictation: true, responseReadbackEnabled: true, discordReadbackEnabled: true, useLocalWhisper: false, snippets: [] }; export const getSettings = () => settings; export const useSettingsStore = { getState: () => settings, subscribe: () => () => {} };`,
       "/stores/policyStore": `export const usePolicyStore = { getState: () => ({ status: 'unmanaged' }), subscribe: () => () => {} };`,
       "/utils/logger": `const noop = () => {}; export default { trace: noop, debug: noop, info: noop, warn: noop, error: noop, fatal: noop, logReasoning: noop };`,
       "react-i18next": `const translate = (key) => key; export const useTranslation = () => ({ t: translate });`,
@@ -106,6 +114,25 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
     return null;
   }
   await React.act(async () => root.render(React.createElement(Harness)));
+  await waitFor(() => releaseStartupClaim);
+  globalThis.__completionPriorityAudio.state.isRecording = true;
+  releaseStartupClaim(true);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(speech.length, 0, "the startup greeting must wait for current dictation");
+  assert.equal(foregroundReads, 0, "do not inspect focus while the greeting waits");
+  foreground = { text: "Hey Jacob, you're in Discord." };
+  globalThis.__completionPriorityAudio.state.isRecording = false;
+  await waitFor(() => speech.length === 1);
+  const startup = speech.shift();
+  assert.equal(startup.text, "Hey Jacob, you're in Discord.");
+  assert.equal(startup.options.speakerKind, undefined);
+  assert.equal(foregroundReads, 1);
+  assert.equal(startup.options.interrupt, false);
+  assert.equal(startup.options.readbackVoiceProvider, "openai");
+  assert.equal(startup.options.announcement, "startup");
+  assert.deepEqual(outcomes, []);
+  activeSpeech({ success: true });
+
   listeners.HandsFreeReadbackReady({ id: "first", text: "Ordinary long answer", kind: "codex" });
   listeners.HandsFreeReadbackReady({ id: "second", text: "Next answer", kind: "codex" });
   await waitFor(() => speech.length === 1);

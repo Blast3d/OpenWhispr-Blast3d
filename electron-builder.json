@@ -130,6 +130,7 @@
         "windows-key-listener*",
         "windows-mic-listener*",
         "windows-system-audio-helper*",
+        "spotify-spectrum.exe",
         "windows-text-monitor*",
         "windows-fast-paste*",
         "all-MiniLM-L6-v2/**/*",

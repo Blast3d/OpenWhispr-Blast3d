@@ -16,10 +16,10 @@ Work from the actual execution path before changing settings or code. The develo
 
 ## Diagnose the layer that failed
 
-- Spoken-command routing uses the raw/streaming transcript. Cleanup happens later, so a cleanup model cannot repair a missed `command` keyword in time to make it execute.
+- Spoken-command routing uses the raw/streaming transcript. Cleanup happens later, so a cleanup model cannot repair a missed `Clanker` keyword in time to make it execute.
 - For a missed command, compare the raw preview/transcript with the expected phrase before changing microphone or cleanup settings. Record demonstrated STT mishears as narrow aliases only when they are deliberate command phrases.
-- For an unsent dictation, distinguish successful paste from an actual Enter submission. Check the active target first with `command where am I`.
-- Normal target switches use `command switch to <target>`. Keep ordinary dictation from becoming a command unless it is deliberately prefixed.
+- For an unsent dictation, distinguish successful paste from an actual Enter submission. Check the active target first with `Clanker where am I`.
+- Normal target switches use `Clanker switch to <target>`. Keep ordinary dictation from becoming a command unless it is deliberately prefixed.
 
 ## Preserve safe routing
 
@@ -58,4 +58,4 @@ Preserve the dirty worktree. For a focused fix, run the affected Node tests, syn
 
 ## Known issue to revisit
 
-The command keyword can be missed by streaming STT even when spoken clearly. Improve recognition at the raw command-detection layer, with narrow aliases and regression cases; do not depend on post-transcription cleanup to recognize commands.
+The `Clanker` keyword can be missed by streaming STT even when spoken clearly. Improve recognition at the raw command-detection layer, with narrow aliases and regression cases; do not depend on post-transcription cleanup to recognize commands.

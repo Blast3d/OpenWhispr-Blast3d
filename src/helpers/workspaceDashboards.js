@@ -29,6 +29,11 @@ function isWorkspacePage(url, origin) {
   }
 }
 
+function matchesSelection(contents, selection, origin) {
+  const url = contents.getURL();
+  return isWorkspacePage(url, origin) && new URL(url).pathname === routes.get(selection.id);
+}
+
 class WorkspaceDashboards {
   constructor({
     windowManager,
@@ -146,6 +151,7 @@ class WorkspaceDashboards {
   updateViewHost() {
     const { owner, view } = this;
     if (!owner || !view || owner.isDestroyed()) return;
+    if (this.hiddenHost?.isDestroyed()) this.hiddenHost = null;
     if (process.platform === "win32" && (!owner.isVisible() || owner.isMinimized())) {
       const [width, height] = controlPanelContentSize(owner);
       if (!this.hiddenHost) {
@@ -161,15 +167,13 @@ class WorkspaceDashboards {
         });
         if (owner.contentView.children.includes(view)) owner.contentView.removeChildView(view);
         this.hiddenHost.contentView.addChildView(view);
-      } else if (!this.hiddenHost.isDestroyed() && width > 0 && height > 0) {
+      } else if (width > 0 && height > 0) {
         this.hiddenHost.setContentSize?.(width, height);
       }
     } else {
       if (this.hiddenHost) {
-        if (!this.hiddenHost.isDestroyed()) {
-          this.hiddenHost.contentView.removeChildView(view);
-          this.hiddenHost.destroy();
-        }
+        this.hiddenHost.contentView.removeChildView(view);
+        this.hiddenHost.destroy();
         owner.contentView.addChildView(view);
         this.hiddenHost = null;
       } else if (!owner.contentView.children.includes(view)) {
@@ -180,6 +184,7 @@ class WorkspaceDashboards {
 
   detach() {
     this.generation++;
+    this.loading = null;
     this.dockedView = null;
     this.documentReady = false;
     if (!this.view) return;
@@ -211,6 +216,7 @@ class WorkspaceDashboards {
       contents.isCrashed() ||
       contents.isLoadingMainFrame() ||
       !view.getVisible() ||
+      this.hiddenHost?.isDestroyed() ||
       !(this.hiddenHost || owner).contentView.children.includes(view) ||
       contents.mainFrame.origin !== this.origin ||
       !isWorkspacePage(contents.getURL(), this.origin)
@@ -244,6 +250,9 @@ class WorkspaceDashboards {
       return true;
     }
     if (
+      !owner ||
+      owner.isDestroyed() ||
+      owner.webContents.isDestroyed() ||
       !request ||
       !routes.has(request.id) ||
       !Array.isArray(request.bounds) ||
@@ -277,13 +286,21 @@ class WorkspaceDashboards {
     if (empty) return true;
     try {
       const origin = await this.service.origin();
-      if (generation !== this.generation || owner.isDestroyed()) return true;
-      if (!this.view || this.origin !== origin) {
+      if (generation !== this.generation || owner.isDestroyed() || owner.webContents.isDestroyed())
+        return true;
+      // A restarted service can reuse the port with a different page token.
+      if (
+        !this.view ||
+        this.view.webContents.isDestroyed() ||
+        this.origin !== origin ||
+        this.instanceId !== this.service.instanceId
+      ) {
         if (this.view) {
           this.detach();
           generation = this.generation;
         }
         this.origin = origin;
+        this.instanceId = this.service.instanceId;
         this.owner = owner;
         const view = this.createView();
         this.view = view;
@@ -304,6 +321,7 @@ class WorkspaceDashboards {
           if (this.view !== view) return;
           this.dockedView = null;
           committed = status >= 200 && status < 400;
+          if (!committed) this.page = null;
           this.documentReady = committed;
         });
         // A policy-blocked navigation stops without committing another
@@ -311,19 +329,18 @@ class WorkspaceDashboards {
         wc.on("did-stop-loading", () => {
           if (this.view === view) this.documentReady = committed;
         });
-        wc.on("did-fail-load", (_event, code, _message, _url, mainFrame) => {
-          if (this.view === view && mainFrame && code !== -3) {
-            committed = false;
-            this.documentReady = false;
-          }
-        });
-        wc.on("render-process-gone", () => {
+        const invalidatePage = () => {
           if (this.view === view) {
             committed = false;
+            this.page = null;
             this.dockedView = null;
             this.documentReady = false;
           }
+        };
+        wc.on("did-fail-load", (_event, code, _message, _url, mainFrame) => {
+          if (mainFrame && code !== -3) invalidatePage();
         });
+        wc.on("render-process-gone", invalidatePage);
         // The hidden native child needs its renderer compositor awake after
         // each page load, including reloads initiated inside the dashboard.
         wc.on("did-finish-load", () => {
@@ -354,7 +371,7 @@ class WorkspaceDashboards {
           }
         }
         this.updateViewHost();
-      }
+      } else if (this.hiddenHost?.isDestroyed()) this.updateViewHost();
       const theme = request.theme === "dark" ? "dark" : "light";
       if (this.theme !== theme) {
         this.theme = theme;
@@ -365,13 +382,24 @@ class WorkspaceDashboards {
       }
       this.view.setBounds(bounds);
       this.view.setVisible(!request.hidden);
-      if (this.page !== request.id) {
+      const contents = this.view.webContents;
+      if (
+        this.page !== request.id ||
+        (selection && !this.loading && !matchesSelection(contents, selection, origin))
+      ) {
         this.page = request.id;
-        await this.view.webContents.loadURL(origin + routes.get(request.id));
+        this.loading = contents.loadURL(origin + routes.get(request.id));
+      }
+      // A resize supersedes the previous sync, but still depends on its navigation.
+      if (this.loading) {
+        await this.loading;
+        if (generation !== this.generation) return true;
+        this.loading = null;
+        if (!this.documentReady) throw new Error("Workspace page did not load");
       }
       if (selection && !request.hidden) {
         const layer = this.getDockedView(owner);
-        if (layer && new URL(layer.contents.getURL()).pathname === routes.get(selection.id)) {
+        if (layer && matchesSelection(layer.contents, selection, origin)) {
           this.finishSelection(selection);
         }
       }

@@ -7,31 +7,57 @@ const SERVICE = "orchestrator-unified-workspace";
 
 class WorkspaceService {
   constructor({ root = orchestratorRoot(), pidFile } = {}) {
-    this.root = root;
+    this.root = path.resolve(root);
     this.pidFile = pidFile;
     this.child = null;
-    this.ready = null;
+    this.state = null;
+    this.connecting = null;
     this.stopping = false;
   }
 
   async origin() {
     if (this.stopping) throw new Error("Workspace is shutting down");
-    if (!this.ready) this.ready = this.start();
-    const state = await this.ready;
-    if (!state.owned) {
-      try {
-        const reply = await fetch(state.origin + "/health", {
-          redirect: "error",
-          signal: AbortSignal.timeout(1500),
-        });
-        const health = await reply.json();
-        if (health.service !== SERVICE || health.instance_id !== state.instance_id)
-          throw new Error();
-      } catch {
-        this.ready = null;
-        throw new Error("The shared workspace closed");
-      }
+    // Layout changes can arrive in bursts. Share the probe and any replacement launch.
+    this.connecting ??= this.connect().finally(() => {
+      this.connecting = null;
+    });
+    return this.connecting;
+  }
+
+  get instanceId() {
+    return this.state?.instance_id;
+  }
+
+  async healthy(state) {
+    try {
+      const reply = await fetch(state.origin + "/health", {
+        redirect: "error",
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!reply.ok) return false;
+      const health = await reply.json();
+      return (
+        health.service === SERVICE &&
+        health.version === 1 &&
+        health.instance_id === state.instance_id
+      );
+    } catch {
+      return false;
     }
+  }
+
+  async connect() {
+    // An owned service signals its lifetime through the child process. A shared
+    // service can disappear independently, so let Python rediscover it once.
+    if (this.state && !this.state.owned && !(await this.healthy(this.state))) this.state = null;
+    if (this.stopping) throw new Error("Workspace is shutting down");
+    if (this.state) return this.state.origin;
+    const state = await this.start();
+    if (!state.owned && !(await this.healthy(state)))
+      throw new Error("The shared workspace closed");
+    if (this.stopping) throw new Error("Workspace is shutting down");
+    if (state.owned && state.pid !== this.child?.pid) throw new Error("The workspace closed");
+    this.state = state;
     return state.origin;
   }
 
@@ -78,10 +104,13 @@ class WorkspaceService {
             value.service !== SERVICE ||
             value.version !== 1 ||
             typeof value.owned !== "boolean" ||
-            !/^[0-9a-f]{32}$/.test(value.instance_id) ||
+            !Number.isSafeInteger(value.pid) ||
+            value.pid < 1 ||
+            typeof value.instance_id !== "string" ||
+            !/^[0-9a-f]{32,128}$/.test(value.instance_id) ||
             url.protocol !== "http:" ||
             url.hostname !== "127.0.0.1" ||
-            !url.port ||
+            !Number(url.port) ||
             url.origin !== value.origin ||
             (value.owned && value.pid !== child.pid)
           )
@@ -98,7 +127,7 @@ class WorkspaceService {
         if (this.child === child) {
           this.child = null;
           this.pidFile?.clear("workspace");
-          if (!state || state.owned) this.ready = null;
+          if (state?.owned) this.state = null;
         }
         if (!state) reject(new Error("Workspace closed before it was ready"));
       });
@@ -107,7 +136,7 @@ class WorkspaceService {
 
   async stop() {
     this.stopping = true;
-    this.ready = null;
+    this.state = null;
     const child = this.child;
     if (!child) return;
     await new Promise((resolve) => {

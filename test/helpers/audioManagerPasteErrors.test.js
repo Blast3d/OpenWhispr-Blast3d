@@ -23,7 +23,7 @@ function setup(pasteText) {
 test("held question paste preserves recovery instructions without blaming permissions or retrying", async () => {
   let calls = 0;
   const message =
-    "Question answer routing needs to be selected again. Say command answer question to retry, or command switch to Codex to resume normal chat. Your text is on the clipboard.";
+    "Question answer routing needs to be selected again. Say Clanker answer question to retry, or Clanker switch to Codex to resume normal chat. Your text is on the clipboard.";
   const { manager, notices, warnings } = setup(async () => {
     calls++;
     throw new Error(message);

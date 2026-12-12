@@ -17,7 +17,7 @@ const toggleIconClass =
 interface ControlPanelTopBarProps {
   title: string;
   sidebarCollapsed: boolean;
-  onToggleSidebar: () => void;
+  onToggleSidebar: (fromPointer: boolean) => void;
   onToggleMouseEnter?: () => void;
   onToggleMouseLeave?: () => void;
   onOpenSearch: () => void;
@@ -50,11 +50,12 @@ export default function ControlPanelTopBar({
     <header
       className={cn(
         // The trailing column never shrinks past its actions and window controls.
-        "grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,340px)_minmax(max-content,1fr)] items-center gap-4 border-b border-border px-3 dark:border-white/10",
+        "ow-topbar grid h-12 shrink-0 items-center border-b border-border px-3",
+        isSidePanelLayout && "ow-topbar-side",
         // Eased with the sidebar spacer so the toggle glides instead of jumping when the
         // clearance switches; a jump would drag it back under the cursor and re-trigger peek.
         "transition-[padding] duration-300 ease-out",
-        clearTrafficLights && "ltr:ps-[76px]"
+        clearTrafficLights && "ow-mac-inset ltr:ps-[76px]"
       )}
       style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
     >
@@ -75,9 +76,11 @@ export default function ControlPanelTopBar({
           <>
             <button
               type="button"
-              onClick={onToggleSidebar}
+              onClick={(event) => onToggleSidebar(event.detail > 0)}
               onMouseEnter={onToggleMouseEnter}
               onMouseLeave={onToggleMouseLeave}
+              aria-controls="panel-sidebar"
+              aria-expanded={!sidebarCollapsed}
               aria-label={sidebarCollapsed ? t("sidebar.expand") : t("sidebar.collapse")}
               data-no-window-drag=""
               style={noDragStyle}
@@ -112,14 +115,14 @@ export default function ControlPanelTopBar({
           </span>
           <kbd
             dir="ltr"
-            className="shrink-0 rounded-full bg-foreground/6 px-1.5 py-px font-sans text-[10px] font-medium text-muted-foreground/70 dark:bg-white/8"
+            className="shrink-0 rounded-full bg-foreground/6 px-1.5 py-px font-sans text-[10px] font-medium text-muted-foreground dark:bg-white/8"
           >
             {platform === "darwin" ? "⌘ + K" : "Ctrl + K"}
           </kbd>
         </button>
       )}
 
-      <div className="col-start-3 flex items-center gap-2">
+      <div className="ow-topbar-actions col-start-3 flex items-center gap-2">
         {!isSidePanelLayout && actions && (
           <div
             data-no-window-drag=""

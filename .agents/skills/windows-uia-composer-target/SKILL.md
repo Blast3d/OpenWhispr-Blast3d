@@ -12,7 +12,7 @@ Trace the affected targeting path through the actual implementation files:
 - `src/helpers/ipcHandlers.js`
 
 ## Establish Target Before Changing Anything
-- Use `command where am I` as the non-destructive diagnostic check.
+- Use `Clanker where am I` as the non-destructive diagnostic check.
 - Record the intended application and composer alongside the observed foreground/UIA target.
 - Never treat a matching top-level window alone as proof that focus sits inside the chat composer.
 

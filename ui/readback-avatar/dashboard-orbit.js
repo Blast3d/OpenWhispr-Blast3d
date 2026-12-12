@@ -16,12 +16,14 @@
     function layout() {
       viewport=panel.getBoundingClientRect();
       const {width,height}=viewport;
-      const cardWidth=width<700?clamp((width-56)/2,116,156):168;
+      const cardWidth=width<600?2*Math.floor(clamp((width-60)/4,63,78)):192;
       panel.style.setProperty('--dashboard-width',cardWidth+'px');
       const rows=Math.ceil(cards.length/2);
       const rowGaps=Math.max(1,rows-1);
       const top=172,bottom=height-206;
-      fallback=width<310||height<600||bottom-top-16<rowGaps*62;
+      // Reserve the subtitle area and enough space for two visible lines plus
+      // a focus ring, even with an active transcript beside the gallery.
+      fallback=width<310||height<600||bottom-top-16<rowGaps*76;
       panel.classList.toggle('dashboard-orbit',!fallback);
       layoutDirty=false;
       if(fallback)return;
@@ -29,11 +31,12 @@
       center=project(world.clone());
       const edge=project(world.clone().add(new THREE.Vector3(1.35*speaker.root.scale.x,0,0)));
       radius=Math.max(70,Math.abs(edge.x-center.x));
-      const compact=width<900||height<650;
+      const compact=width<950||height<700;
       const angleStep=2*Math.PI/cards.length;
-      const rx=Math.min(width/2-cardWidth/2-20,Math.max((cardWidth+12)/Math.sin(angleStep),radius*1.18+42));
-      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(rowGaps*32,radius*1.05+28));
-      const cx=clamp(center.x,rx+cardWidth/2+16,width-rx-cardWidth/2-16);
+      const margin=width<600?14:20;
+      const rx=Math.min(width/2-cardWidth/2-margin,Math.max((cardWidth+16)/Math.sin(angleStep),radius*1.18+42));
+      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(rowGaps*38,radius*1.05+28));
+      const cx=clamp(center.x,rx+cardWidth/2+margin,width-rx-cardWidth/2-margin);
       const cy=clamp(center.y,top+ry,bottom-ry);
       cards.forEach((card,i)=>{
         let x,y;
@@ -45,7 +48,7 @@
           const angle=-Math.PI/2+i*Math.PI*2/cards.length;
           x=Math.cos(angle)*rx;y=Math.sin(angle)*ry;
         }
-        card.target={x:cx+x,y:cy+y,scale:1,tiltX:0,tiltY:0,opacity:1};
+        card.target={x:Math.round(cx+x),y:Math.round(cy+y),scale:1,tiltX:0,tiltY:0,opacity:1};
       });
     }
     function findAnchors() {

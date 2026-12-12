@@ -1,6 +1,6 @@
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
+const { orchestratorRoot } = require("./relayTarget");
 const path = require("node:path");
 
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -41,7 +41,7 @@ function isPlainObject(value) {
 
 class TeamMixBridge {
   constructor(options = {}) {
-    this.root = options.root || path.join(os.homedir(), "Documents", "Agent-Orchestrator");
+    this.root = options.root || orchestratorRoot();
     this.execFile = options.execFile || execFile;
     this.existsSync = options.existsSync || fs.existsSync;
     this.logger = options.logger || { warn() {} };
@@ -156,10 +156,13 @@ class TeamMixBridge {
     if (!isPlainObject(shares)) {
       throw new Error(ERRORS.shares);
     }
-    return Object.entries(shares).map(([family, value]) => {
-      if (!IDENTIFIER.test(family) || !Number.isSafeInteger(value)) throw new Error(ERRORS.shares);
-      return family + "=" + value;
-    }).join(",");
+    return Object.entries(shares)
+      .map(([family, value]) => {
+        if (!IDENTIFIER.test(family) || !Number.isSafeInteger(value))
+          throw new Error(ERRORS.shares);
+        return family + "=" + value;
+      })
+      .join(",");
   }
 
   formatTiers(tiers) {

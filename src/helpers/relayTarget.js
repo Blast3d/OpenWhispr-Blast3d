@@ -418,7 +418,7 @@ class RelayTarget {
   }
 
   // A Relay question never captures dictation on its own: the user first says
-  // "command answer the question", which reads it again and arms the next utterance.
+  // "Clanker answer the question", which reads it again and arms the next utterance.
   answerableQuestion() {
     const question = this.currentQuestion();
     return question?.armed ? question : null;

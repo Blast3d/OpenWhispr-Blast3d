@@ -428,8 +428,8 @@ class CompletionNotifications {
       .replace(/[.,:!?]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-    if (["command busy", "command message only", "command notifications off"].includes(command)) {
-      this.configure({ mode: command === "command notifications off" ? "off" : "message" });
+    if (["clanker busy", "clanker message only", "clanker notifications off"].includes(command)) {
+      this.configure({ mode: command === "clanker notifications off" ? "off" : "message" });
       return { consumed: true, understood: true };
     }
     const answer = availabilityReply(text);

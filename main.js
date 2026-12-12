@@ -1012,6 +1012,8 @@ async function startApp() {
 
   // Phase 1: Core managers + IPC handlers before windows
   initializeCoreManagers();
+  const launchedHidden = wasLaunchedAtLoginHidden();
+  ipcHandlers.startupGreetingPending = !launchedHidden;
   await environmentManager.init();
   // After any upgrade the GPU gets one fresh attempt: clear the remembered
   // failure before the whisper pre-warm below resolves its GPU backend.
@@ -1117,9 +1119,12 @@ async function startApp() {
   // Create windows FIRST so the user sees UI as soon as possible.
   // A login launch goes to the tray whatever the preference says: the user asked
   // the OS to start us, not to put a window in front of them at every login.
-  const launchedHidden = wasLaunchedAtLoginHidden();
   const startMinimized = environmentManager.getStartMinimized() || launchedHidden;
   if (debugLogger) debugLogger.info("Start minimized", { enabled: startMinimized, launchedHidden });
+  if (!launchedHidden && process.platform === "win32") {
+    // The Control Panel can take focus as it opens. Keep the preceding desktop context.
+    ipcHandlers.startupLaunchFocus = await clipboardManager.detectStartupForeground().catch(() => null);
+  }
   await windowManager.createMainWindow();
   // The activation mode was cached before the hotkey was registered, so a saved
   // Hold could not be checked against its key until now.

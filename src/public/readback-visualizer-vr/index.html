@@ -186,6 +186,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   body:has(#status[data-state="idle"]) .hud.bottom{display:none;}
   .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
   .rail[hidden]{display:none!important;}
+  #spotifyControl[hidden]{display:none;}
   .controls-toggle{position:fixed;z-index:6;right:18px;bottom:16px;background:rgba(5,12,18,.85);border-color:color-mix(in srgb,var(--accent) 35%,var(--rule));border-radius:999px;padding:9px 15px;color:var(--accent);}
   .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:90px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
   .activity-panel{position:relative;flex:1 0 150px;min-height:150px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
@@ -233,29 +234,60 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   :is(.antigravity-panel,.grok-panel) :is(select,button){background:var(--feed-bg);border-color:color-mix(in srgb,var(--feed) 30%,transparent);color:var(--feed-ink);}
   #settingsStatus{font-size:11px;color:#f3c887;margin:0;}
   @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;overflow-x:auto;}.activity-panel{flex:1 0 240px;min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
-  .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;max-width:calc(100vw - 32px);border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
+  .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;width:max-content;max-width:calc(100vw - 24px);overflow:auto;scrollbar-width:thin;white-space:nowrap;border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
   .workspace-tabs button{border:0;border-radius:999px;padding:9px 18px;background:transparent;color:#9bb6c9;font:500 12px 'JetBrains Mono',Consolas,monospace;cursor:pointer;}
   .workspace-tabs button[aria-pressed="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
   .workspace-tabs button:hover{color:#e7f5ff;}
-  .workspace-tabs button:focus-visible,.dashboard-card:focus-visible{outline:2px solid #87cefa;outline-offset:3px;}
-  .dashboards-workspace{position:fixed;z-index:6;inset:0;pointer-events:none;--dashboard-width:168px;}
+  .workspace-tabs button:focus-visible,.dashboard-card:focus-visible{outline:3px solid #a9dcff;outline-offset:3px;}
+  .dashboards-workspace{position:fixed;z-index:6;inset:0;pointer-events:none;--dashboard-width:192px;container:gallery / size;}
   .dashboards-workspace[hidden]{display:none;}
-  .dashboard-heading{position:absolute;top:80px;left:18px;right:18px;text-align:center;}
-  .dashboard-heading h1{font:500 12px 'JetBrains Mono',Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:0 0 7px;}
-  .dashboard-heading p{color:#91afc3;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;}
-  .dashboard-grid{position:absolute;top:142px;bottom:190px;left:50%;transform:translateX(-50%);width:min(580px,calc(100% - 36px));overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:12px;padding:6px;pointer-events:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
-  .dashboard-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;text-align:left;min-width:0;min-height:58px;padding:11px 16px;border:1px solid color-mix(in srgb,var(--accent) 42%,#153044);border-radius:16px;background:linear-gradient(140deg,#102b32ed,#07151ef5);color:#c4d8e5;box-shadow:0 8px 25px #0005,inset 0 1px 0 #c6ffe01a,0 0 20px color-mix(in srgb,var(--accent) 8%,transparent);backdrop-filter:blur(12px);cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s;}
-  .dashboard-card::after{content:'↗';position:absolute;right:13px;top:11px;color:var(--accent);font:14px 'IBM Plex Sans',system-ui,sans-serif;opacity:.65;}
+  .dashboard-heading{position:absolute;top:76px;left:50%;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 24px);text-shadow:0 1px 4px #000;}
+  .dashboard-heading h1{font:600 18px/1.3 'IBM Plex Sans',system-ui,sans-serif;letter-spacing:-.02em;color:#ecf7ff;margin:0 0 4px;}
+  .dashboard-heading p{color:#b7cfe0;font:13px/1.45 'IBM Plex Sans',system-ui,sans-serif;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+  .dashboard-grid{position:absolute;top:138px;bottom:68px;left:50%;transform:translateX(-50%);width:min(580px,calc(100% - 24px));overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:10px;padding:7px;pointer-events:auto;scrollbar-width:thin;scrollbar-color:#6383a1 transparent;overscroll-behavior:contain;}
+  .dashboard-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;min-width:0;min-height:66px;padding:10px 14px;border:1px solid color-mix(in srgb,var(--accent) 37%,#254458);border-radius:15px;background:linear-gradient(128deg,#102b36f7,#091723f7);color:#c4d8e5;box-shadow:0 6px 18px #0006,inset 0 1px 0 #c6ffe01a;backdrop-filter:blur(10px);cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s;}
+  .dashboard-card::after{content:'→';position:absolute;right:13px;top:11px;color:var(--accent);font:600 16px/1 'IBM Plex Sans',system-ui,sans-serif;}
+  .dashboard-card[data-workspace-dashboard="boise-drone-map"]::after{content:'↗';}
+  .dashboard-card[aria-busy=true]::after{content:'…';}
   .dashboard-card:hover,.dashboard-card:focus-visible{border-color:var(--accent);background:linear-gradient(140deg,#193b3eed,#0b2130f5);box-shadow:0 10px 30px #0006,0 0 24px color-mix(in srgb,var(--accent) 18%,transparent),inset 0 1px 0 #c6ffe033;}
-  .dashboard-card:disabled{opacity:.6;cursor:default;}
-  .dashboard-name{color:#d8edfb;font:500 12px 'JetBrains Mono',Consolas,monospace;padding-right:12px;}
+  .dashboard-card:disabled{cursor:default;border-color:#557185;}
+  .dashboard-card:disabled::after{color:#8ca8b7;}
+  .dashboard-card[aria-busy=true]{border-color:var(--accent);cursor:progress;}
+  .dashboard-name{color:#edf7ff;font:650 15px/1.25 'IBM Plex Sans',system-ui,sans-serif;letter-spacing:-.01em;padding-right:17px;}
   .dashboard-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
-  .dashboard-action{color:#91afc3;font:500 10px 'JetBrains Mono',Consolas,monospace;}
+  .dashboard-action{color:#bcd3e3;font:400 13px/1.3 'IBM Plex Sans',system-ui,sans-serif;}
+  .dashboard-card[aria-busy=true] .dashboard-action{color:var(--accent);}
+  .dashboard-card[data-reading=ready] .dashboard-action{color:var(--accent);font-variant-numeric:tabular-nums;}
+  .dashboard-card[data-reading=missing] .dashboard-action{color:#adbecc;}
+  #workerTargets{position:fixed;inset:0;pointer-events:none;z-index:1;}
+  .worker-target{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;padding:0;cursor:pointer;border:1px dashed transparent;border-radius:50%;background:none;}
+  .worker-target:is(:hover,:focus-visible,[aria-expanded=true]){outline:0;border-color:var(--worker-color);box-shadow:0 0 12px #bceaff44;}
+  .worker-target:is(:hover,:focus-visible)::after{content:attr(data-name);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);width:max-content;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#05141eed;color:var(--worker-color);padding:4px 7px;border-radius:7px;font:12px system-ui;}
+  #workerList,#workerDetail{position:fixed;top:18px;right:18px;z-index:6;box-sizing:border-box;color:#d4e8f5;border-radius:20px;border:1px solid #47859c77;background:#07131ff5;font:13px/1.5 system-ui,sans-serif;}
+  #workerList{padding:7px 13px;cursor:pointer;}
+  #workerDetail{width:min(322px,calc(100vw - 32px));top:74px;max-height:calc(100dvh - 162px);padding:15px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;box-shadow:0 8px 38px #0009;}
+  #workerDetail h2{font:650 17px/1.3 system-ui;margin:0 30px 3px 0;color:#eef9ff;}
+  #workerDetail p{margin:0;color:#afc7d7;}
+  #workerDetail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 13px;margin:14px 0;}
+  #workerDetail dt{color:#97b9cc;}
+  #workerDetail dd{margin:0;}
+  #workerDetail button{background:#132f43;border:1px solid #538ba255;color:#cfebfa;padding:5px 10px;font:inherit;border-radius:10px;cursor:pointer;}
+  #workerDetail button:disabled{opacity:.45;cursor:default;}
+  #workerClose{position:absolute;right:12px;top:12px;}
+  #workerDetail footer{display:flex;align-items:center;justify-content:space-between;gap:6px;}
+  #workerList:focus-visible,#workerDetail button:focus-visible{outline:2px solid #a9dcff;outline-offset:2px;}
+  #workerDetail[hidden],#workerList[hidden],.dashboards-open :is(#workerTargets,#workerList,#workerDetail){display:none;}
+  @media(max-width:640px){#workerList{top:68px;right:16px;padding:4px 10px;}#workerDetail{top:105px;right:16px;max-height:calc(100dvh - 195px);}html:not(.dashboards-open):has(#workerList:not([hidden])) .activity-panels{top:106px;}}
+  @media(forced-colors:active){.worker-target:is(:hover,:focus-visible,[aria-expanded=true]){outline:2px solid Highlight;}}
   .dashboard-orbit .dashboard-grid{inset:0;width:auto;transform:none;overflow:visible;display:block;padding:0;pointer-events:none;perspective:1000px;}
   .dashboard-orbit .dashboard-card{position:absolute;left:0;top:0;width:var(--dashboard-width);pointer-events:none;will-change:transform,opacity;}
   .dashboard-orbit[data-phase="open"] .dashboard-card{pointer-events:auto;will-change:auto;}
   #dashboardStatus{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 36px);width:max-content;color:#b7cfe0;background:#07151ef2;border:1px solid #62b8f244;border-radius:10px;padding:9px 14px;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;text-align:center;}
   #dashboardStatus:empty{display:none;}
+  #dashboardStatus:not(:empty){bottom:8px;max-height:56px;overflow:auto;pointer-events:auto;overflow-wrap:anywhere;}
+  .dashboards-workspace:not(.dashboard-orbit) .dashboard-heading{padding:6px 14px;border-radius:12px;background:#07151ef2;top:70px;}
+  body:has(#status:not([data-state="idle"])) .dashboards-workspace:not(.dashboard-orbit) .dashboard-grid{bottom:min(178px,36cqh);}
+  body:has(#status[data-state="idle"]) .dashboards-workspace:not(.dashboard-orbit) #dashboardStatus:empty+.dashboard-grid{bottom:12px;}
   .dashboards-open .rail,.dashboards-open .controls-toggle{visibility:hidden;pointer-events:none;}
   .dashboards-open:has(.activity-panel:not([hidden]) .activity-entry){--dashboard-text-gutter:clamp(190px,30vw,350px);}
   .dashboards-open .dashboards-workspace{left:var(--dashboard-text-gutter,0px);top:var(--dashboard-text-band,0px);}
@@ -270,9 +302,59 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   }
   .activity-panels{top:max(8vh,78px);}
   @media(max-width:979px){.activity-panels{top:82px;}}
-  @media(max-width:600px){.dashboard-card{padding:10px 12px;}.dashboard-name{font-size:11px;}.dashboard-action{font-size:9px;}.dashboard-card::after{right:10px;font-size:12px;}.workspace-tabs button{padding:8px 15px;}}
-  @media(max-width:309px){.dashboard-grid{grid-template-columns:1fr;}}
-  @media(max-height:479px){.dashboard-heading{display:none;}.dashboard-grid{top:82px;bottom:70px;}}
+  @media(max-width:600px){.workspace-tabs button{padding:8px 15px;}}
+  @media(max-width:360px){.workspace-tabs button{padding:8px 9px;font-size:11px;}}
+  @container gallery (max-width:600px){
+    .dashboard-card{padding:9px 11px;min-height:62px;}
+    .dashboard-name{font-size:14px;}.dashboard-action{font-size:12px;}
+    .dashboard-card::after{right:10px;top:12px;font-size:14px;}
+  }
+  @container gallery (max-width:359px){
+    .dashboard-card{padding:7px 9px;}.dashboard-name{font-size:13px;padding-right:0;}
+    .dashboard-card::after{display:none;}.dashboard-action{font-size:11.5px;}
+  }
+  @container gallery (max-width:309px){.dashboard-grid{grid-template-columns:1fr;}}
+  @container gallery (max-height:600px){
+    .dashboard-grid{gap:6px;}
+    .dashboard-card{padding-block:8px;min-height:58px;}
+  }
+  @container gallery (max-height:479px){.dashboard-heading{display:none;}.dashboard-grid{top:72px;bottom:68px;}}
+  @container gallery (max-height:410px){.dashboard-card{min-height:52px;gap:2px;padding-block:6px;}}
+  @media(prefers-reduced-motion:reduce){.dashboard-card{transition:none;}}
+  @media(forced-colors:active){.dashboard-card{border:1px solid ButtonText;}.dashboard-card:focus-visible{outline-color:Highlight;}}
+    .workspace-tabs #commandsButton {cursor:pointer;}
+  @media(max-width:510px){.workspace-tabs button{padding:8px 9px;font-size:11px;}}
+  @media(max-width:375px){.workspace-tabs button{padding:7px 5px;font-size:10px;}}
+  #voiceCommands {
+    position:fixed;inset:0;margin:auto;padding:0;width:min(860px,94vw);max-width:94vw;
+    height:min(760px,88dvh);max-height:92dvh;border:1px solid #31535a;border-radius:20px;
+    background:#071219;color:#e8f6fa;box-shadow:0 20px 80px #000b;overflow:hidden;
+    font:14px/1.45 system-ui,sans-serif;color-scheme:dark;
+  }
+  #voiceCommands[open] {display:flex;flex-direction:column;}
+  #voiceCommands::backdrop {background:#02090db8;}
+  #voiceCommands .command-head,#voiceCommands .command-tools {
+    display:flex;align-items:center;justify-content:space-between;gap:14px;padding:20px 24px 0;
+  }
+  #voiceCommands h2 {font:600 22px/1.25 system-ui,sans-serif;letter-spacing:-.02em;color:#edfff7;text-transform:none;margin:0;}
+  #voiceCommands p {color:#a4b8c6;margin:4px 0 0;font-size:13px;}
+  #voiceCommands button {border:1px solid #39505b;border-radius:50%;color:#d0e5ef;background:#10212b;font-size:23px;width:34px;height:34px;cursor:pointer;flex:none;}
+  #voiceCommands .command-tools {padding:16px 24px;border-bottom:1px solid #233641;}
+  #voiceCommands input {width:100%;min-width:0;padding:9px 12px;background:#0e1e28;border:1px solid #314854;color:#ecfffa;border-radius:8px;font:inherit;}
+  #voiceCommands :focus-visible {outline:2px solid #72eeb4;outline-offset:2px;}
+  #commandCount {white-space:nowrap;font:12px 'JetBrains Mono',monospace;color:#96d2bf;}
+  #commandList {padding:0 24px 24px;overflow:auto;scrollbar-color:#2b5358 transparent;overscroll-behavior:contain;}
+  #commandList h3 {font:600 12px system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#66eeb1;margin:22px 0 8px;}
+  #commandList dl {margin:0;}
+  #commandList dl div {display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:14px;align-items:baseline;border-bottom:1px solid #172c36;padding:9px 0;}
+  #commandList dt {font:13px/1.5 'JetBrains Mono',Consolas,monospace;color:#e7fff2;overflow-wrap:anywhere;}
+  #commandList dd {margin:0;color:#acc3d1;font-size:13px;}
+  #commandList p {margin-bottom:6px;}
+  @media(max-width:690px){
+    #commandList dl div {grid-template-columns:1fr;gap:3px;}
+    #voiceCommands .command-head,#voiceCommands .command-tools,#commandList {padding-left:16px;padding-right:16px;}
+  }
+
 
   @font-face{font-family:'JetBrains Mono';src:url('./JetBrainsMono.woff2') format('woff2');font-weight:500;font-display:swap;}
   .rail .block:nth-child(2){display:none;}
@@ -281,14 +363,27 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 <div class="workspace-tabs" id="workspaceTabs" role="toolbar" aria-label="Visualizer view">
   <button type="button" id="visualizerTab" aria-pressed="true" tabindex="0">Visualizer</button>
   <button type="button" id="dashboardsTab" aria-pressed="false" aria-expanded="false" aria-controls="dashboardsWorkspace" tabindex="-1">Dashboards</button>
+  <button type="button" id="commandsButton" aria-haspopup="dialog" aria-controls="voiceCommands">Commands</button>
   <button type="button" id="openVR" hidden>Open VR</button>
 </div>
+<dialog id="voiceCommands" aria-labelledby="commandHeading">
+  <div class="command-head">
+    <div><h2 id="commandHeading">Voice commands</h2><p>Say “Clanker, hide commands” to close.</p></div>
+    <button type="button" id="closeCommands" aria-label="Close voice commands" autofocus>×</button>
+  </div>
+  <div class="command-tools">
+    <input type="search" id="commandSearch" aria-label="Find a voice command" placeholder="Find a command" autocomplete="off">
+    <span role="status" id="commandCount"></span>
+  </div>
+  <div class="command-body" id="commandList" tabindex="0"></div>
+</dialog>
 <p id="vrLaunchStatus" role="status" hidden style="position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:8;padding:7px 12px;border-radius:8px;background:#071b12ee;color:#c4e8d5;font:13px sans-serif"></p>
 <div class="wrap" id="visualizerWorkspace">
   
   <div class="studio">
     <div class="stage" id="stage">
       <canvas id="view" aria-label="Amorphous liquid globule made of swirling code characters"></canvas>
+      <div id="workerTargets" role="group" aria-label="Orbiting workers"></div>
       <p class="nogl" id="nogl" hidden>This preview needs WebGL. Open it in a desktop Chrome, Edge or Firefox window.</p>
       <div class="hud top"><div class="ident"><span class="nm" id="hudName">Vesper</span><span class="tc">Liquid code</span></div><div class="status" id="status" data-state="idle"><i></i><span id="statusText">Waiting for readback</span></div></div>
       <div class="hud bottom"><p class="caption" id="caption" aria-label="Speech subtitles"></p></div>
@@ -338,6 +433,7 @@ Claude Code</span><small>Silent</small></div>
         <label class="ctl" for="spikes"><span class="lab">Speech protrusions <output id="spikesOut">1.00×</output></span><input id="spikes" type="range" min="0" max="160" value="100"></label>
         <label class="ctl" for="size"><span class="lab">Code size <output id="sizeOut">1.00×</output></span><input id="size" type="range" min="65" max="150" value="100"></label>
         <label class="check"><input id="motion" type="checkbox" checked> Swirl and rotate</label>
+        <label class="check" id="spotifyControl" hidden><input id="spotify" type="checkbox" checked> Spotify equalizer</label>
       </section>
       <section class="block"><h2>Voice energy</h2><div class="meters" id="meters"></div></section>
       <p id="settingsStatus" role="status"></p>
@@ -352,20 +448,37 @@ Claude Code</span><small>Silent</small></div>
   </div>
   
 </div>
+<button type="button" id="workerList" aria-expanded="false" aria-controls="workerDetail" hidden>Workers</button>
+<section id="workerDetail" aria-labelledby="workerName" hidden>
+  <h2 id="workerName"></h2>
+  <button type="button" id="workerClose" aria-label="Close worker details">×</button>
+  <p id="workerStatus" role="status"></p>
+  <dl>
+    <dt>Task</dt><dd id="workerTask"></dd>
+    <dt>Model</dt><dd id="workerModel"></dd>
+    <dt>Elapsed</dt><dd id="workerElapsed"></dd>
+    <dt>Progress</dt><dd id="workerProgress"></dd>
+  </dl>
+  <footer>
+    <button type="button" id="workerPrev">Previous</button>
+    <span id="workerPosition"></span>
+    <button type="button" id="workerNext">Next</button>
+  </footer>
+</section>
 <section class="dashboards-workspace" id="dashboardsWorkspace" aria-labelledby="dashboardHeading" tabindex="-1" hidden inert>
-  <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboards</h1><p>Choose a dashboard · Esc to return</p></div>
+  <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboard shortcuts</h1><p id="dashboardContext">Choose Visualizer or press Esc to return.</p></div>
   <p id="dashboardStatus" role="status" aria-live="polite"></p>
   <div class="dashboard-grid">
-    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Memory" aria-label="Open Memory dashboard in OpenWhispr"><span class="dashboard-name">Memory</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in OpenWhispr"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in OpenWhispr"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in OpenWhispr"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in OpenWhispr"><span class="dashboard-name">Contributions</span><span class="dashboard-description">Who helped and the work kept in each project.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in OpenWhispr"><span class="dashboard-name">Experiments</span><span class="dashboard-description">Saved experiment results and comparisons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in OpenWhispr"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description">Voice controls, readback, and app settings.</span><span class="dashboard-action">Open dashboard ↗</span></button>
-    <button type="button" class="dashboard-card" id="teamMixCard" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix"><span class="dashboard-name">Team mix</span><span class="dashboard-description">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Open in workspace</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="boise-drone-map" data-dashboard-title="Boise Drone Map" aria-label="Open the Boise Drone Leads Command Center"><span class="dashboard-name">Boise Drone Map</span><span class="dashboard-description">Boise Drone Leads Command Center.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-brain" data-workspace-dashboard="brain" data-dashboard-title="Memory" aria-label="Open Memory dashboard in OpenWhispr"><span class="dashboard-name">Memory</span><span class="dashboard-description" id="shortcut-brain">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Find reviewed facts</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-orchestrator" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in OpenWhispr"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description" id="shortcut-orchestrator">Current work, runs, and worker activity.</span><span class="dashboard-action">Track active runs</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-usage" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in OpenWhispr"><span class="dashboard-name">Usage</span><span class="dashboard-description" id="shortcut-usage">Provider availability and saved usage readings.</span><span class="dashboard-action">Check allowances</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-tasks" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in OpenWhispr"><span class="dashboard-name">Tasks</span><span class="dashboard-description" id="shortcut-tasks">Task progress, results, and reviews.</span><span class="dashboard-action">Review task results</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-contributions" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in OpenWhispr"><span class="dashboard-name">Contributions</span><span class="dashboard-description" id="shortcut-contributions">Who helped and the work kept in each project.</span><span class="dashboard-action">See who helped</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-experiments" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in OpenWhispr"><span class="dashboard-name">Experiments</span><span class="dashboard-description" id="shortcut-experiments">Saved experiment results and comparisons.</span><span class="dashboard-action">Compare results</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-system-map" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in OpenWhispr"><span class="dashboard-name">System map</span><span class="dashboard-description" id="shortcut-system-map">How the workspace tools connect.</span><span class="dashboard-action">Explore connections</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-openwhispr" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description" id="shortcut-openwhispr">Voice controls, readback, and app settings.</span><span class="dashboard-action">Voice and settings</span></button>
+    <button type="button" class="dashboard-card" id="teamMixCard" aria-describedby="shortcut-team-mix" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix in OpenWhispr"><span class="dashboard-name">Team mix</span><span class="dashboard-description" id="shortcut-team-mix">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Set provider shares</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-boise-drone-map" data-workspace-dashboard="boise-drone-map" data-dashboard-title="Boise Drone Map" aria-label="Open Boise Drone Map in the browser"><span class="dashboard-name">Boise Drone Map</span><span class="dashboard-description" id="shortcut-boise-drone-map">Boise Drone Leads Command Center.</span><span class="dashboard-action">Open in browser</span></button>
   </div>
 </section>
 <script src="./three.min.js"></script>
@@ -377,8 +490,58 @@ Claude Code</span><small>Silent</small></div>
   const tabs = [element("visualizerTab"), element("dashboardsTab")];
   const dashboards = element("dashboardsWorkspace");
   const status = element("dashboardStatus");
+  const context = element("dashboardContext");
+  const help = context?.textContent;
   const bridge = window.openWhisprVisualizer;
   const opening = new Set();
+  const cards = new Map();
+  let refreshId = 0;
+  let refreshTimer;
+  const summaryAvailable = typeof bridge?.getMissionSummary === "function";
+  function updateLabel(id, value, detail) {
+    const card = cards.get(id);
+    if (!card || !card.enabled) return;
+    const { button, action, title, label } = card;
+    card.current = value || "Data unavailable";
+    if (!opening.has(id)) action.textContent = card.current;
+    button.dataset.reading = value ? "ready" : "missing";
+    button.title = [label, value, detail].filter(Boolean).join(" · ");
+    button.setAttribute("aria-label", [title, card.current, detail].filter(Boolean).join(". "));
+  }
+  function paintSummary(data) {
+    const counted = (n, text) => Number.isSafeInteger(n) && n >= 0 ? n + " " + text : "";
+    const { working, review, blocked, memories, questions, lowest, run, partial } = data || {};
+    if (context) context.textContent = run ? (partial ? "Partial run · " : "Run · ") + run : help;
+    const runLabel = partial ? "Task counts may be incomplete · " + run : run;
+    const total = (n, text) => counted(n, text) && (partial ? n + "+ " + text : counted(n, text));
+    updateLabel("brain", counted(memories, memories === 1 ? "memory" : "memories"), run);
+    updateLabel("orchestrator", total(working, "working"), runLabel);
+    updateLabel("openwhispr", counted(questions, questions === 1 ? "question" : "questions"), "Project voice inbox");
+    const attention = total(review, "to review");
+    const issue = total(blocked, "held");
+    const flagged = blocked ? total(review + blocked, "for attention") : attention;
+    updateLabel("tasks", flagged, [runLabel, attention, issue].filter(Boolean).join(" · "));
+    updateLabel("usage", Number.isFinite(lowest?.remaining) ? lowest.remaining.toFixed(1) + "% left · saved" : "",
+      lowest ? ["Lowest remaining", lowest.name, lowest.asOf ? "Saved " + lowest.asOf : "Reading time unknown"].join(" · ") : "");
+  }
+
+  function watchSummary() {
+    if (!summaryAvailable) return;
+    const ticket = ++refreshId;
+    clearTimeout(refreshTimer);
+    if (selected !== 1 || document.hidden) return;
+    if (context) context.textContent = help;
+    for (const id of ["brain", "orchestrator", "tasks", "usage", "openwhispr"]) updateLabel(id, "Checking…");
+    async function refresh() {
+      let data;
+      try { data = await bridge.getMissionSummary(); } catch { /* Link may be reconnecting. */ }
+      if (ticket !== refreshId) return;
+      paintSummary(data);
+      refreshTimer = setTimeout(refresh, 10000);
+    }
+    void refresh();
+  }
+  if (summaryAvailable) document.addEventListener("visibilitychange", watchSummary);
   let latestRequest = 0;
   let selected = 0;
   let sceneMenu;
@@ -405,6 +568,7 @@ Claude Code</span><small>Silent</small></div>
     dashboards.setAttribute("aria-hidden", String(!open));
     if (sceneMenu) sceneMenu.setOpen(open);
     else dashboards.hidden = !open;
+    watchSummary();
     if (focus) tabs[index].focus();
   }
 
@@ -438,7 +602,7 @@ Claude Code</span><small>Silent</small></div>
   window.addEventListener("keydown", escape);
   select(0);
 
-  if (!bridge) status.textContent = "Open this Visualizer from OpenWhispr to use these shortcuts.";
+  if (!bridge) status.textContent = "Preview only. Open the Visualizer in OpenWhispr to use these shortcuts.";
   else if (typeof bridge.openWorkspaceDashboard !== "function")
     status.textContent = "Restart OpenWhispr to open these dashboards.";
 
@@ -449,6 +613,10 @@ Claude Code</span><small>Silent</small></div>
     const action = button.querySelector(".dashboard-action");
     const label = action.textContent;
     button.disabled = typeof bridge?.[method] !== "function";
+    const card = { button, label, action, title, current: label, enabled: !button.disabled };
+    cards.set(id, card);
+    if (button.disabled) action.textContent = "Unavailable";
+    else button.title = button.getAttribute?.("aria-label") || title;
     button.addEventListener("click", async () => {
       if (button.disabled || opening.has(id)) return;
       opening.add(id);
@@ -473,10 +641,150 @@ Claude Code</span><small>Silent</small></div>
         opening.delete(id);
         button.disabled = false;
         button.setAttribute("aria-busy", "false");
-        action.textContent = label;
+        action.textContent = card.current;
       }
     });
   }
+})();
+</script>
+<script id="voice-commands-src">(() => {
+  const byId = id => document.getElementById(id);
+  const dialog = byId("voiceCommands"), list = byId("commandList"), search = byId("commandSearch");
+  let sequence = -1;
+  let preferences = null;
+  function sections(settings) {
+    const state = name => settings ? (settings[name] ? " · On" : " · Off") : "";
+    const playback = settings && !(settings.feedback && settings.readback)
+      ? "Enable spoken feedback and agent readback first." : "Requires a recent agent response.";
+    return [
+      ["Dictation", "", [
+        ["Clanker, show commands", "Open this list in the visualizers."],
+        ["Clanker, hide commands", "Close this list. Escape also works."],
+        ["Clanker where am I", "Hear the current destination."],
+        ["Clanker pause", "Pause dictation while listening for resume."],
+        ["Clanker resume", "Start taking dictation again."],
+        ["Clanker send now", "Finish the current utterance."],
+        ["Clanker clear target", "Stop sending to the selected destination."],
+        ["Clanker home audio", "Use the Home audio profile."],
+        ["Clanker away audio", "Use the Away audio profile."],
+      ]],
+      ["Workspace", "Keep the control panel open for Home, search and routines.", [
+        ["Clanker open tasks", "Show Tasks in VS Code."],
+        ["Clanker open memory", "Show Memory in VS Code."],
+        ["Clanker open orchestrator", "Show the Orchestrator in VS Code."],
+        ["Clanker open mission control", "Open the Home overview."],
+        ["Clanker open workshop", "Open Workshop."],
+        ["Clanker search workspace routing", "Replace routing with your search terms."],
+        ["Clanker run routine coding session", "Replace coding session with a saved routine."],
+        ["Clanker what did I miss", "Hear the selected run’s briefing."],
+      ]],
+      ["Switch destination", "The target app or integration must be available.", [
+        ["Clanker switch to Codex", "Use Codex in VS Code. VS Code and Codex terminal also select this chat."],
+        ["Clanker switch to Claude Code", "Use Claude Code in VS Code."],
+        ["Clanker switch to Cursor", "Use the Cursor composer."],
+        ["Clanker switch to Windsurf", "Select Windsurf."],
+        ["Clanker switch to Hermes", "Send prompts to the local Hermes CLI."],
+        ["Clanker switch to Antigravity", "Use the VS Code chat."],
+        ["Clanker switch to Antigravity desktop", "Use the standalone app."],
+        ["Clanker switch to Orchestrator", "Select the local gateway when running."],
+        ["Clanker Cogo", "Bind the open Cogo chat. Clanker Relay also works."],
+        ["Clanker switch to Discord", "Select Discord without choosing a contact."],
+        ["Clanker switch to Notepad", "Dictate into Notepad."],
+        ["Clanker switch to Teams", "Select Teams."],
+        ["Clanker switch to Chrome", "Select Chrome."],
+        ["Clanker switch to browser", "Select an available browser."],
+        ["Clanker switch to Edge", "Select Edge."],
+        ["Clanker switch to buddy", "Open an approved Discord contact without sending. Replace buddy with their alias."],
+        ["Clanker message buddy Are you free?", "Send a message using an approved alias."],
+        ["Here is my message. Clanker send to VS Code", "Route the words before the command."],
+      ]],
+      ["Readback", "Say start or stop. Use Page Down to interrupt speech before speaking.", [
+        ["Clanker start readback", "Agent responses"+state("readback")],
+        ["Clanker stop readback", "Stop agent speech and leave Discord unchanged."],
+        ["Clanker start Discord readback", "Approved Discord contacts"+state("discord")],
+        ["Clanker stop Discord readback", "Stop Discord speech."],
+        ["Clanker start all readback", "Enable both channels."],
+        ["Clanker stop all readback", "Disable both channels."],
+      ]],
+      ["Replay", playback, [
+        ["Clanker give me the short version", "Hear the opening sentences."],
+        ["Clanker go back two sentences", "Rewind the reply."],
+        ["Clanker skip the code", "Replay without recognized code blocks."],
+        ["Clanker continue where you stopped", "Resume the last response."],
+      ]],
+      ["Questions and notifications", "Calls and messages require an approved Discord contact.", [
+        ["Clanker answer question", "Focus the active Codex question."],
+        ["Clanker start questions", "Question readback"+state("questions")],
+        ["Clanker stop questions", "Turn question readback off."],
+        ["Clanker start question focus", "Automatic question focus"+state("focus")],
+        ["Clanker stop question focus", "Keep your current focus."],
+        ["Clanker busy", "Receive messages instead of calls."],
+        ["Clanker call when done", "Enable completion calls."],
+        ["Clanker notifications off", "Turn off completion notifications."],
+      ]],
+      ["Spotify via MCP", "Dictate these requests to a connected agent. They are not local voice commands.", [
+        ["What is playing on Spotify?", "Check the local track and playback state."],
+        ["Resume Spotify", "Play the current queue and show the equalizer."],
+        ["Pause Spotify", "Pause playback and return to the blob."],
+        ["Next track on Spotify", "Skip forward."],
+        ["Previous track on Spotify", "Go back."],
+      ]],
+    ];
+  }
+  function add(parent, tag, text) {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    parent.append(element);
+    return element;
+  }
+  function render() {
+    const words = search.value.trim().toLowerCase().split(/\s+/);
+    const content = document.createDocumentFragment();
+    let count = 0;
+    for (const [heading, note, rows] of sections(preferences)) {
+      const matches = rows.filter(row => words.every(word =>
+        (heading+" "+row.join(" ")).toLowerCase().includes(word)));
+      if (!matches.length) continue;
+      add(content, "h3", heading);
+      if (note) add(content, "p", note);
+      const dl = add(content, "dl");
+      for (const [phrase, description] of matches) {
+        const row = add(dl, "div");
+        add(row, "dt", phrase);
+        add(row, "dd", description);
+        count++;
+      }
+    }
+    if (!count) add(content,"p","No matching phrases. Try “readback” or “switch” instead.");
+    byId("commandCount").textContent = count+" "+(count===1?"phrase":"phrases");
+    list.replaceChildren(content);
+    list.scrollTop = 0;
+  }
+  function show(settings) {
+    preferences = settings;
+    search.value = "";
+    render();
+    if (!dialog.open) dialog.showModal();
+  }
+  byId("commandsButton").addEventListener("click", () => show(null));
+  byId("closeCommands").addEventListener("click", () => dialog.close());
+  search.addEventListener("input", render);
+  dialog.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      dialog.close();
+    }
+  });
+  const off = window.openWhisprVisualizer?.onCommands?.(packet => {
+    if (!Number.isSafeInteger(packet?.sequence) || packet.sequence <= sequence) return;
+    sequence = packet.sequence;
+    if (typeof packet.show !== "boolean" || !Number.isFinite(packet.at) ||
+        Math.abs(Date.now()-packet.at)>10000) return;
+    if (packet.show) show(packet);
+    else dialog.close();
+  });
+  window.addEventListener("pagehide", () => off?.(), {once:true});
 })();
 </script>
 <script id="liquid-src">(() => {
@@ -491,7 +799,7 @@ Claude Code</span><small>Silent</small></div>
   }
   $('toggleControls').addEventListener('click',()=>showControls($('controlsPanel').hidden));
   addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&!$('controlsPanel').hidden){showControls(false);$('toggleControls').focus();}
+    if(event.key==='Escape'&&$('workerDetail').hidden&&!$('controlsPanel').hidden){showControls(false);$('toggleControls').focus();}
   });
   let renderer;
   try {
@@ -528,6 +836,18 @@ Claude Code</span><small>Silent</small></div>
       q.xz=rotate(uTime*.18+.65*sin(q.y*2.4-uTime*.35))*q.xz;
       return q;
     }
+    float liquidRadius(vec3 q, float t, float morph, float level, float vowel, float air) {
+      float a=0.32*t;
+      float c=cos(a), s=sin(a);
+      float u=q.x*c-q.z*s, v=q.x*s+q.z*c;
+      float l1=sin(2.4*u+2.0*q.y-0.55*t), l2=cos(2.3*v-2.1*q.y+0.43*t);
+      float p=0.48*u+0.80*q.y+0.36*v, p2=-0.80*u+0.36*q.y+0.48*v;
+      float lobe=(1.0-morph)*(0.55*l1+0.45*l2)+morph*(0.5*l1*l2+2.0*u*q.y*v+0.4*(u*u-v*v));
+      return 1.27+0.06*level+(0.13+0.08*level)*lobe
+        +0.11*level*sin((4.2+2.2*vowel)*p-3.6*t)*(1.0-0.35*p*p)
+        +0.04*air*(0.25+0.75*level)*cos(7.5*p2-5.2*t)
+        +(0.04+0.08*level)*(0.5-vowel)*(1.5*q.y*q.y-0.5);
+    }
     vec3 surface(vec3 q) {
       float t=uTime;
       float wave=.26*sin(q.y*3.2+t*.48)*cos(q.x*2.7-t*.23)
@@ -536,6 +856,12 @@ Claude Code</span><small>Silent</small></div>
       float ripple=.045*uPulse*sin(q.y*10.+q.x*5.-t*7.)
                   +.025*uSpark*cos(q.z*18.+t*9.);
       float r=1.27+wave*uMorph*(1.+.45*uFlow)+ripple;
+      // Fold the formants into the resting waves as the speaker gets louder.
+      float strength=smoothstep(.04,.85,uPulse);
+      if(strength>0.) {
+        float voiced=liquidRadius(q,t,clamp(.6*uMorph,0.,1.),uPulse,min(1.,uFlow),min(1.,uSpark));
+        r=mix(r,voiced,.46*strength);
+      }
       float voice=smoothstep(.08,1.1,uPulse)*uSpikes;
       r-=voice*.055;
       vec3 p=q*r*vec3(1.06,1.0,.98);
@@ -545,13 +871,14 @@ Claude Code</span><small>Silent</small></div>
     }
     attribute vec3 aAxis,aEdgeA,aEdgeB,aWeights;
     attribute float aCell;
-    float morphAmount() { return smoothstep(.025,.9,uSpikeEnergy)*min(1.,uSpikes); }
+    float morphAmount() { return smoothstep(.04,.88,uSpikeEnergy)*min(1.,uSpikes)*(.30+.45*max(0.,uSpikes-1.)); }
     vec3 morphPoint(vec3 weights) {
       vec3 q=flowUnit(normalize(aAxis*weights.x+aEdgeA*weights.y+aEdgeB*weights.z));
+      if(morphAmount()<=0.)return surface(q);
       vec3 axis=flowUnit(aAxis);
       vec3 tip=surface(axis)+normalize(axis*vec3(1.06,1.,.98))*needleLength(aCell)*uSpikes;
       vec3 spike=tip*weights.x+surface(flowUnit(aEdgeA))*weights.y+surface(flowUnit(aEdgeB))*weights.z;
-      return mix(surface(q),spike,morphAmount());
+      return mix(surface(q),spike,morphAmount()*smoothstep(.0,.88,weights.x));
     }
   `;
   const VERT = SHAPE + `
@@ -568,7 +895,7 @@ Claude Code</span><small>Silent</small></div>
       vec4 mv=modelViewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mv;
       float facing=max(n.z,0.);
-      float light=.27+.62*max(dot(n,normalize(vec3(-.4,.6,1.))),0.);
+      float light=.36+.71*max(dot(n,normalize(vec3(-.4,.6,1.))),0.);
       float rim=pow(1.-facing,2.2);
       float headY=1.5-fract(uTime*(.16+aColumn*.3)+aColumn*13.7)*3.9;
       float d=p.y-headY;
@@ -576,7 +903,7 @@ Claude Code</span><small>Silent</small></div>
       float drop=exp(-abs(d)*40.);
       float rain=mix(1.,.45+trail*1.4+drop*2.4,uRain);
       float current=.5+.5*sin(q.y*10.+atan(q.z,q.x)*2.-uTime*1.6);
-      vAlpha=(light+.30*rim)*rain*(.85+uPulse*.38)*smoothstep(-.1,.16,n.z);
+      vAlpha=(light+.30*rim)*rain*(.97+uPulse*.42)*smoothstep(-.1,.16,n.z);
       vAlpha*=mix(1.,morphAmount(),aTip);
       vAlpha*=smoothstep(.12,.7,uCaptionClock-aPluckedAt);
       vec3 screen=gl_Position.xyz/gl_Position.w*.5+.5;
@@ -688,6 +1015,42 @@ Claude Code</span><small>Silent</small></div>
     fragmentShader:'void main(){gl_FragColor=vec4(0.);}',colorWrite:false,depthWrite:true,side:THREE.DoubleSide,
   }));
   mask.renderOrder=-1;mask.frustumCulled=false;rig.add(mask);
+  // Light the same moving triangles that occlude the glyphs. The broad normal
+  // follows the liquid underneath the short, independent tips.
+  const skin=new THREE.Mesh(depthGeometry,new THREE.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
+    vertexShader:SHAPE+`
+      varying vec3 vEye,vNormal,vLocal;
+      void main() {
+        vec3 q=flowUnit(position);
+        vec3 tangent=normalize(cross(abs(q.y)>.94?vec3(1.,0.,0.):vec3(0.,1.,0.),q));
+        vec3 p=surface(q);
+        vec3 du=surface(normalize(q+.002*tangent))-p;
+        vec3 dv=surface(normalize(q+.002*cross(q,tangent)))-p;
+        vNormal=normalMatrix*normalize(cross(du,dv));
+        vLocal=morphPoint(aWeights);
+        vec4 mv=modelViewMatrix*vec4(vLocal,1.);
+        vEye=-mv.xyz;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      uniform vec3 uColor,uHighlight;
+      uniform float uTime,uPulse;
+      varying vec3 vEye,vNormal,vLocal;
+      void main() {
+        vec3 n=normalize(vNormal),eye=normalize(vEye);
+        float facing=dot(n,eye);
+        float edge=pow(clamp(1.-abs(facing),0.,1.),2.8);
+        float gloss=pow(max(0.,dot(n,normalize(eye+vec3(-.55,.75,.35)))),22.);
+        float phase=vLocal.y*7.+vLocal.x*2.6+1.8*sin(vLocal.z*2.3+vLocal.x+uTime*.65)-uTime;
+        float ribbon=pow(.5+.5*cos(phase),34.);
+        vec3 sheen=mix(uColor,uColor.brg,.35+.20*n.y);
+        vec3 light=sheen*(.053+.27*edge+.16*ribbon+.03*n.y)
+                  +uHighlight*(.14*gloss+.08*edge*edge+.035*ribbon);
+        gl_FragColor=vec4(light,(.84-.30*uPulse)*smoothstep(-.10,.24,facing));
+      }`,
+  }));
+  skin.frustumCulled=false;skin.renderOrder=0;rig.add(skin);
   const opts={uniforms,vertexShader:VERT,fragmentShader:FRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending};
   const glyphs=new THREE.Points(geometry,new THREE.ShaderMaterial(opts));
   const glow=new THREE.Points(geometry,new THREE.ShaderMaterial({...opts,defines:{GLOW:1}}));
@@ -718,10 +1081,10 @@ Claude Code</span><small>Silent</small></div>
         float intensity=.7+4.3*pow(uNucleusPulse,1.2);
         float swirl=1.+.07*sin(atan(p.y,p.x)*3.+r*16.-uTime*2.);
         float core=exp(-r*r*24.)*swirl;
-        float halo=exp(-r*r*5.5)*.55;
+        float halo=exp(-r*r*7.5)*.43;
         float alpha=(1.-exp(-(core+halo)*energy*intensity))*(1.-smoothstep(.65,1.,r));
         if(alpha<.002)discard;
-        vec3 color=mix(vec3(.8,.008,.018),vec3(1.,.12,.055),core);
+        vec3 color=mix(vec3(.76,.012,.035),vec3(1.,.54,.18),core*core);
         gl_FragColor=vec4(color,min(alpha,1.));
       }
     `,
@@ -1004,7 +1367,7 @@ Claude Code</span><small>Silent</small></div>
 
   const speakerVisuals=(()=>{
     const root=new THREE.Group();scene.add(root);root.add(rig,nucleus);
-    const main={root,rig,geometry,uniforms,glyphs,glow,mask,nucleus,orbits};
+    const main={root,rig,geometry,uniforms,glyphs,glow,mask,skin,nucleus,orbits};
     const helpers=[],workers=new Map(),resetListeners=new Set(),baseFar=camera.far;
     function makeHelper(id,name) {
       const helperGeometry=new THREE.BufferGeometry();
@@ -1041,7 +1404,7 @@ Claude Code</span><small>Silent</small></div>
       const helper={id,name,index:helpers.length,state:createSpeakerState(palettes,reduced),
         root:helperRoot,rig:objectCopies.get(rig),geometry:helperGeometry,
         uniforms:Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)])),
-        glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),
+        glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),skin:objectCopies.get(skin),
         nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits),uniformCopies,objectCopies,
         updatedAt:performance.now(),orbitClock:0,orbitPace:{value:0,speed:0},view:'',reach:0};
       helpers.push(helper);workers.set(id,helper);return helper;
@@ -1183,7 +1546,7 @@ Claude Code</span><small>Silent</small></div>
           helper=showHelper(id,name);
         } else if(active&&!helper.dispatch?.active)showHelper(id,name);
         if(helper.dispatch?.active===active&&helper.dispatch.status===job.status&&helper.dispatch.updatedAt===job.updatedAt)continue;
-        helper.dispatch={provider,active,status:job.status,updatedAt:job.updatedAt,
+        helper.dispatch={provider,active,status:job.status,startedAt:job.startedAt,updatedAt:job.updatedAt,
           pulseAt:job.restored||!Number.isFinite(observedSince)?-Infinity:now};
         if(!active&&helper!==activeHelper)helper.state.end();
       }
@@ -1320,6 +1683,7 @@ Claude Code</span><small>Silent</small></div>
         speaker.glyphs.visible=speaker.glow.visible=!depth;
         // Quiet workers keep their code bodies, not invisible inner-effect draws.
         speaker.nucleus.visible=speaker.orbits.visible=!depth&&speaker.uniforms.uNucleusPulse.value>.008;
+        speaker.skin.visible=!depth;
         speaker.mask.visible=depth;
       }
       neckGlyphs.visible=neckGlow.visible=!depth;neckMask.visible=depth;
@@ -1509,11 +1873,29 @@ Claude Code</span><small>Silent</small></div>
       const angle=uniforms.uTime.value*.18+.65*Math.sin(q.y*2.4-uniforms.uTime.value*.35),x=q.x,z=q.z;
       q.x=Math.cos(angle)*x+Math.sin(angle)*z;q.z=-Math.sin(angle)*x+Math.cos(angle)*z;return q;
     }
+    function liquidRadius(q, t, morph, level, vowel, air) {
+      const a=0.32*t;
+      const c=Math.cos(a), s=Math.sin(a);
+      const u=q.x*c-q.z*s, v=q.x*s+q.z*c;
+      const l1=Math.sin(2.4*u+2.0*q.y-0.55*t), l2=Math.cos(2.3*v-2.1*q.y+0.43*t);
+      const p=0.48*u+0.80*q.y+0.36*v, p2=-0.80*u+0.36*q.y+0.48*v;
+      const lobe=(1.0-morph)*(0.55*l1+0.45*l2)+morph*(0.5*l1*l2+2.0*u*q.y*v+0.4*(u*u-v*v));
+      return 1.27+0.06*level+(0.13+0.08*level)*lobe
+        +0.11*level*Math.sin((4.2+2.2*vowel)*p-3.6*t)*(1.0-0.35*p*p)
+        +0.04*air*(0.25+0.75*level)*Math.cos(7.5*p2-5.2*t)
+        +(0.04+0.08*level)*(0.5-vowel)*(1.5*q.y*q.y-0.5);
+    }
     function surface(q) {
       const t=uniforms.uTime.value,pulse=uniforms.uPulse.value,morph=uniforms.uMorph.value,open=uniforms.uFlow.value;
       const wave=.26*Math.sin(q.y*3.2+t*.48)*Math.cos(q.x*2.7-t*.23)+.22*Math.sin(q.z*3.3-t*.36)*Math.cos(q.y*2.6+t*.31)+.13*Math.cos(q.x*4.1+t*.27)*Math.sin(q.z*2.7+t*.19);
       const ripple=.045*pulse*Math.sin(q.y*10+q.x*5-t*7)+.025*uniforms.uSpark.value*Math.cos(q.z*18+t*9);
-      const r=1.27+wave*morph*(1+.45*open)+ripple-smooth(.08,1.1,pulse)*uniforms.uSpikes.value*.055;
+      let r=1.27+wave*morph*(1+.45*open)+ripple;
+      const strength=smooth(.04,.85,pulse);
+      if(strength>0) {
+        const voiced=liquidRadius(q,t,Math.min(.6*morph,1),pulse,Math.min(1,open),Math.min(1,uniforms.uSpark.value));
+        r+=(voiced-r)*.46*strength;
+      }
+      r-=smooth(.08,1.1,pulse)*uniforms.uSpikes.value*.055;
       return new THREE.Vector3(q.x*r*1.06+.12*morph*Math.sin(q.y*2.7+t*.37),q.y*r+.08*morph*Math.sin(q.z*3.1-t*.26),q.z*r*.98).multiplyScalar(1+pulse*.055);
     }
     return function point(index,weights=vector('aWeights',index)) {
@@ -1525,7 +1907,7 @@ Claude Code</span><small>Silent</small></div>
       const length=size*movement*(1.1+.45*uniforms.uFlow.value+.20*uniforms.uSpark.value)*uniforms.uSpikes.value;
       const tip=surface(axis).addScaledVector(axis.clone().multiply(new THREE.Vector3(1.06,1,.98)).normalize(),length);
       const spike=tip.multiplyScalar(weights.x).addScaledVector(surface(a),weights.y).addScaledVector(surface(b),weights.z);
-      return surface(q).lerp(spike,smooth(.025,.9,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value));
+      return surface(q).lerp(spike,smooth(.04,.88,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value)*(.30+.45*Math.max(0,uniforms.uSpikes.value-1))*smooth(0,.88,weights.x));
     };
   }
 
@@ -1806,12 +2188,14 @@ function planSubtitle(text, buffer) {
     function layout() {
       viewport=panel.getBoundingClientRect();
       const {width,height}=viewport;
-      const cardWidth=width<700?clamp((width-56)/2,116,156):168;
+      const cardWidth=width<600?2*Math.floor(clamp((width-60)/4,63,78)):192;
       panel.style.setProperty('--dashboard-width',cardWidth+'px');
       const rows=Math.ceil(cards.length/2);
       const rowGaps=Math.max(1,rows-1);
       const top=172,bottom=height-206;
-      fallback=width<310||height<600||bottom-top-16<rowGaps*62;
+      // Reserve the subtitle area and enough space for two visible lines plus
+      // a focus ring, even with an active transcript beside the gallery.
+      fallback=width<310||height<600||bottom-top-16<rowGaps*76;
       panel.classList.toggle('dashboard-orbit',!fallback);
       layoutDirty=false;
       if(fallback)return;
@@ -1819,11 +2203,12 @@ function planSubtitle(text, buffer) {
       center=project(world.clone());
       const edge=project(world.clone().add(new THREE.Vector3(1.35*speaker.root.scale.x,0,0)));
       radius=Math.max(70,Math.abs(edge.x-center.x));
-      const compact=width<900||height<650;
+      const compact=width<950||height<700;
       const angleStep=2*Math.PI/cards.length;
-      const rx=Math.min(width/2-cardWidth/2-20,Math.max((cardWidth+12)/Math.sin(angleStep),radius*1.18+42));
-      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(rowGaps*32,radius*1.05+28));
-      const cx=clamp(center.x,rx+cardWidth/2+16,width-rx-cardWidth/2-16);
+      const margin=width<600?14:20;
+      const rx=Math.min(width/2-cardWidth/2-margin,Math.max((cardWidth+16)/Math.sin(angleStep),radius*1.18+42));
+      const ry=Math.min((bottom-top)/2-8,compact?230:Math.max(rowGaps*38,radius*1.05+28));
+      const cx=clamp(center.x,rx+cardWidth/2+margin,width-rx-cardWidth/2-margin);
       const cy=clamp(center.y,top+ry,bottom-ry);
       cards.forEach((card,i)=>{
         let x,y;
@@ -1835,7 +2220,7 @@ function planSubtitle(text, buffer) {
           const angle=-Math.PI/2+i*Math.PI*2/cards.length;
           x=Math.cos(angle)*rx;y=Math.sin(angle)*ry;
         }
-        card.target={x:cx+x,y:cy+y,scale:1,tiltX:0,tiltY:0,opacity:1};
+        card.target={x:Math.round(cx+x),y:Math.round(cy+y),scale:1,tiltX:0,tiltY:0,opacity:1};
       });
     }
     function findAnchors() {
@@ -1927,6 +2312,184 @@ function planSubtitle(text, buffer) {
     new ResizeObserver(()=>{layoutDirty=true;}).observe(panel);
     menu.attach({setOpen,settle});
     return {update};
+  })();
+
+
+    // Follow the camera after orbit fitting. The buttons never move a speaker,
+  // change playback, or select a conversation. The fixed list also lets users
+  // reach workers behind one another or behind an activity panel.
+  const workerInspector = (() => {
+    const targets = $('workerTargets'), list = $('workerList'), panel = $('workerDetail');
+    const bridge = window.openWhisprVisualizer;
+    const point = new THREE.Vector3(), edge = new THREE.Vector3();
+    const items = new Map();
+    let selected = null, previousFocus, revision = 0, timer, task, lastRender;
+    const set = (el, value) => {
+      if (el.textContent !== value) el.textContent = value;
+    };
+
+    function close(restore = true) {
+      ++revision;
+      clearTimeout(timer);
+      if (!selected) return;
+      items.get(selected)?.button.setAttribute('aria-expanded', 'false');
+      selected = null;
+      task = null;
+      panel.hidden = true;
+      list.setAttribute('aria-expanded', 'false');
+      if (restore) (previousFocus?.isConnected ? previousFocus : list.hidden ? $('visualizerTab') : list).focus();
+      previousFocus = null;
+    }
+
+    function render() {
+      const helper = items.get(selected)?.helper;
+      if (!helper) return;
+      const dispatch = helper.dispatch;
+      const status = task?.status || (dispatch?.active ? 'working'
+        : dispatch?.status === 'in_progress' ? 'last seen working' : dispatch?.status);
+      const speaking = speakerVisuals.active === helper;
+      const phase = speaking ? 'Speaking' : status === 'review' ? 'Awaiting review' : status || 'In orbit';
+      lastRender = { dispatch, speaking, active: dispatch?.active, count: items.size };
+      const job = /^orchestrator:([a-f\d]{32})$/.exec(selected)?.[1];
+      const observation = Date.parse(dispatch?.updatedAt) - Date.parse(dispatch?.startedAt);
+      const seconds = task?.elapsed ?? (observation >= 0 ? observation / 1000 : null);
+      const count = items.size;
+      set($('workerName'), helper.name || 'Worker');
+      set($('workerStatus'), [phase[0].toUpperCase() + phase.slice(1), job?.slice(0, 8)].filter(Boolean).join(' · '));
+      set($('workerTask'), task?.title || (job ? 'Assignment unavailable' : 'Voice helper'));
+      set($('workerModel'), task?.model && task.model !== 'unknown' ? task.model : 'Not reported');
+      set($('workerElapsed'), Number.isFinite(seconds) ? Math.floor(seconds / 60) + 'm ' + Math.floor(seconds % 60) + 's' : 'Not reported');
+      set($('workerProgress'), task?.progress || status || 'Not reported');
+      set($('workerPosition'), ([...items.keys()].indexOf(selected) + 1) + ' of ' + count);
+      $('workerNext').disabled = $('workerPrev').disabled = count < 2;
+    }
+
+    function refresh() {
+      const ticket = ++revision, id = selected;
+      clearTimeout(timer);
+      const job = /^orchestrator:([a-f\d]{32})$/.exec(id)?.[1];
+      if (document.hidden || !job || typeof bridge?.getMissionSummary !== 'function') return;
+      async function read() {
+        let summary;
+        try { summary = await bridge.getMissionSummary(job); } catch { /* Keep the activity fallback. */ }
+        if (ticket !== revision) return;
+        const provider = items.get(id)?.helper.dispatch?.provider;
+        const result = summary?.task;
+        task = result?.id === job && (!provider || provider === result.worker) ? result : null;
+        render();
+        timer = setTimeout(read, 5000);
+      }
+      void read();
+    }
+
+    function inspect(id, opener) {
+      const item = items.get(id);
+      if (!item) return;
+      if (opener) previousFocus = opener;
+      items.get(selected)?.button.setAttribute('aria-expanded', 'false');
+      selected = id;
+      task = null;
+      item.button.setAttribute('aria-expanded', 'true');
+      list.setAttribute('aria-expanded', 'true');
+      panel.hidden = false;
+      render();
+      if (opener) $('workerClose').focus();
+      refresh();
+    }
+
+    function step(by) {
+      const ids = [...items.keys()];
+      inspect(ids[(ids.indexOf(selected) + ids.length + by) % ids.length]);
+    }
+    list.addEventListener('click', () => selected ? close() : inspect(items.keys().next().value, list));
+    $('workerClose').addEventListener('click', () => close());
+    $('workerNext').addEventListener('click', () => step(1));
+    $('workerPrev').addEventListener('click', () => step(-1));
+    $('toggleControls').addEventListener('click', () => close(false));
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && selected) {
+        event.preventDefault();
+        close();
+      }
+    });
+
+    function add(helper) {
+      const id = helper.id;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'worker-target';
+      button.dataset.name = helper.name;
+      button.setAttribute('aria-controls', 'workerDetail');
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-label', 'Inspect ' + helper.name + ' · worker ' + (helper.index + 1));
+      // Keep the click bound to the object under the pointer at press time.
+      button.addEventListener('pointerdown', event => button.setPointerCapture(event.pointerId));
+      button.addEventListener('click', () => inspect(id, button));
+      targets.append(button);
+      const item = { button, helper };
+      items.set(id, item);
+      return item;
+    }
+
+    function prune(all) {
+      for (const [id, { button, helper }] of items) {
+        // A returned dispatch may leave its GPU objects available to another
+        // job. Never transfer the inspector, focus, or its data to that job.
+        if (all || !helper.root.visible || helper.id !== id) {
+          items.delete(id);
+          button.remove();
+        }
+      }
+      list.hidden = items.size === 0;
+      if (selected && !items.has(selected)) close(panel.contains(document.activeElement));
+    }
+    speakerVisuals.onReset(() => prune(true));
+    function update() {
+      if (window.visualizerDashboardMenu?.open) {
+        if (selected) close(false);
+        return;
+      }
+      if (!speakerVisuals.helpers.length && !items.size) return;
+      prune(false);
+      for (const helper of speakerVisuals.helpers) {
+        if (!helper.root.visible) continue;
+        const item = items.get(helper.id) || add(helper);
+        point.copy(helper.root.position).project(camera);
+        edge.copy(helper.root.position);
+        edge.x += helper.root.scale.x * 1.3;
+        edge.project(camera);
+        const size = Math.round(clamp(Math.abs(edge.x - point.x) * innerWidth, 36, 170));
+        const x = Math.round((point.x + 1) * innerWidth / 2 - size / 2);
+        const y = Math.round((1 - point.y) * innerHeight / 2 - size / 2);
+        const style = item.button.style, depth = Math.round((1 - point.z) * 100000);
+        if (x !== item.x || y !== item.y) {
+          style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+          item.x = x;
+          item.y = y;
+        }
+        if (size !== item.size) {
+          style.width = style.height = size + 'px';
+          item.size = size;
+        }
+        if (depth !== item.depth) {
+          style.zIndex = String(depth);
+          item.depth = depth;
+        }
+        if (helper.state.palette !== item.palette) {
+          item.palette = helper.state.palette;
+          style.setProperty('--worker-color', item.palette.highlight);
+        }
+      }
+      list.hidden = items.size === 0;
+      set(list, 'Workers · ' + items.size);
+      if (selected) {
+        const helper = items.get(selected).helper;
+        if (lastRender.dispatch !== helper.dispatch || lastRender.active !== helper.dispatch?.active ||
+            lastRender.count !== items.size || (speakerVisuals.active === helper) !== lastRender.speaking) render();
+      }
+    }
+    return { update };
   })();
 
 
@@ -2083,7 +2646,7 @@ function planSubtitle(text, buffer) {
 
 
     const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,spotify:true,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
     const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
@@ -2110,6 +2673,7 @@ function planSubtitle(text, buffer) {
         $(key).value=String(value);$(key+'Out').textContent=(value/100).toFixed(2)+'×';
       } else if(key==='palette')selectPalette(palettes.find(p=>p.id===value));
       else if(key==='motion')$('motion').checked=value===null?!reduced:value;
+      else if(key==='spotify')$('spotify').checked=value;
       else if(key==='controlsOpen')showControls(value);
       else if(key==='activityOpen'&&typeof showActivity==='function')showActivity(value);
       else if(key==='claudeActivityOpen'&&typeof showClaudeActivity==='function')showClaudeActivity(value);
@@ -2181,6 +2745,7 @@ function planSubtitle(text, buffer) {
       const id=event.target?.id;
       if(Object.hasOwn(ranges,id))void save({[id]:Number($(id).value)});
       else if(id==='motion')void save({motion:$('motion').checked});
+      else if(id==='spotify')void save({spotify:$('spotify').checked});
     }
     document.addEventListener('input',saveControl);
     document.addEventListener('change',saveControl);
@@ -2197,6 +2762,119 @@ function planSubtitle(text, buffer) {
       if(event.key==='Escape')queueMicrotask(()=>void save({controlsOpen:!$('controlsPanel').hidden}));
     });
     return {ready,save,reconnect,flush:()=>pending,snapshot:()=>({...state})};
+  })();
+
+
+    const spotifyEqualizer=(()=>{
+    const levels=new Float32Array(32),peaks=new Float32Array(32);
+    const main=speakerVisuals.main.root,control=$('spotify');
+    const originalLabel=canvas.getAttribute('aria-label');
+    const panels=document.querySelector('.activity-panels');
+    let lastSequence=-1,received=-Infinity,bands=null,visible=false,started=0;
+    function receive(packet) {
+      if(!Number.isSafeInteger(packet?.sequence)||packet.sequence<=lastSequence)return;
+      const next=packet.bands;
+      if(next!==null&&(!Array.isArray(next)||next.length!==32||
+          !next.every(n=>Number.isInteger(n)&&n>=0&&n<=255)))return;
+      lastSequence=packet.sequence;
+      bands=next;
+      received=performance.now();
+    }
+
+    // Use the liquid surface's real code, atlas, highlights and additive glow.
+    // A column has two streams on a wide display and one in a narrow tab.
+    const positions=[],letters=[];
+    const code=geometry.attributes.aChar.array;
+    for(let column=0;column<32;column++)for(let row=-6;row<=32;row++)for(let lane=0;lane<2;lane++) {
+      positions.push(column,row,lane);
+      letters.push(code[(letters.length*37)%code.length]);
+    }
+    const grid=new THREE.BufferGeometry();
+    grid.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    grid.setAttribute('aChar',new THREE.Float32BufferAttribute(letters,1));
+    const music={
+      uAtlas:uniforms.uAtlas,uTime:uniforms.uTime,uPixelRatio:uniforms.uPixelRatio,uSize:uniforms.uSize,
+      uColor:{value:new THREE.Color(palettes[0].color)},uHighlight:{value:new THREE.Color(palettes[0].highlight)},
+      uLevels:{value:levels},uPeaks:{value:peaks},uViewport:{value:new THREE.Vector2()},
+      uCenter:{value:0},uTop:{value:0},uMix:{value:0},uMotion:{value:1},
+    };
+    const vertexShader=`
+      attribute float aChar;
+      uniform float uLevels[32],uPeaks[32],uCenter,uTop,uPixelRatio,uMix,uTime,uMotion,uSize;
+      uniform vec2 uViewport;
+      varying float vChar,vAlpha,vHeat;
+      void main(){
+        float col=position.x,row=position.y,lane=position.z;
+        float pitch=min(uViewport.x*(1.-abs(uCenter))*.84/32.,uViewport.y*.047);
+        float two=step(21.,pitch);
+        float size=min(pitch*mix(1.03,.61,two),uViewport.y*.033)*clamp(uSize,.78,1.16);
+        float stride=size*.73;
+        float rows=min(31.,floor((uViewport.y-uTop)*.57/stride));
+        int band=int(col);
+        float height=1.+uLevels[band]*(rows-1.);
+        float peak=1.+uPeaks[band]*(rows-1.);
+        bool cap=row==32.;
+        float y=cap?peak+.55:row;
+        float x=(col-15.5)*pitch+(lane-.5)*two*size*.51;
+        vec2 target=vec2(x,y*stride-rows*stride*.38);
+        float t=col*1.173+row*.63+lane*3.14;
+        vec2 start=vec2(sin(t),cos(t))*stride*rows*.35;
+        vec2 point=mix(start,target,uMix);
+        gl_Position=vec4(vec2(uCenter,-uTop/uViewport.y)+2.*point/uViewport,0.,1.);
+        float head=fract(uTime*.41+col*.391+lane*.21);
+        float rain=exp(-abs(row/rows+head-1.)*12.)*uMotion;
+        float tick=floor(uTime*1.45+fract(col*.39+row*.23+lane*.65));
+        vChar=mod(aChar+tick*uMotion,94.);
+        vHeat=cap?1.:clamp(.13+.4*rain+.55*pow(max(0.,1.-abs(height-row)*.22),2.),0.,1.);
+        float light=cap?1.:clamp(height-row,0.,1.)*(.65+rain*.48+vHeat*.42);
+        if(row<0.)light=clamp(height+row,0.,1.)*.38*exp(row*.38);
+        vAlpha=light*step(lane,two)*uMix;
+        gl_PointSize=size*uPixelRatio;
+        #ifdef GLOW
+          gl_PointSize*=3.6;
+          vAlpha*=.78;
+        #endif
+      }`;
+    const group=new THREE.Group();
+    group.visible=false;
+    for(const glowPass of [true,false]) {
+      const points=new THREE.Points(grid,new THREE.ShaderMaterial({
+        uniforms:music,vertexShader,fragmentShader:FRAG,defines:glowPass?{GLOW:1}:{},
+        transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending,
+      }));
+      points.frustumCulled=false;points.renderOrder=glowPass?1:2;group.add(points);
+    }
+    scene.add(group);
+    function update(dt) {
+      const fresh=bands&&performance.now()-received<750;
+      // Readback, worker division and dashboard shortcuts need the real surface.
+      const active=!!(fresh&&control.checked&&!speaking&&!speakerVisuals.neck.root.visible&&
+        $('dashboardsWorkspace').hidden&&!renderer.xr.isPresenting);
+      if(!active&&!visible)return;
+      if(active!==visible) {
+        visible=active;
+        main.visible=!active;
+        group.visible=active;
+        canvas.setAttribute('aria-label',active?'Spotify · Vesper code equalizer':originalLabel);
+        started=performance.now();
+        levels.fill(0);peaks.fill(0);
+      }
+      if(!active)return;
+      const motion=!reduced&&$('motion').checked;
+      const transition=motion?Math.min(1,(performance.now()-started)/280):1;
+      music.uMix.value=1-Math.pow(1-transition,3);
+      music.uMotion.value=motion?1:0;
+      music.uViewport.value.set(canvas.clientWidth||1,canvas.clientHeight||1);
+      music.uTop.value=innerWidth<980&&panels.querySelector('.activity-panel:not([hidden])')
+        ?Math.min(innerHeight*.55,panels.getBoundingClientRect().bottom-36):0;
+      music.uCenter.value=main.position.x*camera.projectionMatrix.elements[0]/camera.position.z;
+      for(let i=0;i<32;i++) {
+        const target=bands[i]/255;
+        levels[i]+=(target-levels[i])*(1-Math.exp(-dt*(motion?38:8)));
+        peaks[i]=motion?Math.max(levels[i],peaks[i]-dt*.52):levels[i];
+      }
+    }
+    return {receive,update};
   })();
 
 
@@ -3773,8 +4451,15 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
   const xrWorld=createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms,FRAG,depthTarget,unlockAudio:audio,createCodeRain:createVisualizerCodeRain,createPanels:createVisualizerPanels,createPanelGrab:createVisualizerPanelGrab,createGlyphFlights:createVisualizerGlyphFlights,createSampler:createSurfaceSampler,createRecordingControls:createVisualizerRecordingControls,createBrowserPanel:createVisualizerBrowserPanel,createInvaders:createVisualizerInvaders});
   window.openWhisprSpatialSubtitle=xrWorld;
   const clock=new THREE.Clock();
+  function stepSpeechEnv(env, raw, dt, reduced=false) {
+    const x=Math.max(0, raw);
+    const knee=x<=0.6 ? x : 1-0.16/(x-0.2);
+    const target=reduced ? 0.65*knee : knee;
+    const tau=target>env ? (reduced ? 0.22 : 0.045) : (reduced ? 0.55 : 0.22);
+    return env+(target-env)*(1-Math.exp(-Math.max(0, dt)/tau));
+  }
   const signal={...QUIET};
-  let liquidTime=0,frameNumber=0,spikeEnergy=0,nucleusPulse=0;
+  let liquidTime=0,frameNumber=0,speechEnv=0,spikeEnergy=0,nucleusPulse=0;
   function frame(_time,xrFrame) {
     const dt=Math.min(clock.getDelta(),.05);
     const target=speaking&&analyser?analyse():QUIET;
@@ -3796,16 +4481,17 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
     uniforms.uNucleusPulse.value=clamp(nucleusPulse,0,1.4)*(reduced?.35:1);
     uniforms.uTime.value=liquidTime;
     uniforms.uCaptionClock.value=performance.now()/1000;
-    uniforms.uPulse.value=signal.level*response*(reduced?.35:1);
-    uniforms.uFlow.value=signal.open*response;
-    uniforms.uSpark.value=signal.hiss*response;
+    speechEnv=stepSpeechEnv(speechEnv,target.level*response,dt,reduced);
+    uniforms.uPulse.value=speechEnv;
+    uniforms.uFlow.value=signal.open*response*(reduced?.35:1);
+    uniforms.uSpark.value=signal.hiss*response*(reduced?.35:1);
     uniforms.uSpikes.value=$('spikes').value/100;
     spikeEnergy+=(uniforms.uPulse.value-spikeEnergy)*(1-Math.exp(-dt*(uniforms.uPulse.value>spikeEnergy?9:4.5)));
     uniforms.uSpikeEnergy.value=spikeEnergy;
     uniforms.uMorph.value=$('morph').value/100;
     uniforms.uSize.value=$('size').value/100;
     const cameraEnergy=speakerVisuals.suppressMainSpeech?0:spikeEnergy;
-    camera.position.z=restingCameraDistance*(1.+Math.min(1.1,cameraEnergy*uniforms.uSpikes.value*(camera.aspect<1?.80:.65)));
+    camera.position.z=restingCameraDistance*(1.+Math.min(1.1,cameraEnergy*uniforms.uSpikes.value*(camera.aspect<1?.38:.29)));
     uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
     rig.rotation.set(.16*Math.sin(liquidTime*.21)+drag.pitch,liquidTime*.14+drag.yaw,.12*Math.sin(liquidTime*.17));
     for(const orbit of orbitPlanes) {
@@ -3814,6 +4500,8 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
       if($('motion').checked)orbit.head.value=(orbit.head.value+dt*($('flow').value/100)*orbit.travel*(1.+uniforms.uNucleusPulse.value*.55))%(Math.PI*2);
     }
     speakerVisuals.update(dt);
+    spotifyEqualizer.update(dt);
+    workerInspector.update();
     dashboardOrbit.update(performance.now());
     if(speaking&&actx)subtitleFlight.update(actx.currentTime);
     activityConsole.update(performance.now()/1000);
@@ -3899,6 +4587,11 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
     }
   }
   if(bridge) {
+    if(typeof bridge.onSpotify==='function') {
+      $('spotifyControl').hidden=false;
+      const off=bridge.onSpotify(spotifyEqualizer.receive);
+      addEventListener('pagehide',()=>off?.(),{once:true});
+    }
     const unsubscribe=bridge.onPlayback(packet=>void receiveLivePlayback(packet));
     const loadPlayback=()=>Promise.resolve(bridge.getPlayback()).then(receiveLivePlayback);
     void loadPlayback().catch(()=>{if(liveSequence<0){playbackState='sync-failed';showError('The OpenWhispr connection is unavailable.');}});

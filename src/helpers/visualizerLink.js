@@ -34,6 +34,8 @@ const CHANNELS = [
 const ACTIVITY_CHANNELS = ["activity", "claude-activity", "antigravity-activity", "grok-activity"];
 const SUBSCRIPTIONS = {
   onPlayback: "playback",
+  onSpotify: "spotify",
+  onCommands: "commands",
   onActivity: "activity",
   onClaudeActivity: "claude-activity",
   onAntigravityActivity: "antigravity-activity",
@@ -239,6 +241,21 @@ class VisualizerLink {
       }
     );
     this.port = await this.listen();
+    if (this.source.commands) {
+      const listener = () => this.notify(["commands"]);
+      this.source.commands.on("changed", listener);
+      this.feedSubscriptions.push(() => this.source.commands.off("changed", listener));
+    }
+    const spotify = this.source.spotify;
+    if (spotify) {
+      const listener = () => this.notify(["spotify"]);
+      spotify.on("changed", listener);
+      this.feedSubscriptions.push(() => {
+        clearTimeout(this.spotifyTimeout);
+        spotify.off("changed", listener);
+        spotify.watch(this, false);
+      });
+    }
     for (const name of ACTIVITY_CHANNELS) {
       const feed = this.feeds[name];
       const listener = () => this.notify([name]);
@@ -428,7 +445,7 @@ class VisualizerLink {
           version: 1,
           methods: [...METHODS],
           subscriptions: { ...SUBSCRIPTIONS },
-          channels: [...CHANNELS],
+          channels: [...CHANNELS, "spotify", "commands"],
         });
       case "GET /v1/changes":
         return this.changes(req, res, url.searchParams);
@@ -467,6 +484,8 @@ class VisualizerLink {
   }
 
   wire(channel) {
+    if (channel === "commands") return this.source.commands.packet;
+    if (channel === "spotify") return this.source.spotify.packet;
     return channel === "playback"
       ? wirePlayback(this.source.snapshot())
       : wireActivity(this.feeds[channel].snapshot());
@@ -496,11 +515,23 @@ class VisualizerLink {
     const wait = Number.isFinite(waitRaw) && waitRaw > 0 ? Math.min(waitRaw, this.maxWaitMs) : 0;
     const sameInstance = query.get("instance") === this.instance;
     const cursors = {};
-    for (const channel of CHANNELS) cursors[channel] = sameInstance ? query.get(channel) : null;
+    // Only upgraded clients send this cursor. Sending an unsolicited channel
+    // would cause legacy long-poll clients to reconnect in a tight loop.
+    const music = this.source.spotify && query.has("spotify");
+    if (music) {
+      this.source.spotify.watch(this, true);
+      clearTimeout(this.spotifyTimeout);
+      this.spotifyTimeout = setTimeout(() => this.source.spotify.watch(this, false), wait + 5000);
+      this.spotifyTimeout.unref?.();
+    }
+    const requested = [...CHANNELS];
+    if (music) requested.push("spotify");
+    if (this.source.commands && query.has("commands")) requested.push("commands");
+    for (const channel of requested) cursors[channel] = sameInstance ? query.get(channel) : null;
 
     const collect = () => {
       const channels = {};
-      for (const channel of CHANNELS) {
+      for (const channel of requested) {
         const snapshot = this.wire(channel);
         if (cursors[channel] === null || String(snapshot.sequence) !== cursors[channel]) {
           channels[channel] = snapshot;
@@ -552,6 +583,7 @@ class VisualizerLink {
       check: (channels) => {
         if (waiter.done) return;
         const changed = channels.some((channel) => {
+          if (!(channel in cursors)) return false;
           const current = this.wire(channel);
           return cursors[channel] === null || String(current.sequence) !== cursors[channel];
         });
@@ -638,7 +670,10 @@ class VisualizerLink {
       saveSettings: ([patch]) => {
         if (!isPlainObject(patch)) throw validation("Settings patch must be an object");
         try {
-          return { success: true, settings: this.source.settings.update(patch) };
+          const settings = this.source.saveSettings
+            ? this.source.saveSettings(patch)
+            : this.source.settings.update(patch);
+          return { success: true, settings };
         } catch (error) {
           this.logger.warn("Visualizer controls could not be saved", { error: error.message });
           return { success: false, error: SAVE_FAILED };

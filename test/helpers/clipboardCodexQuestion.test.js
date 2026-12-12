@@ -1055,14 +1055,14 @@ test("paste IPC handles answer selection before normal paste and clears it on ex
     isOrchestratorTarget: () => false,
     isRelayTarget: () => false,
     resolveAutoSubmitCommand: (text) =>
-      text === "command switch to codex" ? { action: "target" } : null,
+      text === "Clanker switch to codex" ? { action: "target" } : null,
     applyAutoSubmitCommand: () => ({ message: "Codex selected" }),
     applySmartSpacing: require("../../src/helpers/smartSpacing").applySmartSpacing,
     debugLogger: { info() {}, debug() {} },
   });
   assert.equal(
     (
-      await handler.call(context, { sender: {} }, "command answer question", {
+      await handler.call(context, { sender: {} }, "Clanker answer question", {
         spokenCommandOnly: true,
       })
     ).questionFocused,
@@ -1074,7 +1074,7 @@ test("paste IPC handles answer selection before normal paste and clears it on ex
     true
   );
   assert.deepEqual(calls.at(-1), ["answer", "A fixture answer ", false]);
-  await handler.call(context, { sender: {} }, "command switch to codex", {
+  await handler.call(context, { sender: {} }, "Clanker switch to codex", {
     spokenCommandOnly: true,
   });
   assert.equal(armed, false);
@@ -1119,7 +1119,7 @@ test(
       debugLogger: { info() {}, debug() {} },
     });
     const context = { clipboardManager, selectionManager };
-    const selected = handler.call(context, { sender: {} }, "command answer question", {
+    const selected = handler.call(context, { sender: {} }, "Clanker answer question", {
       spokenCommandOnly: true,
     });
     await new Promise((resolve) => setImmediate(resolve));
@@ -1240,13 +1240,13 @@ test("target switches disarm historical Relay questions without routing desktop 
     isOrchestratorTarget: () => false,
     isRelayTarget: () => relaySelected,
     resolveAutoSubmitCommand: (text) =>
-      text.startsWith("command switch to ")
+      text.startsWith("Clanker switch to ")
         ? {
             action: "target",
-            requested: text.slice("command switch to ".length),
+            requested: text.slice("Clanker switch to ".length),
             target: { mode: text.endsWith("relay") ? "relay" : "vscode-codex-chat" },
           }
-        : text === "command clear target"
+        : text === "Clanker clear target"
           ? { action: "off" }
           : null,
     applyAutoSubmitCommand: (command) => {
@@ -1273,7 +1273,7 @@ test("target switches disarm historical Relay questions without routing desktop 
       pasteText: () => assert.fail("must not paste a Relay request"),
     },
   };
-  for (const command of ["command switch to codex", "command switch to relay"]) {
+  for (const command of ["Clanker switch to codex", "Clanker switch to relay"]) {
     assert.equal(
       (await handler.call(context, { sender: {} }, command, { spokenCommandOnly: true })).success,
       true
@@ -1290,11 +1290,11 @@ test("target switches disarm historical Relay questions without routing desktop 
     "desktop dictation must not write or answer historical mailbox entries"
   );
   assert.deepEqual(desktopMessages, [["New project request", "voice-new-request"]]);
-  await handler.call(context, { sender: {} }, "command answer question", {
+  await handler.call(context, { sender: {} }, "Clanker answer question", {
     spokenCommandOnly: true,
   });
   assert.equal(target.answerableQuestion(), null);
-  await handler.call(context, { sender: {} }, "command clear target", { spokenCommandOnly: true });
+  await handler.call(context, { sender: {} }, "Clanker clear target", { spokenCommandOnly: true });
   assert.equal(target.answerableQuestion(), null);
   assert.equal(target.currentQuestion().text, "Which day?");
   target.confirmQuestion();
@@ -1302,7 +1302,7 @@ test("target switches disarm historical Relay questions without routing desktop 
   target.save = () => {
     throw new Error("disk unavailable");
   };
-  const failed = await handler.call(context, { sender: {} }, "command switch to codex", {
+  const failed = await handler.call(context, { sender: {} }, "Clanker switch to codex", {
     spokenCommandOnly: true,
   });
   assert.equal(failed.blocked, true);
@@ -1371,7 +1371,7 @@ test("explicit Relay desktop target never falls back to clipboard, Codex or mail
     autoSubmitRequestId: "voice-2",
   });
   assert.deepEqual(calls.at(-1), ["submit", "Another request", "voice-2", true]);
-  const asked = await handler.call(context, { sender: {} }, "command answer question", {
+  const asked = await handler.call(context, { sender: {} }, "Clanker answer question", {
     spokenCommandOnly: true,
   });
   assert.match(asked.message, /Reply directly by dictating/);
@@ -1409,10 +1409,10 @@ test("renderer answer command discards its entire utterance on successful or fai
         },
       },
     });
-    const result = await handler("should not be pasted command answer question", {
+    const result = await handler("should not be pasted Clanker answer question", {
       handsFreeSpokenCommands: true,
     });
     assert.equal(result.discard, true);
-    assert.deepEqual(calls, [["command answer question", true]]);
+    assert.deepEqual(calls, [["Clanker answer question", true]]);
   }
 });

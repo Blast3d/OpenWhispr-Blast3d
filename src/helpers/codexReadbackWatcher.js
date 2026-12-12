@@ -15,7 +15,7 @@ const { codexAcknowledgment } = require("./acknowledgmentReadback");
 
 const MAX_HELPER_READBACK_TURNS = 512;
 const TURN_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const ASTRA_MODELS = new Set(["gpt-6-astra", "gpt-6.2-astra"]);
+const { isAstraModel } = require("./astraModels");
 
 // Track only an observed, fresh turn on the physical file's verified owner.
 // Missing context is deliberately unknown, including after a watcher restart.
@@ -41,7 +41,7 @@ function observeTurnModel(entry, state) {
       return;
     }
     // Multiple contexts for a turn are acceptable only when they agree.
-    const model = ASTRA_MODELS.has(payload.model) ? payload.model : null;
+    const model = isAstraModel(payload.model) ? payload.model : null;
     if (turn.seen && turn.model !== model) {
       state.activeModelTurn = null;
       return;
@@ -357,7 +357,7 @@ class CodexReadbackWatcher {
         Number.isSafeInteger(entry.payload.completed_at) &&
         entry.payload.completed_at >= turn.startedAt &&
         entry.payload.completed_at <= Math.floor(Date.parse(entry.timestamp) / 1000) &&
-        ASTRA_MODELS.has(turn.model) ? turn.model : undefined;
+        isAstraModel(turn.model) ? turn.model : undefined;
       if (isSubagentSession(state.metadata)) {
         const identity = helperCompletionIdentity(state.metadata, entry);
         if (!identity) return;

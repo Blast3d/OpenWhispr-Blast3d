@@ -257,6 +257,122 @@ test("leaving during service startup cannot attach a view over the next panel", 
   assert.equal(children.size, 0);
 });
 
+test("a resize during navigation waits for the same load and surfaces failures for retry", async () => {
+  const { desk, owner, children } = harness();
+  const request = { id: "brain", bounds: [0, 0, 400, 300] };
+  await desk.sync(owner, request);
+  const pending = Promise.withResolvers();
+  const wc = desk.view.webContents;
+  let attempts = 0;
+  wc.loadURL = () => {
+    attempts++;
+    wc.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    return pending.promise;
+  };
+  const open = desk.sync(owner, { ...request, id: "tasks" });
+  await new Promise(setImmediate);
+  const resize = desk.sync(owner, { id: "tasks", bounds: [0, 0, 640, 480] });
+  await new Promise(setImmediate);
+  pending.reject(new Error("offline"));
+  assert.deepEqual(await Promise.all([open, resize]), [true, false]);
+  assert.equal(attempts, 1);
+  assert.equal(children.size, 0);
+  assert.equal(await desk.sync(owner, { ...request, id: "tasks" }), true);
+  assert.ok(desk.getDockedView(owner));
+});
+
+test("a crashed dashboard is loaded again on the next layout, even for the same selection", async () => {
+  const { desk, owner, loads } = harness();
+  const request = { id: "skills", bounds: [0, 0, 400, 300] };
+  await desk.sync(owner, request);
+  desk.view.webContents.emit("render-process-gone");
+  assert.equal(desk.getDockedView(owner), null);
+  assert.equal(await desk.sync(owner, request), true);
+  assert.equal(loads.length, 2);
+  assert.ok(desk.getDockedView(owner));
+});
+
+test("a closed child is replaced and a failed internal navigation can be retried", async () => {
+  const { desk, owner, loads } = harness();
+  const request = { id: "skills", bounds: [0, 0, 400, 300] };
+  await desk.sync(owner, request);
+  const contents = desk.view.webContents;
+  contents.emit("did-fail-load", {}, -102, "ERR_CONNECTION_REFUSED", contents.getURL(), true);
+  assert.equal(await desk.sync(owner, request), true);
+  assert.equal(loads.length, 2);
+  assert.ok(desk.getDockedView(owner));
+  contents.isDestroyed = () => true;
+  assert.equal(await desk.sync(owner, request), true);
+  assert.notEqual(desk.getDockedView(owner).contents, contents);
+});
+
+test(
+  "a destroyed hidden host stops supplying frames and is replaced on the next sync",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const { desk, owner, loads } = harness();
+    owner.isVisible = () => false;
+    const request = { id: "tasks", bounds: [0, 0, 400, 300] };
+    await desk.sync(owner, request);
+    const host = desk.hiddenHost;
+    const first = desk.getDockedView(owner);
+    host.isDestroyed = () => true;
+    Object.defineProperty(host, "contentView", {
+      get() {
+        throw new Error("Object has been destroyed");
+      },
+    });
+    assert.equal(desk.getDockedView(owner), null);
+    assert.equal(await desk.sync(owner, request), true);
+    assert.notEqual(desk.hiddenHost, host);
+    assert.equal(desk.getDockedView(owner).contents, first.contents);
+    assert.equal(loads.length, 1);
+  }
+);
+
+test("a replacement service on the same port gets a new page and document identity", async () => {
+  const { desk, owner, service, children, loads } = harness();
+  const request = { id: "brain", bounds: [0, 0, 400, 300] };
+  service.instanceId = "a".repeat(32);
+  await desk.sync(owner, request);
+  const first = desk.getDockedView(owner);
+  service.instanceId = "b".repeat(32);
+  assert.equal(await desk.sync(owner, request), true);
+  const second = desk.getDockedView(owner);
+  assert.notEqual(second.contents, first.contents);
+  assert.notEqual(second.documentId, first.documentId);
+  assert.equal(children.size, 1);
+  assert.equal(loads.length, 2);
+});
+
+test("an explicit docked shortcut returns from child navigation, but a resize stays put", async () => {
+  const { desk, owner, loads } = harness();
+  const request = { id: "tasks", bounds: [0, 0, 400, 300] };
+  await desk.sync(owner, request);
+  const wc = desk.view.webContents;
+  await wc.loadURL(desk.origin + "/skills");
+  await desk.sync(owner, { ...request, bounds: [0, 0, 500, 400] });
+  assert.equal(wc.getURL(), desk.origin + "/skills");
+  const opened = desk.openDocked("tasks");
+  assert.equal(desk.takeSelection(), "tasks");
+  await desk.sync(owner, request);
+  assert.equal(loads.at(-1), desk.origin + "/tasks");
+  assert.equal((await opened).success, true);
+});
+
+test("a dashboard HTTP failure reports an error instead of confirming the page opened", async () => {
+  const { desk, owner, children } = harness();
+  const request = { id: "brain", bounds: [0, 0, 400, 300] };
+  await desk.sync(owner, request);
+  const wc = desk.view.webContents;
+  wc.loadURL = async (url) => wc.emit("did-navigate", {}, url, 503);
+  const opened = desk.openDocked("tasks");
+  assert.equal(desk.takeSelection(), "tasks");
+  assert.equal(await desk.sync(owner, { ...request, id: "tasks" }), false);
+  assert.equal((await opened).success, false);
+  assert.equal(children.size, 0);
+});
+
 test(
   "the Windows workspace keeps its document across desktop close and restore",
   {

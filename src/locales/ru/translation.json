@@ -593,6 +593,12 @@
     }
   },
   "controlPanel": {
+    "startup": {
+      "project": "Проект",
+      "previousFocus": "Фокус до запуска",
+      "focus": "Фокус при запуске",
+      "unavailable": "Недоступно"
+    },
     "updateRequiredByOrg": {
       "title": "Требуется обновление",
       "description": "Ваша организация требует OpenWhispr {{version}} или новее. Пожалуйста, обновите приложение."
@@ -1942,7 +1948,7 @@
         "pressEnterAfterTargetPaste": "Нажимать отправку после вставки в голосовую цель",
         "pressEnterAfterTargetPasteDescription": "Нажимать Enter после вставки, когда активна голосовая цель, например отправка в VS Code",
         "handsFreeSpokenCommands": "Голосовые команды без рук",
-        "handsFreeSpokenCommandsDescription": "Обрабатывать конечные команды цели, например «команда отправить в VS Code», не вставляя слова команды",
+        "handsFreeSpokenCommandsDescription": "Обрабатывать конечные команды цели, например «Clanker send to VS Code», не вставляя слова команды",
         "alwaysListeningDictation": "Всегда слушать",
         "alwaysListeningDictationDescription": "Держать диктовку наготове, чтобы речь запускала запись, а отключение микрофона гарнитуры или тишина подтверждали её",
         "spokenFeedback": "Голосовая обратная связь",
@@ -1953,8 +1959,8 @@
         "questionReadbackDescription": "Озвучивать новые вопросы Codex и варианты ответа через голосовой визуализатор, даже если чтение итоговых ответов отключено.",
         "autoFocusQuestions": "Автоматически выбирать поле ответа",
         "autoFocusQuestionsDescription": "После озвучивания вопроса выбирать проверенное поле ответа Codex, затем автоматически вводить и отправлять следующий продиктованный ответ.",
-        "spokenCommandPrefixRequired": "Требовать слово «команда» перед конечными командами",
-        "spokenCommandPrefixRequiredDescription": "Считать конечные фразы цели командами только когда они начинаются со слова «команда», например «команда отправить в VS Code»",
+        "spokenCommandPrefixRequired": "Требовать слово «Clanker» перед конечными командами",
+        "spokenCommandPrefixRequiredDescription": "Считать конечные фразы цели командами только когда они начинаются со слова «Clanker», например «Clanker send to VS Code»",
         "keepInClipboard": "Сохранять транскрипцию в буфере обмена",
         "keepInClipboardDescription": "Сохранять надиктованный текст в буфере обмена для возможности ручной вставки при необходимости",
         "helperReadback": "Краткие сводки помощников",

@@ -32,6 +32,8 @@ const METHODS = [
 ];
 const SUBSCRIPTIONS = {
   onPlayback: "playback",
+  onSpotify: "spotify",
+  onCommands: "commands",
   onActivity: "activity",
   onClaudeActivity: "claude-activity",
   onAntigravityActivity: "antigravity-activity",
@@ -152,6 +154,8 @@ function makeSource() {
 async function fixture(t, options = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "visualizer-link-"));
   const source = makeSource();
+  if (options.spotify) source.spotify = options.spotify;
+  if (options.commands) source.commands = options.commands;
   const feeds = {
     activity: new FakeFeed(),
     "claude-activity": new FakeFeed(),
@@ -558,7 +562,50 @@ test("health and manifest publish the contracted content", async (t) => {
   assert.equal(manifest.json.version, 1);
   assert.deepEqual([...manifest.json.methods].sort(), [...METHODS].sort());
   assert.deepEqual(manifest.json.subscriptions, SUBSCRIPTIONS);
-  assert.deepEqual([...manifest.json.channels].sort(), [...CHANNELS].sort());
+  assert.deepEqual([...manifest.json.channels].sort(), [...CHANNELS, "spotify", "commands"].sort());
+});
+
+test("command visibility wakes only an authenticated dock that opted in", async (t) => {
+  const commands = Object.assign(new EventEmitter(), { packet: { sequence: 0, show: false } });
+  const context = await fixture(t, { commands });
+  const { link } = context;
+  const path = changesPath(context, 0) + "&commands=-1";
+  assertError(await request(link, { path, token: null }), 401, "unauthorized");
+  assertChanges(await request(link, { path }), link, { commands: commands.packet });
+  const waiting = new Promise(resolve => context.source.snapshotObservers.push(resolve));
+  const pending = request(link, { path: changesPath(context, 300) + "&commands=0" });
+  await waiting;
+  commands.packet = { sequence: 1, show: true, at: Date.now() };
+  commands.emit("changed", commands.packet);
+  assertChanges(await pending, link, { commands: commands.packet });
+  assertChanges(await request(link, { path: changesPath(context, 0) }), link, {});
+  await link.stop();
+  assert.equal(commands.listenerCount("changed"), 0);
+});
+
+test("only authenticated music subscribers start the meter or receive band events", async (t) => {
+  const spotify = Object.assign(new EventEmitter(), {
+    packet: {sequence:0,bands:null},
+    watch(view, active) { this.view = active ? view : null; },
+  });
+  const context = await fixture(t, { spotify });
+  const { link } = context;
+  const path = changesPath(context, 0);
+  assertError(await request(link, {path:path+"&spotify=-1",token:null}),401,"unauthorized");
+  assertChanges(await request(link,{path}),link,{});
+  assert.equal(spotify.view, undefined);
+  assertChanges(await request(link,{path:path+"&spotify=-1"}),link,{spotify:spotify.packet});
+  assert.equal(spotify.view,link);
+  const waiting = new Promise(resolve=>context.source.snapshotObservers.push(resolve));
+  const wake = request(link,{path:changesPath(context,300)+"&spotify=0"});
+  await waiting;
+  spotify.packet={sequence:1,bands:Array(32).fill(95)};
+  spotify.emit("changed", spotify.packet);
+  assertChanges(await wake,link,{spotify:spotify.packet});
+  assertChanges(await request(link,{path}),link,{});
+  await link.stop();
+  assert.equal(spotify.view,null);
+  assert.equal(spotify.listenerCount("changed"),0);
 });
 
 test("initial changes include all channels with bounded entries and audio metadata", async (t) => {

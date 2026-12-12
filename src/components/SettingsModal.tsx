@@ -24,6 +24,7 @@ export type { SettingsSectionType };
 // Legacy deep-links land on the matching sub-tab via LEGACY_SUB_TAB.
 // "dictationAgent" is a live deep-link (the Home GPU banner), not a legacy alias.
 const SECTION_ALIASES: Record<string, SettingsSectionType> = {
+  handsFreeReadback: "general",
   aiModels: "llms",
   agentConfig: "llms",
   agentMode: "llms",
@@ -40,6 +41,7 @@ const SECTION_ALIASES: Record<string, SettingsSectionType> = {
 };
 
 const LEGACY_SUB_TAB: Record<string, string> = {
+  handsFreeReadback: "handsFreeReadback",
   transcription: "dictation",
   uploadTranscription: "upload",
   dictationAgent: "dictationAgent",

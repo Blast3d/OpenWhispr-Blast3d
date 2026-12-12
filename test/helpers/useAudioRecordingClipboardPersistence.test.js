@@ -223,11 +223,11 @@ test("completion routes the raw Claude switch even when cleanup rewrites it as p
   });
   await harness.complete({
     success: true,
-    text: "Command switch to code",
-    rawText: "Command switch tod code",
+    text: "Clanker switch to code",
+    rawText: "Clanker switch tod code",
     source: "local-parakeet",
   });
-  assert.deepEqual(pasted, [["command switch to claude code", { spokenCommandOnly: true }]]);
+  assert.deepEqual(pasted, [["Clanker switch to claude code", { spokenCommandOnly: true }]]);
   assert.deepEqual(harness.bridgeWrites, []);
   assert.deepEqual(harness.saves, []);
 });

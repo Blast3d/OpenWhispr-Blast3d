@@ -1,5 +1,17 @@
 # What this OpenWhispr fork adds
 
+## Orchestrator workspace
+
+The Windows control panel hosts Agent Orchestrator runs, tasks, project memory,
+reports and team settings in one view. The VS Code control-panel tab can display
+the same workspace. Agent Orchestrator supplies the local service and keeps the
+task records and Brain database. The optional voice gateway handles dictation
+sent to the Orchestrator target.
+
+The [workspace guide](docs/USER_MANUAL.md#orchestrator-workspace) covers setup
+and [reviewed skill plans](docs/USER_MANUAL.md#choose-skills-for-one-task).
+The dated entries below record what was checked at each milestone.
+
 ## Voice visualizer docked in VS Code, October 21, 2026
 
 The liquid-code voice visualizer can be docked as a VS Code or Cursor editor tab
@@ -54,7 +66,7 @@ Updated September 6, 2026. For operating instructions, start with the
 - **Paste recovery guidance:** held question routes explain how to return to chat;
   paste failures report their actual reason instead of assuming a permissions
   problem. The question-heading matcher supports its surrounding heading element.
-- **Codex question answers:** `command answer question` selects one verified,
+- **Codex question answers:** `Clanker answer question` selects one verified,
   visible Codex Question field; the next dictation fills it without Enter.
   Ambiguous/changed/expired fields refuse ordinary-chat fallback. Selection
   expires after two minutes. This Windows integration still needs a live check.
@@ -90,7 +102,7 @@ means code exists; live verification status is documented separately.
 | Area                     | Existing upstream foundation at that reference                              | This fork adds                                                                                                                                      |
 | ------------------------ | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Dictation                | Hotkey capture, transcription, paste, history, local/cloud models           | Always-listening re-arm; headset-mute/quiet completion; Windows Page Down/Back-button commit                                                        |
-| Voice commands           | Standard dictation/input controls                                           | Deliberate `command` parser, stripped trailing commands, selected targets, status, pause/resume, finish-now                                         |
+| Voice commands           | Standard dictation/input controls                                           | Deliberate `Clanker` parser, stripped trailing commands, selected targets, status, pause/resume, finish-now                                         |
 | External agent targeting | Built-in app AI features are separate                                       | Codex/Claude Code composer selection across editor windows, captured-window preference, Cursor/Windsurf routing, optional legacy direct Hermes path |
 | Discord contacts         | No equivalent private voice-contact workflow found in the cached comparison | Approved aliases/IDs, exact DM routing, direct alias-plus-message, pinned person for later utterances                                               |
 | Spoken output            | Not this fork's external-target final-answer pipeline                       | Piper confirmations and final agent replies; spoken-text cleanup; physical interruption                                                             |

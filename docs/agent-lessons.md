@@ -1,5 +1,42 @@
 # OpenWhispr Agent Lessons
 
+## Check the Windows focus payload with zero and multiple models, December 11, 2026
+
+Windows PowerShell serialized a missing conditional branch as `{}`. The
+greeting called `.match()` on that value and failed before speech. Return an
+explicit `$null` when the probe finds zero or multiple controls. Ignore any
+non-string model at the JavaScript boundary and keep the verified editor and
+agent. The Windows test runs the actual JSON expression for all three counts.
+
+## Check both sides of spoken announcements, December 11, 2026
+
+OpenAI replies worked while the startup greeting and “where am I” still
+used Piper. The renderer omitted the provider for announcements and the main
+process required a matching inbox reply. Check the real hook and IPC handler
+together. Match a greeting to the one resolved at speech time and match canned
+phrases exactly. Test edited text, a second playback and contact names before
+extending the list. A selected provider alone does not prove which backend
+produced the WAV.
+
+## Read focus when the startup greeting is ready to play, December 3, 2026
+
+OpenWhispr can finish loading or wait for dictation after the user has switched
+apps. Resolve focus after the audio wait and retry if the HWND or focused UI
+Automation element changes during the lookup. In a live Codex composer, the
+nearest document had no ownership marker. Its parent exposed the extension ID
+and the visible composer model selector exposed the model. Walk to the nearest
+owned document and read its selected model control. A saved auto-send channel
+has a separate purpose and can outlive a focus change.
+
+The Control Panel can take focus during launch. Save the external focus before
+creating it and use that observation only when OpenWhispr is itself in the
+foreground. Label it as prior focus and show the project name separately.
+
+`clipboardWindowsTarget.test.js` covers focus changes during lookup.
+`useAudioRecordingCompletionPriority.test.js` switches from Code to Discord
+as the greeting waits for dictation to finish. The live Windows check was
+read-only and the renderer regression used a speech stub.
+
 ## `tar@8` stream extraction and `node-gyp` compatibility on Windows, December 1, 2026
 
 - **Cue:** Upgrading `tar` from `7.x` to `8.x` to fix symlink/PAX CVEs throws `TypeError: extract needs input or file` in `.tar.bz2` JS fallbacks (`diarization.js`, `parakeet.js`, `scripts/download-sherpa-onnx.js`), or fails with `ERR_STREAM_PREMATURE_CLOSE` when piped directly from `unbzip2-stream`.
@@ -11,6 +48,15 @@
 - **Cue:** Closing or hiding VS Code mid-drag leaves pointer events misrouted into the docked Workspace child after reconnect, or a renderer crash (`render-process-gone`) leaves the replacement docked control panel at the wrong layout scale.
 - **Cause and fix:** `src/helpers/controlPanelSurface.js` cleared `dragContents` only on `pointer/up` with `buttons === 0`, not in `onDetach`, the 10-second idle timer, or a failed `sendCommand` on `pointer/down`. Clear `dragContents` in `onDetach` and the idle-timer callback (leave `releaseInput()` untouched so mid-drag wheel events over another view preserve the active drag) and restore prior drag/keyboard state if `sendCommand` rejects. Also invoke `clearDockedViewport(this.window)` on `render-process-gone` so `setDockedViewport()` does not early-return on a stale `{ width, height, scale }` cache entry after Chromium replaces the crashed renderer.
 - **Evidence:** Covered by regression tests in `test/helpers/controlPanelSurface.test.js` and `test/helpers/workspaceDashboards.test.js`.
+
+## Verify the page after a resize or reconnect
+
+A resize during navigation used to let a newer layout report success before
+the earlier page load failed. In the desktop and docked views, wait for the
+pending navigation and verify the document loaded. Check the shared service
+identity after a restart, even if the port stayed the same. The delayed
+failure and reconnect cases live in `test/helpers/workspaceDashboards.test.js`
+and `test/helpers/workspaceService.test.js`.
 
 ## Check the Workspace pixels in the docked control panel
 

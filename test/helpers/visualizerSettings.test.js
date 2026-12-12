@@ -27,6 +27,7 @@ test("all visualizer controls survive a separate process and a fresh store", (t)
     spikes: 0,
     size: 125,
     motion: false,
+    spotify: false,
     controlsOpen: true,
     activityOpen: false,
     claudeActivityOpen: false,

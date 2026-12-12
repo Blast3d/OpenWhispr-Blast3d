@@ -64,7 +64,7 @@ test("ordinary paste never interprets routing words, even an explicit-looking pr
     "Switch to Chrome.",
     "Switch to dax.",
     "message dax hello",
-    "command clear target",
+    "Clanker clear target",
   ]) {
     for (const spokenCommandOnly of [undefined, false, "true"]) {
       const h = harness();
@@ -77,7 +77,7 @@ test("ordinary paste never interprets routing words, even an explicit-looking pr
 
 test("switching to Codex on Windows focuses the composer without pasting", async () => {
   const h = harness({ platform: "win32" });
-  const result = await h.invoke("command switch to Codex", { spokenCommandOnly: true });
+  const result = await h.invoke("Clanker switch to Codex", { spokenCommandOnly: true });
   assert.equal(result.success, true);
   assert.equal(result.composerFocused, true);
   assert.ok(h.calls.some(([action, captured]) => action === "focusCodex" && captured === "A001"));
@@ -86,7 +86,7 @@ test("switching to Codex on Windows focuses the composer without pasting", async
 
 test("a Codex switch reports focus failure while preserving the selected target", async () => {
   const h = harness({ platform: "win32", focusError: true });
-  const result = await h.invoke("command switch to Codex", { spokenCommandOnly: true });
+  const result = await h.invoke("Clanker switch to Codex", { spokenCommandOnly: true });
   assert.equal(result.success, false);
   assert.equal(result.targetSelected, true);
   assert.match(result.message, /Codex selected.*composer/i);
@@ -96,9 +96,9 @@ test("a Codex switch reports focus failure while preserving the selected target"
 
 test("explicit command-only requests retain off, app and approved-contact routing", async () => {
   for (const [text, expected] of [
-    ["command clear target", ["apply", "off", undefined]],
-    ["command switch to chrome", ["apply", "target", "Chrome"]],
-    ["command message dax", ["contact", "dax"]],
+    ["Clanker clear target", ["apply", "off", undefined]],
+    ["Clanker switch to chrome", ["apply", "target", "Chrome"]],
+    ["Clanker message dax", ["contact", "dax"]],
   ]) {
     const h = harness();
     const result = await h.invoke(text, { spokenCommandOnly: true });
@@ -113,7 +113,7 @@ test("explicit command-only requests retain off, app and approved-contact routin
     );
   }
   const rejected = harness();
-  const result = await rejected.invoke("command message unknown", { spokenCommandOnly: true });
+  const result = await rejected.invoke("Clanker message unknown", { spokenCommandOnly: true });
   assert.equal(result.blocked, true);
   assert.equal(
     rejected.calls.some(([kind]) => kind === "paste" || kind === "apply"),

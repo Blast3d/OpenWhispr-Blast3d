@@ -1,0 +1,32 @@
+  .workspace-tabs #commandsButton {cursor:pointer;}
+  @media(max-width:510px){.workspace-tabs button{padding:8px 9px;font-size:11px;}}
+  @media(max-width:375px){.workspace-tabs button{padding:7px 5px;font-size:10px;}}
+  #voiceCommands {
+    position:fixed;inset:0;margin:auto;padding:0;width:min(860px,94vw);max-width:94vw;
+    height:min(760px,88dvh);max-height:92dvh;border:1px solid #31535a;border-radius:20px;
+    background:#071219;color:#e8f6fa;box-shadow:0 20px 80px #000b;overflow:hidden;
+    font:14px/1.45 system-ui,sans-serif;color-scheme:dark;
+  }
+  #voiceCommands[open] {display:flex;flex-direction:column;}
+  #voiceCommands::backdrop {background:#02090db8;}
+  #voiceCommands .command-head,#voiceCommands .command-tools {
+    display:flex;align-items:center;justify-content:space-between;gap:14px;padding:20px 24px 0;
+  }
+  #voiceCommands h2 {font:600 22px/1.25 system-ui,sans-serif;letter-spacing:-.02em;color:#edfff7;text-transform:none;margin:0;}
+  #voiceCommands p {color:#a4b8c6;margin:4px 0 0;font-size:13px;}
+  #voiceCommands button {border:1px solid #39505b;border-radius:50%;color:#d0e5ef;background:#10212b;font-size:23px;width:34px;height:34px;cursor:pointer;flex:none;}
+  #voiceCommands .command-tools {padding:16px 24px;border-bottom:1px solid #233641;}
+  #voiceCommands input {width:100%;min-width:0;padding:9px 12px;background:#0e1e28;border:1px solid #314854;color:#ecfffa;border-radius:8px;font:inherit;}
+  #voiceCommands :focus-visible {outline:2px solid #72eeb4;outline-offset:2px;}
+  #commandCount {white-space:nowrap;font:12px 'JetBrains Mono',monospace;color:#96d2bf;}
+  #commandList {padding:0 24px 24px;overflow:auto;scrollbar-color:#2b5358 transparent;overscroll-behavior:contain;}
+  #commandList h3 {font:600 12px system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#66eeb1;margin:22px 0 8px;}
+  #commandList dl {margin:0;}
+  #commandList dl div {display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:14px;align-items:baseline;border-bottom:1px solid #172c36;padding:9px 0;}
+  #commandList dt {font:13px/1.5 'JetBrains Mono',Consolas,monospace;color:#e7fff2;overflow-wrap:anywhere;}
+  #commandList dd {margin:0;color:#acc3d1;font-size:13px;}
+  #commandList p {margin-bottom:6px;}
+  @media(max-width:690px){
+    #commandList dl div {grid-template-columns:1fr;gap:3px;}
+    #voiceCommands .command-head,#voiceCommands .command-tools,#commandList {padding-left:16px;padding-right:16px;}
+  }

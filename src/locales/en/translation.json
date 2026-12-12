@@ -593,6 +593,12 @@
     }
   },
   "controlPanel": {
+    "startup": {
+      "project": "Project",
+      "previousFocus": "Focus before launch",
+      "focus": "Focus at startup",
+      "unavailable": "Unavailable"
+    },
     "updateRequiredByOrg": {
       "title": "Update required",
       "description": "Your organization requires OpenWhispr {{version}} or newer. Please update the app."
@@ -2220,7 +2226,7 @@
         "calendarRemindersDescription": "Notify when a scheduled meeting is about to start"
       },
       "handsFreeReadback": {
-        "title": "Hands free and Read back options"
+        "title": "Hands-free voice and readback"
       },
       "clipboard": {
         "title": "Clipboard",
@@ -2229,7 +2235,7 @@
         "pressEnterAfterTargetPaste": "Press send after spoken target paste",
         "pressEnterAfterTargetPasteDescription": "Press Enter after pasting when a spoken target such as send VS Code is active",
         "handsFreeSpokenCommands": "Hands-free spoken commands",
-        "handsFreeSpokenCommandsDescription": "Handle trailing target commands such as command send to VS Code without pasting the command words",
+        "handsFreeSpokenCommandsDescription": "Handle trailing target commands such as Clanker send to VS Code without pasting the command words",
         "alwaysListeningDictation": "Always listening",
         "alwaysListeningDictationDescription": "Keep dictation armed so speech starts capture and headset mute or quiet commits it",
         "spokenFeedback": "Spoken feedback",
@@ -2247,8 +2253,8 @@
         "helperReadbackSaveError": "Helper summary settings could not be saved. Check that the alternate voice is available.",
         "discordReadback": "Read Discord messages",
         "discordReadbackDescription": "Read every new message from the currently selected approved Discord contact",
-        "spokenCommandPrefixRequired": "Require command before trailing commands",
-        "spokenCommandPrefixRequiredDescription": "Only treat trailing target phrases as commands when they start with command, such as command send to VS Code",
+        "spokenCommandPrefixRequired": "Require Clanker before trailing commands",
+        "spokenCommandPrefixRequiredDescription": "Only treat trailing target phrases as commands when they start with Clanker, such as Clanker send to VS Code",
         "keepInClipboard": "Keep transcription in clipboard",
         "keepInClipboardDescription": "Keep dictated text in your clipboard so you can paste it manually if needed"
       },
@@ -2780,7 +2786,7 @@
   },
   "sidebar": {
     "workspace": "Workspace",
-    "workspaceUnavailable": "Could not open the local Agent Orchestrator. Check the installation and try again.",
+    "workspaceUnavailable": "The local dashboard didn’t open. Retry the connection. If it still fails, check your Agent Orchestrator installation.",
     "home": "Home",
     "insights": "Insights",
     "notes": "Notes",

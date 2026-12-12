@@ -47,6 +47,18 @@
       q.xz=rotate(uTime*.18+.65*sin(q.y*2.4-uTime*.35))*q.xz;
       return q;
     }
+    float liquidRadius(vec3 q, float t, float morph, float level, float vowel, float air) {
+      float a=0.32*t;
+      float c=cos(a), s=sin(a);
+      float u=q.x*c-q.z*s, v=q.x*s+q.z*c;
+      float l1=sin(2.4*u+2.0*q.y-0.55*t), l2=cos(2.3*v-2.1*q.y+0.43*t);
+      float p=0.48*u+0.80*q.y+0.36*v, p2=-0.80*u+0.36*q.y+0.48*v;
+      float lobe=(1.0-morph)*(0.55*l1+0.45*l2)+morph*(0.5*l1*l2+2.0*u*q.y*v+0.4*(u*u-v*v));
+      return 1.27+0.06*level+(0.13+0.08*level)*lobe
+        +0.11*level*sin((4.2+2.2*vowel)*p-3.6*t)*(1.0-0.35*p*p)
+        +0.04*air*(0.25+0.75*level)*cos(7.5*p2-5.2*t)
+        +(0.04+0.08*level)*(0.5-vowel)*(1.5*q.y*q.y-0.5);
+    }
     vec3 surface(vec3 q) {
       float t=uTime;
       float wave=.26*sin(q.y*3.2+t*.48)*cos(q.x*2.7-t*.23)
@@ -55,6 +67,12 @@
       float ripple=.045*uPulse*sin(q.y*10.+q.x*5.-t*7.)
                   +.025*uSpark*cos(q.z*18.+t*9.);
       float r=1.27+wave*uMorph*(1.+.45*uFlow)+ripple;
+      // Fold the formants into the resting waves as the speaker gets louder.
+      float strength=smoothstep(.04,.85,uPulse);
+      if(strength>0.) {
+        float voiced=liquidRadius(q,t,clamp(.6*uMorph,0.,1.),uPulse,min(1.,uFlow),min(1.,uSpark));
+        r=mix(r,voiced,.46*strength);
+      }
       float voice=smoothstep(.08,1.1,uPulse)*uSpikes;
       r-=voice*.055;
       vec3 p=q*r*vec3(1.06,1.0,.98);
@@ -64,13 +82,14 @@
     }
     attribute vec3 aAxis,aEdgeA,aEdgeB,aWeights;
     attribute float aCell;
-    float morphAmount() { return smoothstep(.025,.9,uSpikeEnergy)*min(1.,uSpikes); }
+    float morphAmount() { return smoothstep(.04,.88,uSpikeEnergy)*min(1.,uSpikes)*(.30+.45*max(0.,uSpikes-1.)); }
     vec3 morphPoint(vec3 weights) {
       vec3 q=flowUnit(normalize(aAxis*weights.x+aEdgeA*weights.y+aEdgeB*weights.z));
+      if(morphAmount()<=0.)return surface(q);
       vec3 axis=flowUnit(aAxis);
       vec3 tip=surface(axis)+normalize(axis*vec3(1.06,1.,.98))*needleLength(aCell)*uSpikes;
       vec3 spike=tip*weights.x+surface(flowUnit(aEdgeA))*weights.y+surface(flowUnit(aEdgeB))*weights.z;
-      return mix(surface(q),spike,morphAmount());
+      return mix(surface(q),spike,morphAmount()*smoothstep(.0,.88,weights.x));
     }
   `;
   const VERT = SHAPE + `
@@ -87,7 +106,7 @@
       vec4 mv=modelViewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mv;
       float facing=max(n.z,0.);
-      float light=.27+.62*max(dot(n,normalize(vec3(-.4,.6,1.))),0.);
+      float light=.36+.71*max(dot(n,normalize(vec3(-.4,.6,1.))),0.);
       float rim=pow(1.-facing,2.2);
       float headY=1.5-fract(uTime*(.16+aColumn*.3)+aColumn*13.7)*3.9;
       float d=p.y-headY;
@@ -95,7 +114,7 @@
       float drop=exp(-abs(d)*40.);
       float rain=mix(1.,.45+trail*1.4+drop*2.4,uRain);
       float current=.5+.5*sin(q.y*10.+atan(q.z,q.x)*2.-uTime*1.6);
-      vAlpha=(light+.30*rim)*rain*(.85+uPulse*.38)*smoothstep(-.1,.16,n.z);
+      vAlpha=(light+.30*rim)*rain*(.97+uPulse*.42)*smoothstep(-.1,.16,n.z);
       vAlpha*=mix(1.,morphAmount(),aTip);
       vAlpha*=smoothstep(.12,.7,uCaptionClock-aPluckedAt);
       vec3 screen=gl_Position.xyz/gl_Position.w*.5+.5;
@@ -155,10 +174,10 @@
         float intensity=.7+4.3*pow(uNucleusPulse,1.2);
         float swirl=1.+.07*sin(atan(p.y,p.x)*3.+r*16.-uTime*2.);
         float core=exp(-r*r*24.)*swirl;
-        float halo=exp(-r*r*5.5)*.55;
+        float halo=exp(-r*r*7.5)*.43;
         float alpha=(1.-exp(-(core+halo)*energy*intensity))*(1.-smoothstep(.65,1.,r));
         if(alpha<.002)discard;
-        vec3 color=mix(vec3(.8,.008,.018),vec3(1.,.12,.055),core);
+        vec3 color=mix(vec3(.76,.012,.035),vec3(1.,.54,.18),core*core);
         gl_FragColor=vec4(color,min(alpha,1.));
       }
     `,
@@ -319,9 +338,18 @@
 
   __CONTROLS__
 
+  __SPOTIFY__
+
   const clock=new THREE.Clock();
+  function stepSpeechEnv(env, raw, dt, reduced=false) {
+    const x=Math.max(0, raw);
+    const knee=x<=0.6 ? x : 1-0.16/(x-0.2);
+    const target=reduced ? 0.65*knee : knee;
+    const tau=target>env ? (reduced ? 0.22 : 0.045) : (reduced ? 0.55 : 0.22);
+    return env+(target-env)*(1-Math.exp(-Math.max(0, dt)/tau));
+  }
   const signal={...QUIET};
-  let liquidTime=0,frameNumber=0,spikeEnergy=0,nucleusPulse=0;
+  let liquidTime=0,frameNumber=0,speechEnv=0,spikeEnergy=0,nucleusPulse=0;
   function frame() {
     const dt=Math.min(clock.getDelta(),.05);
     const target=speaking&&analyser?analyse():QUIET;
@@ -343,16 +371,17 @@
     uniforms.uNucleusPulse.value=clamp(nucleusPulse,0,1.4)*(reduced?.35:1);
     uniforms.uTime.value=liquidTime;
     uniforms.uCaptionClock.value=performance.now()/1000;
-    uniforms.uPulse.value=signal.level*response*(reduced?.35:1);
-    uniforms.uFlow.value=signal.open*response;
-    uniforms.uSpark.value=signal.hiss*response;
+    speechEnv=stepSpeechEnv(speechEnv,target.level*response,dt,reduced);
+    uniforms.uPulse.value=speechEnv;
+    uniforms.uFlow.value=signal.open*response*(reduced?.35:1);
+    uniforms.uSpark.value=signal.hiss*response*(reduced?.35:1);
     uniforms.uSpikes.value=$('spikes').value/100;
     spikeEnergy+=(uniforms.uPulse.value-spikeEnergy)*(1-Math.exp(-dt*(uniforms.uPulse.value>spikeEnergy?9:4.5)));
     uniforms.uSpikeEnergy.value=spikeEnergy;
     uniforms.uMorph.value=$('morph').value/100;
     uniforms.uSize.value=$('size').value/100;
     const cameraEnergy=speakerVisuals.suppressMainSpeech?0:spikeEnergy;
-    camera.position.z=restingCameraDistance*(1.+Math.min(1.1,cameraEnergy*uniforms.uSpikes.value*(camera.aspect<1?.80:.65)));
+    camera.position.z=restingCameraDistance*(1.+Math.min(1.1,cameraEnergy*uniforms.uSpikes.value*(camera.aspect<1?.38:.29)));
     uniforms.uCameraScale.value=camera.position.z/restingCameraDistance;
     rig.rotation.set(.16*Math.sin(liquidTime*.21)+drag.pitch,liquidTime*.14+drag.yaw,.12*Math.sin(liquidTime*.17));
     for(const orbit of orbitPlanes) {
@@ -361,6 +390,7 @@
       if($('motion').checked)orbit.head.value=(orbit.head.value+dt*($('flow').value/100)*orbit.travel*(1.+uniforms.uNucleusPulse.value*.55))%(Math.PI*2);
     }
     speakerVisuals.update(dt);
+    spotifyEqualizer.update(dt);
     workerInspector.update();
     dashboardOrbit.update(performance.now());
     if(speaking&&actx)subtitleFlight.update(actx.currentTime);

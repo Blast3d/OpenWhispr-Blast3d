@@ -5,11 +5,11 @@ const vm = require("node:vm");
 const { extractFunctionSource } = require("./harness/functionSource");
 
 const cases = [
-  ["Command, open task.", "tasks", "Tasks"],
-  ["command open tasks", "tasks", "Tasks"],
-  ["command open memory", "brain", "Memory"],
-  ["command open brain", "brain", "Memory"],
-  ["command open orchestrator", "orchestrator", "Orchestrator"],
+  ["Clanker, open task.", "tasks", "Tasks"],
+  ["Clanker open tasks", "tasks", "Tasks"],
+  ["Clanker open memory", "brain", "Memory"],
+  ["Clanker open brain", "brain", "Memory"],
+  ["Clanker open orchestrator", "orchestrator", "Orchestrator"],
 ];
 
 test("dashboard navigation requires a complete command and a final transcript", async () => {
@@ -26,11 +26,11 @@ test("dashboard navigation requires a complete command and a final transcript", 
     "open tasks",
     "I need to open memory",
     "the command open tasks",
-    "command open task manager",
-    "command open tasks tomorrow",
-    "command Dax open memory",
+    "Clanker open task manager",
+    "Clanker open tasks tomorrow",
+    "Clanker Dax open memory",
     "cue open orchestrator",
-    "command open settings",
+    "Clanker open settings",
   ]) {
     assert.notEqual(
       parse(text, { spokenCommandPrefixRequired: false })?.type,
@@ -71,15 +71,15 @@ test("only the raw final dashboard command sends the request and reports a launc
     assert.equal(feedback.at(-1), "Opening " + name + " in VS Code.");
   }
   assert.equal(
-    (await handle("command open tasks", settings, "I need to open tasks")).text,
-    "command open tasks"
+    (await handle("Clanker open tasks", settings, "I need to open tasks")).text,
+    "Clanker open tasks"
   );
   assert.equal(
-    (await handle("command open tasks", { handsFreeSpokenCommands: false })).text,
-    "command open tasks"
+    (await handle("Clanker open tasks", { handsFreeSpokenCommands: false })).text,
+    "Clanker open tasks"
   );
   paused.current = true;
-  assert.equal((await handle("command open memory", settings)).paused, true);
+  assert.equal((await handle("Clanker open memory", settings)).paused, true);
   assert.equal(opens.length, cases.length);
   paused.current = false;
   for (const failure of [
@@ -90,7 +90,7 @@ test("only the raw final dashboard command sends the request and reports a launc
     undefined,
   ]) {
     electronAPI.openVscodeWorkspaceDashboard = failure;
-    assert.equal((await handle("command open tasks", settings)).discard, true);
+    assert.equal((await handle("Clanker open tasks", settings)).discard, true);
     assert.match(feedback.at(-1), /couldn't.*VS Code/i);
   }
 });

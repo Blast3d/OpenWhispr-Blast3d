@@ -26,6 +26,7 @@
   body:has(#status[data-state="idle"]) .hud.bottom{display:none;}
   .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
   .rail[hidden]{display:none!important;}
+  #spotifyControl[hidden]{display:none;}
   .controls-toggle{position:fixed;z-index:6;right:18px;bottom:16px;background:rgba(5,12,18,.85);border-color:color-mix(in srgb,var(--accent) 35%,var(--rule));border-radius:999px;padding:9px 15px;color:var(--accent);}
   .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:90px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
   .activity-panel{position:relative;flex:1 0 150px;min-height:150px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
@@ -161,12 +162,25 @@
   @container gallery (max-height:410px){.dashboard-card{min-height:52px;gap:2px;padding-block:6px;}}
   @media(prefers-reduced-motion:reduce){.dashboard-card{transition:none;}}
   @media(forced-colors:active){.dashboard-card{border:1px solid ButtonText;}.dashboard-card:focus-visible{outline-color:Highlight;}}
+  __COMMANDS_CSS__
 </style>
 <div class="workspace-tabs" id="workspaceTabs" role="toolbar" aria-label="Visualizer view">
   <button type="button" id="visualizerTab" aria-pressed="true" tabindex="0">Visualizer</button>
   <button type="button" id="dashboardsTab" aria-pressed="false" aria-expanded="false" aria-controls="dashboardsWorkspace" tabindex="-1">Dashboards</button>
+  <button type="button" id="commandsButton" aria-haspopup="dialog" aria-controls="voiceCommands">Commands</button>
   <button type="button" id="openVR" hidden>Open VR</button>
 </div>
+<dialog id="voiceCommands" aria-labelledby="commandHeading">
+  <div class="command-head">
+    <div><h2 id="commandHeading">Voice commands</h2><p>Say “Clanker, hide commands” to close.</p></div>
+    <button type="button" id="closeCommands" aria-label="Close voice commands" autofocus>×</button>
+  </div>
+  <div class="command-tools">
+    <input type="search" id="commandSearch" aria-label="Find a voice command" placeholder="Find a command" autocomplete="off">
+    <span role="status" id="commandCount"></span>
+  </div>
+  <div class="command-body" id="commandList" tabindex="0"></div>
+</dialog>
 <p id="vrLaunchStatus" role="status" hidden style="position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:8;padding:7px 12px;border-radius:8px;background:#071b12ee;color:#c4e8d5;font:13px sans-serif"></p>
 <div class="wrap" id="visualizerWorkspace">
   <header><span class="eyebrow">OpenWhispr · Voice in motion</span><h1>Liquid code</h1><p class="lede">Swirling characters. A shifting form. Every word sets it in motion.</p></header>
@@ -220,6 +234,7 @@
         <label class="ctl" for="spikes"><span class="lab">Speech protrusions <output id="spikesOut">1.00×</output></span><input id="spikes" type="range" min="0" max="160" value="100"></label>
         <label class="ctl" for="size"><span class="lab">Code size <output id="sizeOut">1.00×</output></span><input id="size" type="range" min="65" max="150" value="100"></label>
         <label class="check"><input id="motion" type="checkbox" checked> Swirl and rotate</label>
+        <label class="check" id="spotifyControl" hidden><input id="spotify" type="checkbox" checked> Spotify equalizer</label>
       </section>
       <section class="block"><h2>Voice energy</h2><div class="meters" id="meters"></div></section>
       <p id="settingsStatus" role="status"></p>
@@ -271,4 +286,5 @@
 <script type="application/json" id="clip-data">__CLIPS__</script>
 <script type="application/json" id="spike-cell-data">__SPIKE_CELLS__</script>
 <script id="dashboard-tabs-src">__DASHBOARDS__</script>
+<script id="voice-commands-src">__COMMANDS__</script>
 <script id="liquid-src">__LIQUID__</script>

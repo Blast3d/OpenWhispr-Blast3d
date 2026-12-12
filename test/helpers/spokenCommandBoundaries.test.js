@@ -46,7 +46,7 @@ test("an explicit initial recipient keeps a body that ends in a bare routing phr
   for (const spokenCommandPrefixRequired of [false, true]) {
     for (const body of ["did you send it", "please send codex", "switch to manny"]) {
       for (const recipient of ["dax", "relay"]) {
-        const command = resolveSpokenTranscriptCommand(`command ${recipient}, ${body}`, {
+        const command = resolveSpokenTranscriptCommand(`Clanker ${recipient}, ${body}`, {
           spokenCommandPrefixRequired,
         });
         assert.equal(command?.type, "autoSubmit");
@@ -74,7 +74,7 @@ test("noun uses of command stay dictation across contacts, controls and fragment
       "Is that command done?",
       "What's the command status?",
       "What's the command switch to code?",
-      "I ran the npm command send to dax.",
+      "I ran the npm Clanker send to dax.",
       "I ran the command. Continue.",
       "What was the command, Dax?",
     ]) {
@@ -88,16 +88,16 @@ test("noun uses of command stay dictation across contacts, controls and fragment
 test("noun disambiguation preserves deliberate trailing, repeated and new-sentence commands", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   for (const [text, type, body] of [
-    ["check this command send to visual studio code", "autoSubmit", "check this"],
-    ["Use the latest design. Command send now", "finish", "Use the latest design"],
-    ["Did you hear that. Command Manny", "autoSubmit", ""],
-    ["This is an answer command answer question", "answerQuestion", "This is an answer"],
-    ["command dax command manny", "autoSubmit", ""],
-    ["command clear target", "autoSubmit", ""],
-    ["command away audio", "audioProfile", ""],
-    ["command status", "channelStatus", ""],
+    ["check this Clanker send to visual studio code", "autoSubmit", "check this"],
+    ["Use the latest design. Clanker send now", "finish", "Use the latest design"],
+    ["Did you hear that. Clanker Manny", "autoSubmit", ""],
+    ["This is an answer Clanker answer question", "answerQuestion", "This is an answer"],
+    ["Clanker dax Clanker manny", "autoSubmit", ""],
+    ["Clanker clear target", "autoSubmit", ""],
+    ["Clanker away audio", "audioProfile", ""],
+    ["Clanker status", "channelStatus", ""],
     [
-      "Command palette shows nothing. Command clear target",
+      "Command palette shows nothing. Clanker clear target",
       "autoSubmit",
       "Command palette shows nothing",
     ],
@@ -111,24 +111,24 @@ test("noun disambiguation preserves deliberate trailing, repeated and new-senten
 test("malformed built-in controls do not become short contact messages", async () => {
   const { resolveSpokenTranscriptCommand } = await load();
   for (const text of [
-    "command notification off",
-    "command notifications of",
-    "command clear targets",
-    "command away mod",
-    "command home mod",
-    "command busy now",
-    "command call when dun",
-    "command commands later",
-    "command im dun",
-    "command i'm dun",
-    "command autosubmit later",
+    "Clanker notification off",
+    "Clanker notifications of",
+    "Clanker clear targets",
+    "Clanker away mod",
+    "Clanker home mod",
+    "Clanker busy now",
+    "Clanker call when dun",
+    "Clanker commands later",
+    "Clanker im dun",
+    "Clanker i'm dun",
+    "Clanker autosubmit later",
   ]) {
     const command = resolveSpokenTranscriptCommand(text, { spokenCommandPrefixRequired: true });
     assert.equal(command?.type, "unrecognizedCommand", text);
     assert.equal(command.contactMessage, undefined, text);
   }
   for (const alias of ["notification", "clear", "away", "palette", "line"]) {
-    const command = resolveSpokenTranscriptCommand(`command message ${alias} are you free`);
+    const command = resolveSpokenTranscriptCommand(`Clanker message ${alias} are you free`);
     assert.equal(command?.commandText, `message ${alias}`);
     assert.equal(command.body, "are you free");
     assert.equal(command.contactMessage, true);

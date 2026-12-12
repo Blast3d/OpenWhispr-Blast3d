@@ -1,5 +1,6 @@
 import React, { Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import type { StartupContext } from "../types/electron";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "./ui/button";
 import { BIDI_VALUE_TOKEN, BidiInterpolatedText } from "./ui/BidiInterpolatedText";
@@ -58,6 +59,7 @@ const UniversalSearch = React.lazy(() => import("./mission/UniversalSearch"));
 import "./controlPanel.css";
 import ControlPanelSidebar from "./ControlPanelSidebar";
 import ControlPanelTopBar from "./ControlPanelTopBar";
+import StartupContextStrip from "./StartupContextStrip";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
 import MeetingRecordingMount from "./MeetingRecordingMount";
 import MeetingRecordingPill from "./notes/MeetingRecordingPill";
@@ -98,8 +100,6 @@ import {
 
 const platform = getCachedPlatform();
 
-const SIDEBAR_WIDTH_PX = 192;
-
 const SettingsModal = React.lazy(() => import("./SettingsModal"));
 const ReferralModal = React.lazy(() => import("./ReferralModal"));
 const InviteTeammateDialog = React.lazy(() => import("./InviteTeammateDialog"));
@@ -119,6 +119,20 @@ interface ControlPanelProps {
 export default function ControlPanel({ initialSettingsSection }: ControlPanelProps = {}) {
   const { t } = useTranslation();
   const history = useTranscriptions();
+  const [startupContext, setStartupContext] = useState<StartupContext | null>(null);
+  useEffect(() => {
+    if (getCachedPlatform() !== "win32") return;
+    let active = true;
+    void window.electronAPI
+      ?.resolveStartupGreeting?.()
+      .then((context) => {
+        if (active) setStartupContext(context);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [isLoading, setIsLoading] = useState(true);
   const [showSettings, setShowSettings] = useState(!!initialSettingsSection);
   const [showUpgradePrompt, setShowUpgradePrompt] = useState(false);
@@ -1032,11 +1046,16 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
 
       <div className="flex flex-1 overflow-hidden relative">
         <div
-          className="shrink-0 transition-[width] duration-300 ease-out"
-          style={{ width: sidebarCollapsed || isSidePanelLayout ? 0 : SIDEBAR_WIDTH_PX }}
+          className="ow-nav-space shrink-0 motion-safe:transition-[width] duration-300 ease-out"
+          style={{ width: sidebarCollapsed || isSidePanelLayout ? 0 : "var(--ow-nav-width)" }}
         />
         <div
-          className={`absolute inset-y-0 start-0 z-30 transition-transform duration-300 ease-out ${
+          id="panel-sidebar"
+          inert={isSidePanelLayout || (sidebarCollapsed && !sidebarPeek)}
+          data-workspace-overlay={
+            sidebarCollapsed && sidebarPeek && !isSidePanelLayout ? "true" : undefined
+          }
+          className={`absolute inset-y-0 start-0 z-30 motion-safe:transition-transform duration-300 ease-out ${
             !isSidePanelLayout && (!sidebarCollapsed || sidebarPeek)
               ? "translate-x-0"
               : "ltr:-translate-x-full rtl:translate-x-full"
@@ -1087,7 +1106,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
             }
           />
         </div>
-        <main className="flex-1 flex flex-col overflow-hidden p-2">
+        <main className="ow-main min-w-0 flex-1 flex flex-col overflow-hidden p-1.5 sm:p-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-(--radius-shell) border border-border bg-background dark:border-white/10">
             <ControlPanelTopBar
               title={navItems.find((item) => item.id === activeView)?.label ?? ""}
@@ -1109,11 +1128,14 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
             <div className="ow-context shrink-0 overflow-y-auto">
               {missionEnabled && !isMeetingMode && (
                 <div className="mc-context">
-                  <span>Project <b>{home.mission.snapshot.run?.project || "—"}</b></span>
+                  <span>Project <b>{home.mission.snapshot.run?.project || startupContext?.projectName || "—"}</b></span>
                   <span title={focus?.model || focus?.harness}>Focus <b>{focus?.focusLabel || "Unverified"}</b></span>
                   <span>Run lead <b>{home.mission.snapshot.run?.lead || "—"}</b></span>
                   {mismatch && <strong role="status">Focus differs from send target</strong>}
                 </div>
+              )}
+              {!missionEnabled && !isSidePanelLayout && startupContext && (
+                <StartupContextStrip context={startupContext} />
               )}
               {getCachedPlatform() === "win32" && !isMeetingMode && (
                 <HandsFreeStatusStrip state={handsFree.state} />
@@ -1153,7 +1175,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                     state={handsFree.state}
                     onAction={handsFree.action}
                     onOpenSettings={() => {
-                      setSettingsSection("general");
+                      setSettingsSection("handsFreeReadback");
                       setShowSettings(true);
                     }}
                   />

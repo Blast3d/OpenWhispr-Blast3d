@@ -1242,7 +1242,7 @@ class ClipboardManager {
       (!this.hasWindowsCodexQuestionRoute() || this.codexQuestionRoute !== options.questionRoute)
     ) {
       throw new Error(
-        "Question selection changed while your dictation was waiting. Your text is on the clipboard. Say command answer question to retry."
+        "Question selection changed while your dictation was waiting. Your text is on the clipboard. Say Clanker answer question to retry."
       );
     }
     if (this.hasWindowsCodexQuestionRoute()) {
@@ -1898,7 +1898,7 @@ Write-Output 'opened'
         return {
           success: false,
           blocked: true,
-          message: "Switch to Codex first, then say command answer question.",
+          message: "Switch to Codex first, then say Clanker answer question.",
         };
       }
       // A failed or expired answer attempt stays blocked until the user repeats
@@ -1924,7 +1924,7 @@ Write-Output 'opened'
           success: false,
           blocked: true,
           message:
-            "Open the Codex question in the active editor, then repeat command answer question. Dictation is held until you retry or switch targets.",
+            "Open the Codex question in the active editor, then repeat Clanker answer question. Dictation is held until you retry or switch targets.",
         };
       }
       if (automatic && !(await options.validate())) {
@@ -1959,7 +1959,7 @@ Write-Output 'opened'
           success: false,
           blocked: true,
           message:
-            "I couldn't verify one visible Codex question answer field. Open the question, then repeat command answer question, or switch targets to resume ordinary dictation.",
+            "I couldn't verify one visible Codex question answer field. Open the question, then repeat Clanker answer question, or switch targets to resume ordinary dictation.",
         };
       }
       Object.assign(route, {
@@ -1978,7 +1978,7 @@ Write-Output 'opened'
         questionFocused: true,
         message: route.automatic
           ? "Question answer selected. Your next spoken answer will fill it and send it."
-          : "Question answer selected. Your next dictation will fill it without sending. Repeat command answer question for another dictation.",
+          : "Question answer selected. Your next dictation will fill it without sending. Repeat Clanker answer question for another dictation.",
       };
     });
   }
@@ -1992,7 +1992,7 @@ Write-Output 'opened'
     if (!route || route.blocked || Date.now() >= route.expiresAt) {
       if (route) route.blocked = true;
       throw new Error(
-        "Question answer routing needs to be selected again. Say command answer question to retry, or command switch to Codex to resume normal chat. Your text is on the clipboard."
+        "Question answer routing needs to be selected again. Say Clanker answer question to retry, or Clanker switch to Codex to resume normal chat. Your text is on the clipboard."
       );
     }
     // Consume before any await to prevent a retry from inserting the answer twice.
@@ -2023,7 +2023,7 @@ Write-Output 'opened'
         });
       }
       throw new Error(
-        "The selected question changed or could not be focused. Your text is on the clipboard. Repeat command answer question to retry, or command switch to Codex to resume normal chat."
+        "The selected question changed or could not be focused. Your text is on the clipboard. Repeat Clanker answer question to retry, or Clanker switch to Codex to resume normal chat."
       );
     }
     if (this.codexQuestionRoute === route) this.clearWindowsCodexQuestionRoute();

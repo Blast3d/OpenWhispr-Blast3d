@@ -38,6 +38,7 @@ function registerHandsFreeIpc({
   archiveDirectory,
   persistHelperReadbackEnabled,
   getOrchestratorStatus,
+  submitOrchestratorPlan,
 }) {
   if (archiveDirectory) {
     try {
@@ -125,6 +126,31 @@ function registerHandsFreeIpc({
   ipcMain.handle("hands-free-state", (event, since) => {
     requireAppFrame(event);
     return snapshot(since);
+  });
+  let sendingPlan = false;
+  ipcMain.handle("orchestrator-submit-plan", async (event, text) => {
+    // A pasted plan must never enter generic paste, command, or question routing.
+    if (!isWindowFrame(event, windowManager.controlPanelWindow))
+      throw new Error("Unauthorized skill request.");
+    if (sendingPlan) throw new Error("A request is already in progress.");
+    if (describeCurrentChannelFromEnv().kind !== "orchestrator" || !submitOrchestratorPlan)
+      throw new Error("Select the Orchestrator target first.");
+    if (getOrchestratorStatus?.().mode !== "new-request")
+      throw new Error("Resolve pending questions before sending a plan.");
+    const plan =
+      typeof text === "string" &&
+      text.length <= 4050 &&
+      /^use skill plan ([a-f0-9]{32}): ([\s\S]{1,4000})$/.exec(text.trim());
+    if (!plan || !plan[2].trim())
+      throw new Error("Paste the complete copied request from Skill packs.");
+    sendingPlan = true;
+    try {
+      // The gateway deduplicates by request ID and checks the exact reviewed task.
+      const result = await submitOrchestratorPlan(text.trim(), "skill-plan-" + plan[1]);
+      return { requestId: result.request_id, reused: result.reused === true };
+    } finally {
+      sendingPlan = false;
+    }
   });
   ipcMain.handle("hands-free-action", (event, action = {}) => {
     requireAppFrame(event);

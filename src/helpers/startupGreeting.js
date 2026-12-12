@@ -1,3 +1,6 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
 const CODEX = { name: "Codex", agent: "Codex", kind: "codex" };
 const CLAUDE_CODE = { name: "Claude Code", agent: "Claude", kind: "claude-code" };
 const ANTIGRAVITY = { name: "Antigravity", kind: "antigravity" };
@@ -36,7 +39,46 @@ const appNames = new Map([
   ["brave", "Brave"],
 ]);
 
-function describeStartupGreeting(_ideas, foreground, launchFocus) {
+const ideaLists = [
+  [
+    "Build a tool that maps a folder of survey photos",
+    "Make a voice shortcut that turns a rough note into a task",
+    "Build a local viewer for comparing drone flight logs",
+    "Prototype a test dashboard that groups failures by cause",
+    "Make a utility that checks a CSV before importing it",
+  ],
+  [
+    "Sketch a weekend app that tracks 3D prints and material use",
+    "Design a field checklist that works offline",
+    "Prototype a personal dashboard for projects and deadlines",
+    "Make a pocket app for recording measurements by voice",
+    "Build a small app that turns screenshots into searchable notes",
+    "Make a desktop timer with a quick voice note at the end",
+  ],
+  [
+    "Get a quick news brief on local AI tools",
+    "Catch up on drone and mapping news",
+    "Get a quick brief on updates to VS Code and its coding assistants",
+    "Catch up on open-source speech recognition",
+    "Get a short brief on what's new in 3D printing",
+    "Catch up on browser and web development news",
+    "Get a quick brief on recent Windows developer tools",
+  ],
+];
+// Pairwise coprime lengths keep each idea fresh on the next launch and
+// give 210 distinct combinations before the rotation returns to its start.
+const rotationLength = ideaLists.reduce((total, ideas) => total * ideas.length, 1);
+
+async function rotateStartupIdeas(directory) {
+  const statePath = path.join(directory, "startup-greeting-index");
+  const storedIndex = await fs.readFile(statePath, "utf8").catch(() => "");
+  const index = /^\d{1,3}$/.test(storedIndex) ? Number(storedIndex) % rotationLength : 0;
+  await fs.writeFile(statePath, String((index + 1) % rotationLength)).catch(() => {});
+
+  return ideaLists.map((choices) => choices[index % choices.length]);
+}
+
+function describeStartupGreeting(ideas, foreground, launchFocus) {
   const projectName = "OpenWhispr";
   const ownWindow = foreground?.exeName?.toLowerCase() === "openwhispr.exe";
   const focus = ownWindow ? launchFocus : foreground;
@@ -60,8 +102,11 @@ function describeStartupGreeting(_ideas, foreground, launchFocus) {
   const focusLine = focusLabel
     ? `${ownWindow ? "Last focus was" : "Focus is"} ${focusLabel}.`
     : "Chat focus is unavailable.";
+  const suggestions = ideas.length
+    ? ` Here are a few ideas to get started. ${ideas.join(". ")}.`
+    : "";
   return {
-    text: focusLine,
+    text: `Hey Jacob. Project is ${projectName}. ${focusLine} How can I help you today?${suggestions}`,
     projectName,
     focusLabel,
     focusSource,
@@ -72,4 +117,4 @@ function describeStartupGreeting(_ideas, foreground, launchFocus) {
   };
 }
 
-module.exports = { describeStartupGreeting };
+module.exports = { rotateStartupIdeas, describeStartupGreeting };

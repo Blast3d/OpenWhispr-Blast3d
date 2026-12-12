@@ -1,5 +1,5 @@
   const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,spotify:true,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
     const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
@@ -26,6 +26,7 @@
         $(key).value=String(value);$(key+'Out').textContent=(value/100).toFixed(2)+'×';
       } else if(key==='palette')selectPalette(palettes.find(p=>p.id===value));
       else if(key==='motion')$('motion').checked=value===null?!reduced:value;
+      else if(key==='spotify')$('spotify').checked=value;
       else if(key==='controlsOpen')showControls(value);
       else if(key==='activityOpen'&&typeof showActivity==='function')showActivity(value);
       else if(key==='claudeActivityOpen'&&typeof showClaudeActivity==='function')showClaudeActivity(value);
@@ -97,6 +98,7 @@
       const id=event.target?.id;
       if(Object.hasOwn(ranges,id))void save({[id]:Number($(id).value)});
       else if(id==='motion')void save({motion:$('motion').checked});
+      else if(id==='spotify')void save({spotify:$('spotify').checked});
     }
     document.addEventListener('input',saveControl);
     document.addEventListener('change',saveControl);

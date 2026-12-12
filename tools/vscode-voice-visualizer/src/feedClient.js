@@ -162,6 +162,7 @@ class FeedClient extends EventEmitter {
       if (instance) query.set("instance", instance);
       for (const channel of this.channels) {
         if (cursors[channel] !== undefined) query.set(channel, String(cursors[channel]));
+        else if (channel === "spotify" || channel === "commands") query.set(channel, "-1");
       }
       query.set("wait", String(this.waitMs));
       const body = await this.request(link, "GET", `/v1/changes?${query}`, {

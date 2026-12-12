@@ -1,5 +1,5 @@
 // Pure description of the current auto-send "channel" so a spoken
-// "command where am I" can tell Cursor apart from VS Code Codex vs
+// "Clanker where am I" can tell Cursor apart from VS Code Codex vs
 // VS Code Claude Code, and name the Discord contact if one was opened.
 
 function parseExeList(value) {

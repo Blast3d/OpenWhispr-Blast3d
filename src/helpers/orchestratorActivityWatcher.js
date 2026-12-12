@@ -1,5 +1,5 @@
 const fs = require("node:fs");
-const os = require("node:os");
+const { orchestratorRoot } = require("./relayTarget");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { codexActivity } = require("./codexActivity");
@@ -26,9 +26,7 @@ function runLabel(record) {
 class OrchestratorActivityWatcher {
   constructor(options = {}) {
     this.fs = options.fs || fs;
-    this.root = path.resolve(
-      options.root || path.join(os.homedir(), "Documents", "Agent-Orchestrator")
-    );
+    this.root = path.resolve(options.root || orchestratorRoot());
     this.activities = options.activities || {
       codex: codexActivity,
       claude: claudeActivity,

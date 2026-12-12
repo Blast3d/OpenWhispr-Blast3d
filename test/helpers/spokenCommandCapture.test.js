@@ -24,20 +24,20 @@ test("the real preview handler waits through incomplete controls and contact mes
   };
   context.preview = vm.runInNewContext(`(${callback})`, context);
   for (const text of [
-    "command switch",
-    "command switch to",
-    "command answer the",
-    "command turn off",
+    "Clanker switch",
+    "Clanker switch to",
+    "Clanker answer the",
+    "Clanker turn off",
   ]) {
     context.preview({ text });
     assert.equal(stops.length, 0, text);
   }
-  for (const text of ["command dax", "are", "you free", "tonight"]) {
-    context.preview({ text, append: text !== "command dax" });
+  for (const text of ["Clanker dax", "are", "you free", "tonight"]) {
+    context.preview({ text, append: text !== "Clanker dax" });
     assert.equal(stops.length, 0, text);
   }
-  assert.equal(context.previewCommandTextRef.current, "command dax are you free tonight");
-  context.preview({ text: "command switch to codex" });
+  assert.equal(context.previewCommandTextRef.current, "Clanker dax are you free tonight");
+  context.preview({ text: "Clanker switch to codex" });
   assert.equal(stops.length, 1);
   assert.equal(context.pendingSpokenCommandRef.current.commandText, "switch to codex");
 });
@@ -66,24 +66,24 @@ test("the real final handler discards incomplete controls and opens repeated con
   const handle = vm.runInNewContext(`(${callback})`, context);
   const settings = { handsFreeSpokenCommands: true, spokenCommandPrefixRequired: true };
   for (const text of [
-    "command switch to",
-    "command answer the",
-    "command turn off",
-    "command send to",
+    "Clanker switch to",
+    "Clanker answer the",
+    "Clanker turn off",
+    "Clanker send to",
   ]) {
     assert.equal((await handle(text, settings)).discard, true);
   }
   assert.equal(pasted.length, 0);
   assert.equal(feedback.length, 4);
   assert.equal(
-    (await handle("Preach Preacher Command Preacher Command Preacher", settings)).discard,
+    (await handle("Preach Preacher Clanker Preacher Clanker Preacher", settings)).discard,
     true
   );
   assert.equal(pasted.length, 1);
-  assert.equal(pasted[0][0], "command message preacher");
+  assert.equal(pasted[0][0], "Clanker message preacher");
   assert.equal(pasted[0][1].spokenCommandOnly, true);
   assert.equal(
-    (await handle("command dax are you free tonight", settings)).text,
+    (await handle("Clanker dax are you free tonight", settings)).text,
     "are you free tonight"
   );
 });
@@ -124,18 +124,18 @@ test("the raw tod code preview and final handlers dispatch the canonical Claude 
     `(${extractFunctionSource(source, "handleSpokenTranscriptCommand")})`,
     context
   );
-  preview({ text: "Command switch" });
+  preview({ text: "Clanker switch" });
   preview({ text: "tod", append: true });
   assert.equal(stops.length, 0);
   preview({ text: "code", append: true });
   assert.equal(stops.length, 1);
   assert.equal(context.pendingSpokenCommandRef.current.commandText, "switch to claude code");
   assert.equal(
-    (await handle("Command switch to code", settings, "Command switch tod code")).discard,
+    (await handle("Clanker switch to code", settings, "Clanker switch tod code")).discard,
     true
   );
   assert.equal(commands.length, 1);
-  assert.equal(commands[0][0], "command switch to claude code");
+  assert.equal(commands[0][0], "Clanker switch to claude code");
   assert.equal(commands[0][1].spokenCommandOnly, true);
   assert.equal(context.pendingSpokenCommandRef.current, null);
   assert.deepEqual(feedback, ["Now sending to Claude Code."]);
@@ -165,22 +165,22 @@ test("raw final commands keep their target without a preview and preserve matchi
   );
   const settings = { handsFreeSpokenCommands: true, spokenCommandPrefixRequired: true };
   assert.equal(
-    (await handle("Command switch to code", settings, "Command switch tod code")).discard,
+    (await handle("Clanker switch to code", settings, "Clanker switch tod code")).discard,
     true
   );
-  assert.deepEqual(commands, ["command switch to claude code"]);
+  assert.deepEqual(commands, ["Clanker switch to claude code"]);
   const body = await handle(
-    "Inspect the renderer. Command switch to claude code",
+    "Inspect the renderer. Clanker switch to claude code",
     settings,
-    "inspect uh the renderer command switch to claude code"
+    "inspect uh the renderer Clanker switch to claude code"
   );
   assert.equal(body.text, "Inspect the renderer");
   const ordinary = await handle(
-    "Command switch to code",
+    "Clanker switch to code",
     settings,
     "We should discuss the command syntax"
   );
-  assert.equal(ordinary.text, "Command switch to code");
+  assert.equal(ordinary.text, "Clanker switch to code");
   assert.equal(commands.length, 2, "cleanup cannot create a control command");
 });
 
@@ -203,7 +203,7 @@ test("a failed target switch cannot release a message body", async () => {
         window: { electronAPI: { pasteText: async () => response } },
       }
     );
-    const result = await handle("command dax recover this message", {
+    const result = await handle("Clanker dax recover this message", {
       handsFreeSpokenCommands: true,
       spokenCommandPrefixRequired: true,
     });

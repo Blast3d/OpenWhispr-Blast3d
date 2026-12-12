@@ -32,7 +32,7 @@ export default function Routines({
     <div className="mc-duo">
       <section className="mc-card mc-stack">
         <h3>{original ? "Edit routine" : "New voice routine"}</h3>
-        <p>Say “command run routine {normalize(name) || "coding session"}” with the panel open.</p>
+        <p>Say “Clanker run routine {normalize(name) || "coding session"}” with the panel open.</p>
         <input
           aria-label="Routine name"
           className="mc-field"

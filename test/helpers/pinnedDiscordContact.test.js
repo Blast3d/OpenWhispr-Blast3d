@@ -110,7 +110,7 @@ function usePlatform(t, platform) {
   t.after(() => Object.defineProperty(process, "platform", descriptor));
 }
 
-function useApprovedContact(t) {
+function useApprovedContact(t, alias = "dax") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openwhispr-pinned-discord-"));
   const restoreEnv = saveEnv();
   t.after(() => {
@@ -125,7 +125,7 @@ function useApprovedContact(t) {
     JSON.stringify({
       contacts: [
         {
-          alias: "dax",
+          alias,
           discord: {
             userId: "123456789012345678",
             channelId: "234567890123456789",
@@ -137,6 +137,29 @@ function useApprovedContact(t) {
   );
   process.env.OPENWHISPR_CONTACTS_PATH = contactsPath;
 }
+
+test("Clanker switch to Preacher opens only the approved Windows Discord DM", async (t) => {
+  usePlatform(t, "win32");
+  useApprovedContact(t, "preacher");
+  const opened = [];
+  const pasteHandler = loadPasteHandler({
+    openWindowsDiscordContact: async contact => {
+      opened.push([contact.alias, contact.channelId]);
+      return { success: true, method: "protocol-channel" };
+    },
+    pasteText: () => assert.fail("selection must never type or send"),
+  });
+  const { resolveSpokenTranscriptCommand } = await import("../../src/helpers/spokenCommands.js");
+  const parsed = resolveSpokenTranscriptCommand("Clanker, switch to Preacher.");
+  assert.equal(parsed.commandText, "switch to preacher");
+  assert.equal(parsed.body, "");
+  const selected = await pasteHandler({ sender: {} }, "Clanker " + parsed.commandText, {
+    spokenCommandOnly: true,
+  });
+  assert.equal(selected.contactSelected, true);
+  assert.equal(process.env.OPENWHISPR_DISCORD_CONTACT_ALIAS, "preacher");
+  assert.deepEqual(opened, [["preacher", "234567890123456789"]]);
+});
 
 test("approved Windows contact pins Discord, routes each message to that DM, and rejects duplicate delivery", async (t) => {
   usePlatform(t, "win32");
@@ -155,7 +178,7 @@ test("approved Windows contact pins Discord, routes each message to that DM, and
     },
   });
 
-  const selected = await pasteHandler({ sender: {} }, "command message dax", {
+  const selected = await pasteHandler({ sender: {} }, "Clanker message dax", {
     spokenCommandOnly: true,
   });
   assert.equal(selected.success, true);
@@ -198,7 +221,7 @@ test("approved Discord contact selection is blocked on Linux without opening or 
     },
   });
 
-  const selected = await pasteHandler({ sender: {} }, "command message dax", {
+  const selected = await pasteHandler({ sender: {} }, "Clanker message dax", {
     spokenCommandOnly: true,
   });
   assert.equal(selected.blocked, true);

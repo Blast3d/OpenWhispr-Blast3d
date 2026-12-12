@@ -139,9 +139,9 @@ preserve the selected trigger.
 
 Once the contact is configured, these deliberate spoken controls are available:
 
-- `command busy` or `command message only`
-- `command call when done`
-- `command notifications off`
+- `Clanker busy` or `Clanker message only`
+- `Clanker call when done`
+- `Clanker notifications off`
 
 Busy mode applies to future notifications and cancels pending speech in favor of
 a message. An in-flight message cannot be retracted. Turning notifications off

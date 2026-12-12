@@ -593,6 +593,12 @@
     }
   },
   "controlPanel": {
+    "startup": {
+      "project": "Projet",
+      "previousFocus": "Élément actif avant le lancement",
+      "focus": "Élément actif au démarrage",
+      "unavailable": "Indisponible"
+    },
     "updateRequiredByOrg": {
       "title": "Mise à jour requise",
       "description": "Votre organisation exige OpenWhispr {{version}} ou une version plus récente. Veuillez mettre à jour l'application."
@@ -2231,7 +2237,7 @@
         "pressEnterAfterTargetPaste": "Appuyer sur Envoyer après le collage vers une cible vocale",
         "pressEnterAfterTargetPasteDescription": "Appuyer sur Entrée après le collage lorsqu’une cible vocale comme envoyer à VS Code est active",
         "handsFreeSpokenCommands": "Commandes vocales mains libres",
-        "handsFreeSpokenCommandsDescription": "Gérer les commandes de cible finales comme commande envoyer à VS Code sans coller les mots de commande",
+        "handsFreeSpokenCommandsDescription": "Gérer les commandes de cible finales comme Clanker send to VS Code sans coller les mots de commande",
         "alwaysListeningDictation": "Écoute permanente",
         "alwaysListeningDictationDescription": "Garder la dictée armée afin que la voix lance la capture et que le silence ou la coupure du casque la valide",
         "spokenFeedback": "Retour vocal",
@@ -2242,8 +2248,8 @@
         "questionReadbackDescription": "Lire les nouvelles questions Codex et leurs choix via le visualiseur vocal, même si la lecture des réponses finales est désactivée.",
         "autoFocusQuestions": "Activer automatiquement le champ de réponse",
         "autoFocusQuestionsDescription": "Après la lecture d’une question, activer son champ de réponse Codex vérifié, puis insérer et envoyer automatiquement la prochaine réponse dictée.",
-        "spokenCommandPrefixRequired": "Exiger commande avant les commandes finales",
-        "spokenCommandPrefixRequiredDescription": "Ne traiter les phrases de cible finales comme commandes que lorsqu’elles commencent par commande, par exemple commande envoyer à VS Code",
+        "spokenCommandPrefixRequired": "Exiger Clanker avant les commandes finales",
+        "spokenCommandPrefixRequiredDescription": "Ne traiter les phrases de cible finales comme commandes que lorsqu’elles commencent par Clanker, par exemple Clanker send to VS Code",
         "keepInClipboard": "Garder la transcription dans le presse-papiers",
         "keepInClipboardDescription": "Conserver le texte dicté dans le presse-papiers pour pouvoir le coller manuellement si nécessaire",
         "helperReadback": "Courts résumés des assistants",
