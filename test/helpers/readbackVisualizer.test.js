@@ -134,6 +134,10 @@ function harness({ savedWindowState = null, workAreas = [] } = {}) {
     },
     "./debugLogger": { debug() {}, warn() {} },
     "./spotifySpectrum": class extends EventEmitter {
+      configure({ spotify, spotifyTarget }) {
+        this.enabled = spotify !== false;
+        this.target = spotifyTarget;
+      }
       setEnabled(enabled) { this.enabled = enabled; }
       watch(view, active) { this.view = active ? view : null; }
     },
@@ -483,8 +487,9 @@ test("only an open visualizer receives Spotify levels and its setting stops the 
   const save = handlers.get("readback-visualizer-save-settings");
   save({ sender: view.webContents, senderFrame: {} }, { spotify:false });
   assert.equal(music.enabled, true);
-  save({ sender: view.webContents, senderFrame: view.webContents.mainFrame }, { spotify:false });
+  save({ sender: view.webContents, senderFrame: view.webContents.mainFrame }, { spotify:false, spotifyTarget:"vscode" });
   assert.equal(music.enabled, false);
+  assert.equal(music.target, "vscode");
   view.destroy();
   assert.equal(music.view, null);
   visualizer.dispose();

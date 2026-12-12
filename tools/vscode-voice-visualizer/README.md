@@ -13,9 +13,18 @@ reach its edges. Choose **Fit entire panel** for an overview or **Actual size**
 for native-scale controls. Native file pickers and operating-system
 permission prompts appear on the desktop. Closing the tab stops its frame updates.
 
-### Keep Home on a second monitor
+### Show the Spotify equalizer in VS Code
 
-1. Run **OpenWhispr: Open Control Panel** and select **Home**.
+On Windows, open **Visualizer → Controls → Movement**, enable **Spotify equalizer**
+and set **Show equalizer in** to **Desktop and VS Code** or **VS Code only**.
+**Desktop only** keeps the voice blob in the editor. Changing the setting in
+either window applies to both, including the Dashboards view. Music resumes
+visually after readback. If a tab predates an update to the page, close just
+that tab and run **OpenWhispr: Open Voice Visualizer** to load the new controls.
+
+### Keep Mission Control on a second monitor
+
+1. Run **OpenWhispr: Open Control Panel** and select **Mission Control**.
 2. Select only the Control Panel tab. Click **Float Control Panel in New Window**
    on the editor title bar. Drag the resulting VS Code window onto your second
    monitor and maximize or snap it there.
@@ -25,7 +34,7 @@ permission prompts appear on the desktop. Closing the tab stops its frame update
 
 The floating window follows the same OpenWhispr session. Opening the panel again
 reveals it in its current group. Keep the desktop panel minimized or in the tray
-and select **Fill pane** to let Home adapt to the other monitor.
+and select **Fill pane** to let Mission Control adapt to the other monitor.
 
 Press **Open VR** in the visualizer to open the VR world in Edge, then choose
 **Enter VR** there. The Command Palette also has **OpenWhispr: Open VR**. The

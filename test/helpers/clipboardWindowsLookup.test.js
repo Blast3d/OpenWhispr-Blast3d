@@ -69,6 +69,27 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const isHelper = (call) => call.command === HELPER;
 const isPowerShell = (call) => call.command === "powershell.exe";
 
+test("each submit reads both executable and ancestry from one fresh window snapshot", { skip: process.platform !== "win32" }, async (t) => {
+  const old = process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE;
+  process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE = "true";
+  t.after(() => {
+    if (old === undefined) delete process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE;
+    else process.env.OPENWHISPR_AUTO_SUBMIT_VSCODE = old;
+  });
+  const calls = [];
+  const manager = createManager(scriptedSpawn((_, args) => {
+    if (args[0] === "--capabilities") return { stdout: LOOKUP_CAPABLE };
+    assert.deepEqual(args, ["--window-info", "a001"]);
+    return { stdout: "EXE_NAME Code.exe\nANCESTOR_EXES explorer.exe\n" };
+  }, calls));
+  for (let count = 1; count <= 2; count++) {
+    const info = await manager._shouldAutoSubmitWindowsTarget("A001");
+    assert.equal(info.exeName, "Code.exe");
+    assert.deepEqual(info.ancestorExes, ["explorer.exe"]);
+    assert.equal(calls.filter(c => c.args[0] === "--window-info").length, count);
+  }
+});
+
 test("the native helper answers a window lookup, foreground first, without PowerShell", async () => {
   const calls = [];
   const manager = createManager(

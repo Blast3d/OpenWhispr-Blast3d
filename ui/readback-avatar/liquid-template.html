@@ -26,7 +26,10 @@
   body:has(#status[data-state="idle"]) .hud.bottom{display:none;}
   .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
   .rail[hidden]{display:none!important;}
-  #spotifyControl[hidden]{display:none;}
+  #spotifyControl[hidden],#spotifyControl:has(#spotify:not(:checked)) .music-style{display:none;}
+  .music-style{display:grid;gap:7px;margin-top:10px;font-size:12px;color:var(--muted);}
+  .music-style select{width:100%;border:1px solid var(--rule);border-radius:8px;color:var(--accent);background:#08141d;font:inherit;padding:9px 10px;}
+  .music-style select:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
   .controls-toggle{position:fixed;z-index:6;right:18px;bottom:16px;background:rgba(5,12,18,.85);border-color:color-mix(in srgb,var(--accent) 35%,var(--rule));border-radius:999px;padding:9px 15px;color:var(--accent);}
   .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:90px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
   .activity-panel{position:relative;flex:1 0 150px;min-height:150px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
@@ -98,6 +101,8 @@
   .dashboard-action{color:#bcd3e3;font:400 13px/1.3 'IBM Plex Sans',system-ui,sans-serif;}
   .dashboard-card[aria-busy=true] .dashboard-action{color:var(--accent);}
   .dashboard-card[data-reading=ready] .dashboard-action{color:var(--accent);font-variant-numeric:tabular-nums;}
+  .dashboard-card[data-workspace-dashboard="usage"][data-reading=ready]{gap:2px;padding-block:6px;}
+  .dashboard-card[data-workspace-dashboard="usage"] .dashboard-action{white-space:pre-line;line-height:1.18;}
   .dashboard-card[data-reading=missing] .dashboard-action{color:#adbecc;}
   #workerTargets{position:fixed;inset:0;pointer-events:none;z-index:1;}
   .worker-target{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;padding:0;cursor:pointer;border:1px dashed transparent;border-radius:50%;background:none;}
@@ -173,10 +178,10 @@
 <dialog id="voiceCommands" aria-labelledby="commandHeading">
   <div class="command-head">
     <div><h2 id="commandHeading">Voice commands</h2><p>Say “Clanker, hide commands” to close.</p></div>
-    <button type="button" id="closeCommands" aria-label="Close voice commands" autofocus>×</button>
+    <button type="button" id="closeCommands" aria-label="Close voice commands">×</button>
   </div>
   <div class="command-tools">
-    <input type="search" id="commandSearch" aria-label="Find a voice command" placeholder="Find a command" autocomplete="off">
+    <input type="search" id="commandSearch" aria-label="Find a voice command" placeholder="Find a command" autocomplete="off" autofocus>
     <span role="status" id="commandCount"></span>
   </div>
   <div class="command-body" id="commandList" tabindex="0"></div>
@@ -234,7 +239,24 @@
         <label class="ctl" for="spikes"><span class="lab">Speech protrusions <output id="spikesOut">1.00×</output></span><input id="spikes" type="range" min="0" max="160" value="100"></label>
         <label class="ctl" for="size"><span class="lab">Code size <output id="sizeOut">1.00×</output></span><input id="size" type="range" min="65" max="150" value="100"></label>
         <label class="check"><input id="motion" type="checkbox" checked> Swirl and rotate</label>
-        <label class="check" id="spotifyControl" hidden><input id="spotify" type="checkbox" checked> Spotify equalizer</label>
+        <div id="spotifyControl" hidden>
+          <label class="check"><input id="spotify" type="checkbox" checked> Spotify equalizer</label>
+          <label class="music-style">Show equalizer in
+            <select id="spotifyTarget">
+              <option value="both">Desktop and VS Code</option>
+              <option value="desktop">Desktop only</option>
+              <option value="vscode">VS Code only</option>
+            </select>
+          </label>
+          <label class="music-style">Equalizer style
+            <select id="spotifyStyle">
+              <option value="vesper">Vesper · Code towers</option>
+              <option value="prism">Prism · Glass pillars</option>
+              <option value="orbit">Orbit · Light rings</option>
+              <option value="cracktro">Cracktro · Retro demo</option>
+            </select>
+          </label>
+        </div>
       </section>
       <section class="block"><h2>Voice energy</h2><div class="meters" id="meters"></div></section>
       <p id="settingsStatus" role="status"></p>

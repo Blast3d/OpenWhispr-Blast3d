@@ -231,6 +231,7 @@ export default function SearchPalette({
         onClick={(e) => e.stopPropagation()}
       >
         <input
+          dir="auto"
           ref={inputRef}
           id={`${uid}-q`}
           className="mcsp-q"

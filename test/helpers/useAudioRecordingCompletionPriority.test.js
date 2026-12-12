@@ -28,6 +28,7 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
   let deferFreshCheck = false;
   let activeSpeech;
   let releaseStartupClaim;
+  let releaseIdeas;
   let foreground = { text: "Hey Jacob, you're in VS Code Codex.", speakerKind: "codex" };
   let foregroundReads = 0;
   let stops = 0;
@@ -41,7 +42,12 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
       new Promise((resolve) => {
         releaseStartupClaim = resolve;
       }),
-    resolveStartupGreeting: async () => {
+    takeStartupIdeas: () =>
+      new Promise((resolve) => {
+        releaseIdeas = resolve;
+      }),
+    resolveStartupGreeting: async (ideasOnly) => {
+      if (ideasOnly) return { text: "Three researched ideas.", speakerKind: "codex" };
       foregroundReads++;
       return foreground;
     },
@@ -131,6 +137,18 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
   assert.equal(startup.options.readbackVoiceProvider, "openai");
   assert.equal(startup.options.announcement, "startup");
   assert.deepEqual(outcomes, []);
+  activeSpeech({ success: true });
+
+  globalThis.__completionPriorityAudio.state.isRecording = true;
+  releaseIdeas(true);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(speech.length, 0, "research must wait for dictation to finish");
+  globalThis.__completionPriorityAudio.state.isRecording = false;
+  await waitFor(() => speech.length === 1);
+  const ideas = speech.shift();
+  assert.equal(ideas.text, "Three researched ideas.");
+  assert.equal(ideas.options.announcement, "startup");
+  assert.equal(ideas.options.queue, true);
   activeSpeech({ success: true });
 
   listeners.HandsFreeReadbackReady({ id: "first", text: "Ordinary long answer", kind: "codex" });

@@ -42,6 +42,15 @@ async function check() {
   const capture = async (name) => {
     fs.writeFileSync(path.join(out,name+".png"), (await wc.capturePage()).toPNG());
   };
+  const settle = (phase) => wc.executeJavaScript(`new Promise((resolve,reject)=>{
+    const canvas=document.getElementById('view'),start=performance.now();
+    function check(){
+      if(canvas.dataset.music===${JSON.stringify(phase)})return requestAnimationFrame(()=>resolve(true));
+      if(performance.now()-start>30000)return reject(Error('Visualizer stuck at '+canvas.dataset.music));
+      requestAnimationFrame(check);
+    }
+    check();
+  })`);
   await sleep(700);
   const resting = await label();
   assert.match(resting,/globule/);
@@ -65,27 +74,45 @@ async function check() {
   } else {
     const bands=Array.from({length:32},(_,i)=>Math.round(42+148*Math.abs(Math.cos(i*.24))*Math.exp(-i/46)+40*Math.sin(i*1.51)));
     timer=setInterval(()=>send({sequence:++sequence,bands}),35);
-    await sleep(350);
+    await settle("morph");
+    await sleep(230);
+    await capture("morph-in");
   }
-  await render(live?3:10);
+  await settle("vesper");
   assert.match(await label(),/Vesper code equalizer/);
   await capture(live?"live":"desktop");
   if (!live) {
+    const choose = async (style) => {
+      await wc.executeJavaScript(`(() => {
+        const control=document.getElementById('spotifyStyle');
+        control.value=${JSON.stringify(style)};
+        control.dispatchEvent(new Event('change',{bubbles:true}));
+      })()`);
+      await settle(style);
+      assert.match(await label(),new RegExp(style,"i"));
+    };
+    for (const style of ["prism","orbit","cracktro"]) {
+      await choose(style);
+      await capture(style);
+    }
     win.setContentSize(410,640);
     send({sequence:1,bands:null});
     await render(5);
     assert.match(await label(),/equalizer/);
+    await capture("cracktro-narrow");
+    await choose("vesper");
     await capture("narrow");
     clearInterval(timer);
     send({sequence:++sequence,bands:null});
-    await render(3);
+    await settle("morph");
     assert.equal(await label(),resting);
+    await sleep(130);
+    await capture("morph-out");
     timer=setInterval(()=>send({sequence:++sequence,bands:previous}),35);
-    await render(4);
+    await settle("vesper");
     assert.match(await label(),/equalizer/);
     clearInterval(timer);
-    await sleep(850);
-    await render(2);
+    await settle("blob");
   } else {
     console.log("Live capture saved");
     for(let i=0;i<450 && (await label())!==resting;i++) await sleep(100);

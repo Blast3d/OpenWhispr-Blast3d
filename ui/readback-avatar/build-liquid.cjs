@@ -17,7 +17,7 @@ const audioWithCaptions=audio
   .replace("[['level', 'Level'], ['open', 'Open'], ['wide', 'Wide'], ['round', 'Round'], ['hiss', 'Hiss']]","[['level', 'Pulse'], ['open', 'Flow'], ['wide', 'Upper'], ['round', 'Lower'], ['hiss', 'Spark']]");
 const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.js'))
   .replace('__SPEAKERS__',()=>read('worker-orbits.js')+'\n'+read('speaker-state.js')+'\n'+read('speaker-visuals.js'))
-  .replace('__SPOTIFY__',()=>read('spotify-equalizer.js'))
+  .replace('__SPOTIFY__',()=>['spotify-cracktro.js','spotify-styles.js','spotify-equalizer.js'].map(read).join('\n'))
   .replace('__AUDIO__',()=>audioWithCaptions)
   .replace('__SUBTITLES__',()=>read('surface-sampler.js')+'\n'+read('subtitle-timing.js')+'\n'+read('subtitle-flight.js'))
   .replace('__DASHBOARD_ORBIT__',()=>read('dashboard-orbit.js'))

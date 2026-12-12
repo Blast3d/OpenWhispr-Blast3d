@@ -431,7 +431,7 @@ test(
     await manager._focusWindowsVsCodeChatComposer("A001");
     const activation = focusScript.slice(
       focusScript.indexOf("$hwnd = [IntPtr]"),
-      focusScript.indexOf("Start-Sleep -Milliseconds 120")
+      focusScript.indexOf('if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd) { Write-Output "ERROR target_not_foreground"')
     );
     const restoreMethod = focusScript.match(
       / {2}public static bool RestoreForegroundWindow\(IntPtr target\) \{[\s\S]*?\n {2}}/
@@ -484,7 +484,9 @@ public static class User32VsCodeChatComposerFocus {
 ${restoreMethod}
 }
 "@
+function Start-Sleep { param([int]$Milliseconds) $script:waited += $Milliseconds }
 foreach ($case in @('background:normal', 'background:maximized', 'background:snapped', 'background:minimized', 'easy:normal', 'already:normal', 'denied:normal', 'attach-failed:normal', 'throws:normal', 'closed:normal')) {
+  $script:waited = 0
   $scenario, $state = $case.Split(':')
   [User32VsCodeChatComposerFocus]::Scenario = $scenario
   [User32VsCodeChatComposerFocus]::State = $state
@@ -495,6 +497,8 @@ foreach ($case in @('background:normal', 'background:maximized', 'background:sna
   [User32VsCodeChatComposerFocus]::Trace = ''
   $threw = $false
   try { ${activation} } catch { $threw = $true }
+  if ($scenario -eq 'already' -and $script:waited -ne 0) { throw 'Unnecessary foreground wait' }
+  if ($scenario -eq 'background' -and $script:waited -ne 120) { throw 'Missing activation wait' }
   $focused = [User32VsCodeChatComposerFocus]::GetForegroundWindow() -eq [IntPtr]0xA001
   '{0}:{1}:{2}:{3}:{4}:{5}:{6}' -f $scenario, [User32VsCodeChatComposerFocus]::State, [User32VsCodeChatComposerFocus]::Restores, $focused, [User32VsCodeChatComposerFocus]::Attached.Count, [User32VsCodeChatComposerFocus]::Trace, $threw
 }

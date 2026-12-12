@@ -88,4 +88,70 @@ test("the custom dictionary rides gpt-transcribe's keywords[] channel, legacy mo
     await manager("whisper-1").processWithOpenAIAPI(audioBlob, {});
     assert.deepEqual(requests, [{ prompt: DICTIONARY, keywords: [], stream: null }]);
   });
+
+  await t.test("raw fallback is not attributed to a successful cleanup", async () => {
+    captureRequests(t);
+    const m = manager("gpt-transcribe", {
+      isReasoningAvailable: async () => true,
+      async processTranscription(text) {
+        this.pendingCleanupFailure = { message: "Cleanup model unavailable" };
+        return text;
+      },
+    });
+    const result = await m.processWithOpenAIAPI(audioBlob);
+    assert.equal(result.text, result.rawText);
+    assert.equal(result.source, "openai");
+    assert.equal(m._takePendingResultExtras().cleanupFailure.message, "Cleanup model unavailable");
+    m.processTranscription = async () => "Cleaned.";
+    assert.equal((await m.processWithOpenAIAPI(audioBlob)).source, "openai-reasoned");
+  });
+});
+
+test("gpt-transcribe keeps speech after an echoed keyword list", async (t) => {
+  const { createManager } = await loadAudioManager(t, {
+    cachePrefix: "openwhispr-keyword-echo-test-",
+    settingsKey: "__keywordEchoSettings",
+    settings: {
+      useLocalWhisper: false,
+      allowLocalFallback: false,
+      cloudTranscriptionProvider: "openai",
+      customDictionary: ["Quartz", "Gizmo Labs", "Ember", "Cedar", "Atlas", "Comet"],
+    },
+  });
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const audio = new Blob(["test"], { type: "audio/webm" });
+  const prefix = "Quartz. Gizmo Labs. Ember. Cedar. Atlas. Comet.";
+  const cleanupInputs = [];
+  const manager = createManager({
+    getEffectiveSttLanguage: () => "auto",
+    getTranscriptionModel: () => "gpt-transcribe",
+    getTranscriptionEndpoint: () => OPENAI_ENDPOINT,
+    getAPIKey: async () => "test-key",
+    processTranscription: async (text) => {
+      cleanupInputs.push(text);
+      return text;
+    },
+    isReasoningAvailable: async () => false,
+  });
+  const transcribe = (text, stream = false) => {
+    globalThis.fetch = async () => {
+      if (!stream) return Response.json({ text });
+      const event = JSON.stringify({ type: "transcript.text.done", text });
+      return new Response(`data: ${event}\n\n`, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    };
+    return manager.processWithOpenAIAPI(audio, { durationSeconds: 82 });
+  };
+
+  const speech = "resume. music.";
+  const result = await transcribe(`${prefix} ${speech}`, true);
+  assert.equal(result.rawText, speech);
+  assert.equal(result.text, speech);
+  assert.deepEqual(cleanupInputs, [speech]);
+  assert.equal((await transcribe(`${prefix} Check Atlas again.`)).rawText, "Check Atlas again.");
+  await assert.rejects(transcribe(prefix), { code: "DICTIONARY_ECHO" });
 });

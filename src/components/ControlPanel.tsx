@@ -60,7 +60,7 @@ import "./controlPanel.css";
 import ControlPanelSidebar from "./ControlPanelSidebar";
 import ControlPanelTopBar from "./ControlPanelTopBar";
 import StartupContextStrip from "./StartupContextStrip";
-import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
+import { isMissionControlEnabled, useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
 import MeetingRecordingMount from "./MeetingRecordingMount";
 import MeetingRecordingPill from "./notes/MeetingRecordingPill";
 import NewNoteMenu from "./notes/NewNoteMenu";
@@ -172,8 +172,14 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     return () => { mounted = false; off?.(); };
   }, []);
   const [activeView, setActiveView] = useState<ControlPanelView>("home");
+  React.useLayoutEffect(() => {
+    // A remount can land on Home without the previous Workspace cleanup running.
+    if (activeView !== "workspace") {
+      void window.electronAPI?.setWorkspaceView?.(null).catch(() => {});
+    }
+  }, [activeView]);
   const handsFree = useHandsFreeState();
-  const missionEnabled = getCachedPlatform() === "win32" && !!window.electronAPI?.missionSnapshot;
+  const missionEnabled = isMissionControlEnabled();
   const home = useHomeController(missionEnabled, activeView, setActiveView);
   const { focus, mismatch } = useLiveFocus(missionEnabled, handsFree.state);
   const setMissionQuery = home.setQuery;

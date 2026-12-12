@@ -3483,6 +3483,7 @@
     }
   },
   "sidebar": {
+    "navigation": "????",
     "workspace": "工作區",
     "workspaceUnavailable": "無法開啟本機協調器。請檢查安裝後再試一次。",
     "insights": "統計",

@@ -1218,7 +1218,8 @@ declare global {
         spoken?: string;
       }>;
       takeStartupGreeting?: () => Promise<boolean>;
-      resolveStartupGreeting?: () => Promise<
+      takeStartupIdeas?: () => Promise<boolean>;
+      resolveStartupGreeting?: (ideasOnly?: boolean) => Promise<
         | (StartupContext & {
             text: string;
             speakerKind?: string;

@@ -1133,7 +1133,9 @@ export const useAudioRecording = (toast, options = {}) => {
         )
           return "skipped";
         const startupGreeting =
-          kind === "startup" ? await window.electronAPI?.resolveStartupGreeting?.() : null;
+          kind === "startup"
+            ? await window.electronAPI?.resolveStartupGreeting?.(entry?.ideasOnly === true)
+            : null;
         if (cancellation.status) return cancellation.status;
         if (attempt.preempted) return "deferred";
         if (generation !== responseReadbackGenerationRef.current) return "skipped";
@@ -1353,6 +1355,21 @@ export const useAudioRecording = (toast, options = {}) => {
           !handsFreePausedRef.current
         ) {
           speakPushedTargetResponse("", "startup");
+          // Research runs outside the audio queue. A pause or interruption while
+          // it runs must not start a second readback after the user moves on.
+          const generation = responseReadbackGenerationRef.current;
+          const token = responseReadbackTokensRef.current.response;
+          const ready = await window.electronAPI?.takeStartupIdeas?.();
+          if (
+            ready &&
+            !cancelled &&
+            !token.status &&
+            generation === responseReadbackGenerationRef.current &&
+            !appServicesShuttingDownRef.current &&
+            !handsFreePausedRef.current
+          ) {
+            speakPushedTargetResponse("", "startup", { ideasOnly: true });
+          }
         }
       } catch (error) {
         logger.warn("Startup greeting unavailable", { error: error?.message }, "clipboard");

@@ -131,6 +131,7 @@
         "windows-mic-listener*",
         "windows-system-audio-helper*",
         "spotify-spectrum.exe",
+        "spotify-duck.exe",
         "windows-text-monitor*",
         "windows-fast-paste*",
         "all-MiniLM-L6-v2/**/*",

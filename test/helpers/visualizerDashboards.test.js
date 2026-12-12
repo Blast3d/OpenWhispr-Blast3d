@@ -113,13 +113,21 @@ test("dashboard totals update only in view, survive launches and ignore stale re
   tab.click();
   tab.click();
   tab.click();
-  pending.pop()({ run: "Sample run", working: 3, review: 0, blocked: 1, questions: 1, memories: 0, lowest: { remaining: 47.5, name: "Sample" } });
+  pending.pop()({
+    run: "Sample run",
+    working: 3, review: 0, blocked: 1, questions: 1, memories: 0,
+    lowest: { remaining: 47.5, name: "Anthropic", model: "Claude Opus", asOf: "yesterday" },
+  });
   await flush();
   assert.equal(label("brain"), "0 memories");
   assert.equal(label("orchestrator"), "3 working");
   assert.equal(label("openwhispr"), "1 question");
   assert.match(h.elements.dashboardContext.textContent, /Sample run/);
-  assert.match(label("usage"), /47.5%/);
+  assert.equal(label("usage"), "Claude Opus\n47.5% left · saved");
+  assert.match(h.button("usage").title, /Anthropic.*Saved yesterday/);
+  assert.match(h.button("usage").attributes.get("aria-label"), /Claude Opus/);
+  await h.button("usage").click();
+  assert.equal(label("usage"), "Claude Opus\n47.5% left · saved");
   assert.match(h.button("tasks").title, /1 held/);
   pending.pop()({ working: 11 });
   await flush();
@@ -132,6 +140,8 @@ test("dashboard totals update only in view, survive launches and ignore stale re
   poll.callback();
   pending.pop()(null);
   await flush();
+  assert.equal(label("usage"), "Data unavailable");
+  assert.doesNotMatch(h.button("usage").title, /Claude/);
   assert.equal(label("brain"), "Data unavailable");
   assert.equal(h.button("brain").disabled, false);
   tab.click();

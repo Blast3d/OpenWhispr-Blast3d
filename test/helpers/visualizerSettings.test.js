@@ -28,6 +28,8 @@ test("all visualizer controls survive a separate process and a fresh store", (t)
     size: 125,
     motion: false,
     spotify: false,
+    spotifyStyle: "prism",
+    spotifyTarget: "vscode",
     controlsOpen: true,
     activityOpen: false,
     claudeActivityOpen: false,
@@ -83,11 +85,15 @@ test("malformed fields preserve valid independent values and current settings", 
       spikes: -1,
       size: 151,
       palette: "red",
+      spotifyStyle: "unregistered",
+      spotifyTarget: "local",
       motion: 1,
     },
   ]) {
     assert.equal(store.update(invalid).flow, 120);
     assert.equal(store.snapshot().motion, true);
+    assert.equal(store.snapshot().spotifyStyle, "vesper");
+    assert.equal(store.snapshot().spotifyTarget, "both");
   }
   assert.equal(store.update({ motion: null }).motion, null);
   const inherited = Object.create({ palette: "aurelia" });

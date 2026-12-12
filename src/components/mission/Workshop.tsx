@@ -358,6 +358,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
           <label className="iw-field">
             Author
             <input
+              dir="auto"
               value={s.form.author}
               maxLength={200}
               onChange={(e) => setForm({ author: e.target.value })}
@@ -367,6 +368,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
           <label className="iw-field">
             Title
             <input
+              dir="auto"
               required
               value={s.form.title}
               maxLength={300}
@@ -376,6 +378,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
           <label className="iw-field">
             Proposal
             <textarea
+              dir="auto"
               required
               rows={3}
               value={s.form.proposal}
@@ -400,6 +403,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
           <label className="iw-field">
             What should the idea address?
             <textarea
+              dir="auto"
               rows={2}
               value={s.topic}
               maxLength={2000}
@@ -565,6 +569,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
               <label className="iw-field">
                 Risks and mitigations
                 <textarea
+                  dir="auto"
                   rows={2}
                   value={sel.riskNotes}
                   onChange={(e) => updIdea(sel.id, { riskNotes: e.target.value })}
@@ -593,6 +598,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
                     ))}
                   </select>
                   <input
+                    dir="auto"
                     aria-label={`Block ${n + 1} text`}
                     className="iw-grow"
                     value={b.text}
@@ -658,6 +664,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
             <label className="iw-field">
               Brief
               <textarea
+                dir="auto"
                 rows={8}
                 value={s.brief.text}
                 readOnly={s.brief.sent}
@@ -667,6 +674,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
             <label className="iw-field">
               Acceptance criteria (one per line)
               <textarea
+                dir="auto"
                 rows={4}
                 value={s.brief.criteria}
                 readOnly={s.brief.sent}

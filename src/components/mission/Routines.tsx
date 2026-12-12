@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { layouts, steps, routines, routineKey, normalize } from "./routineLogic";
 import { persist, type Snapshot } from "./model";
+
+// Keep the stored step name compatible with existing voice routines.
+function stepLabel(step: string) {
+  return step === "Open Home" ? "Open Mission Control" : step;
+}
+
 export default function Routines({
   data,
   play,
@@ -34,6 +40,7 @@ export default function Routines({
         <h3>{original ? "Edit routine" : "New voice routine"}</h3>
         <p>Say “Clanker run routine {normalize(name) || "coding session"}” with the panel open.</p>
         <input
+          dir="auto"
           aria-label="Routine name"
           className="mc-field"
           placeholder="Coding session"
@@ -51,7 +58,7 @@ export default function Routines({
               onChange={(e) => setList(list.map((old, j) => (i === j ? e.target.value : old)))}
             >
               {steps.map((a) => (
-                <option key={a}>{a}</option>
+                <option key={a} value={a}>{stepLabel(a)}</option>
               ))}
               <optgroup label="Saved layouts">
                 {layouts().map((x) => (
@@ -117,7 +124,7 @@ export default function Routines({
         {items.map((x) => (
           <div key={x.name} className="mc-line mc-stack">
             <b>{x.name}</b>
-            <small>{x.steps.join(" → ")}</small>
+            <small>{x.steps.map(stepLabel).join(" → ")}</small>
             <div className="mc-tags">
               <button className="mc-btn" onClick={() => play(x.steps)}>
                 Run

@@ -20,6 +20,32 @@ const LARGE_DICTIONARY_PROMPT = [
   "pipeline",
 ].join(", ");
 
+test("only a complete, sentence-separated keyword prefix can be removed", async () => {
+  const { stripKeywordListPrefix } = await import("../../src/utils/dictionaryEchoFilter.js");
+  const keywords = ["Quartz", "North Bay", "C++", "Cedar"];
+  const speech = "Check North Bay at 3:00.";
+  assert.equal(
+    stripKeywordListPrefix(`  QUARTZ. North Bay.\nC++. Cedar.  ${speech}`, keywords),
+    speech
+  );
+  for (const text of [
+    "Quartz. North Bay. C++. Cedar.",
+    "Quartz. North Bay. C++. Cedar. ...",
+    "Quartz. North Bay. C++. Check the route.",
+    "Quartz. North Bay. Cedar. C++. Check the route.",
+    "Quartz, North Bay, C++, Cedar. Check the route.",
+    "Quartz. North Bay. C++. Cedar is next.",
+    "Quartz. North Bay. C++. Cedar.txt is missing.",
+    "I said Quartz. North Bay. C++. Cedar. Check the route.",
+  ]) {
+    assert.equal(stripKeywordListPrefix(text, keywords), text);
+  }
+  for (const terms of [[], ["Quartz"], ["Quartz", "North Bay"]]) {
+    const text = `${terms.join(". ")}. ${speech}`;
+    assert.equal(stripKeywordListPrefix(text, terms), text);
+  }
+});
+
 test("detects verbatim echo of dictionary prompt", async () => {
   const { matchesDictionaryPrompt } = await import("../../src/utils/dictionaryEchoFilter.js");
   assert.equal(

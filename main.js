@@ -449,6 +449,7 @@ function initializeCoreManagers() {
   debugLogger.refreshLogLevel();
 
   windowManager = new WindowManager();
+  require("./src/helpers/spotifyDucking")(app, onSpeechPlayback, debugLogger);
   readbackVisualizer = new ReadbackVisualizer(windowManager);
   windowManager.workspaceDashboards = readbackVisualizer.dashboards;
   hotkeyManager = windowManager.hotkeyManager;

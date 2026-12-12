@@ -5,15 +5,15 @@ The [fork inventory](../COLLABORATOR_FEATURES.md) identifies additions that
 upstream installers may lack. For optional Away calls and Busy delivery, see
 [completion notifications](COMPLETION_NOTIFICATIONS.md).
 
-## Mission Control on Home
+## Mission Control
 
 Start OpenWhispr. In VS Code run **OpenWhispr: Open Control Panel** and open
-**Home**. To keep it on a second monitor, select only the Control Panel tab,
+**Mission Control**. To keep it on a second monitor, select only the Control Panel tab,
 click **Float Control Panel in New Window** in its title bar and drag the
 window to the other display. Snap or maximize it there. Use **Dock Control
 Panel in Main Window** to return it. Keep the desktop panel minimized or in
-the tray and use **Fill pane** so Home adapts to the floating window.
-Both windows use the same running session. [More about the extension](../tools/vscode-voice-visualizer/README.md#keep-home-on-a-second-monitor).
+the tray and use **Fill pane** so Mission Control adapts to the floating window.
+Both windows use the same running session. [More about the extension](../tools/vscode-voice-visualizer/README.md#keep-mission-control-on-a-second-monitor).
 
 Choose a run at the top. **Latest run** follows new activity. Opening Workshop
 pins the current run to keep a new run from replacing a proposal in progress.
@@ -52,13 +52,13 @@ Check the target before dictating if the panel warns about a mismatch.
 - **Map** shows recorded task dependencies. Add local annotations to explain
   missing relationships. These annotations leave the scheduler unchanged.
 
-### Voice commands for Home
+### Voice commands for Mission Control
 
 Keep the control panel open and Hands Free listening. Use the full command.
 
 | Say | Result |
 | --- | --- |
-| `Clanker open mission control` or `Clanker open workshop` | Open the corresponding Home tab. |
+| `Clanker open mission control` or `Clanker open workshop` | Open the corresponding Mission Control tab. |
 | `Clanker search workspace routing` | Search for “routing”. |
 | `Clanker run routine coding session` | Run your saved “Coding session” sequence. |
 | `Clanker what did I miss` | Open and read the briefing for the selected run. |
@@ -227,10 +227,18 @@ spoken-command and audible-readback confirmation remain separate checks.
    startup. When the panel takes focus, it shows the focus detected before
    OpenWhispr opened. With **Hands-free spoken commands** and **Spoken feedback**
    enabled, the greeting reads both fields once per launch and uses the
-   recognized chat's local readback voice when available. It rotates a coding
-   idea, an app idea, and a topic you can ask for
-   a news brief about. The greeting waits for the audio turn and can be stopped
-   with the usual readback interruption key.
+   selected readback voice. With **Automatic orchestration** on, OpenWhispr
+   also checks recent public technology feeds and asks Agent Orchestrator for
+   one coding idea, one app idea and one news topic. This uses one small Grok
+   request from the existing allowance. The request includes public titles,
+   publisher names and excerpts. It excludes your chats, focus details and
+   dictation. The ideas wait for a free audio turn. You can interrupt them
+   with the usual readback key.
+
+   OpenWhispr saves the suggestions, source links and playback status in
+   `startup-ideas.json` in your local profile. For development, look in
+   `%APPDATA%\OpenWhispr-development`. If research is unavailable or a set
+   repeats an earlier idea, you still get the greeting and no recycled list.
 
 2. Open **Settings > General**. Choose the correct **Audio profile** and check
    **Microphone**. Finish onboarding and microphone permissions if prompted.
@@ -356,8 +364,8 @@ prove the correct headset or remote endpoint can hear it.
 
 With Hands Free listening, say **“Clanker, show commands”** to open a searchable
 list in the desktop and VS Code visualizers. You can also click **Commands**.
-Say **“Clanker, hide commands”** to close the list in both, or press Escape
-in the one you’re using.
+Say **“Clanker, hide commands”** to close the list in both, or click **×**
+in the one you’re using. Escape may be reserved for canceling dictation.
 
 Start each command with **Clanker**. You can skip the pause after the name.
 
@@ -839,11 +847,22 @@ again; do not assume it resumes at the exact interrupted word.
 
 ## Open dashboards from the Voice Visualizer
 
-On Windows, playing music in Spotify Desktop turns the blob into 32 bars
-of Vesper’s code letters. This also works when you control desktop playback
-through Spotify MCP. The bars follow the music and yield to spoken replies.
-Pause Spotify to bring the blob back, or turn off **Spotify equalizer** in
-the visualizer controls to keep the blob while music plays.
+On Windows, play music in Spotify Desktop to watch the blob morph into an
+equalizer. In **Controls → Movement → Equalizer style**, choose **Vesper**
+for 32 towers of tiny letters, **Prism** for glass pillars, **Orbit** for
+light rings or **Cracktro** for a retro demo with a scrolling banner.
+Under **Controls → Movement → Show equalizer in**, choose **Desktop and VS Code**
+(the default), **Desktop only**, or **VS Code only**. Changing the destination
+or style in either visualizer updates both. The other view keeps its voice blob.
+The equalizer can also play behind the Dashboards shortcuts. The destination
+only changes the animation. Spotify audio stays on the same device.
+Pause Spotify or turn off **Spotify equalizer** to bring the blob back.
+Spotify MCP works too when playback is on this PC.
+
+During spoken replies, the blob returns and OpenWhispr fades Spotify to a
+quarter of its previous Windows mixer level. It restores the level when the
+last voice stops. If you adjust Spotify in the Windows mixer during speech,
+your adjustment wins. This works even with the visualizer closed.
 
 Open **Hands Free > Voice visualizer**, then press **Dashboards**. Shortcut
 buttons lift from the blob and settle into steady clickable positions around

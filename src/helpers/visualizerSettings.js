@@ -12,6 +12,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   size: 100,
   motion: null,
   spotify: true,
+  spotifyStyle: "vesper",
+  spotifyTarget: "both",
   controlsOpen: false,
   activityOpen: true,
   claudeActivityOpen: true,
@@ -26,6 +28,8 @@ const RANGES = {
   size: [65, 150],
 };
 const PALETTES = new Set(["vesper", "halcyon", "nyx", "aurelia"]);
+const SPOTIFY_STYLES = new Set(["vesper", "prism", "orbit", "cracktro"]);
+const SPOTIFY_TARGETS = new Set(["both", "desktop", "vscode"]);
 
 function normalize(patch, previous) {
   const result = { ...previous };
@@ -41,7 +45,11 @@ function normalize(patch, previous) {
         value <= range[1]
       : key === "palette"
         ? PALETTES.has(value)
-        : typeof value === "boolean" || (key === "motion" && value === null);
+        : key === "spotifyStyle"
+          ? SPOTIFY_STYLES.has(value)
+          : key === "spotifyTarget"
+            ? SPOTIFY_TARGETS.has(value)
+            : typeof value === "boolean" || (key === "motion" && value === null);
     if (valid) result[key] = value;
   }
   return result;

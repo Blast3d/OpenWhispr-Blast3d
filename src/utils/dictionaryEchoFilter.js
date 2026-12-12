@@ -98,6 +98,26 @@ export function analyzeDictionaryPromptFragment(text, dictionaryPrompt) {
   };
 }
 
+// gpt-transcribe can recite the submitted keywords as separate sentences before
+// the actual speech. Require the entire ordered list and its sentence breaks.
+// Leave pure echoes to the existing recoverable DICTIONARY_ECHO path.
+export function stripKeywordListPrefix(text, keywords) {
+  if (keywords.length < MIN_CONSECUTIVE_TERM_RUN) return text;
+
+  let rest = text.trimStart();
+  for (const term of keywords) {
+    if (
+      rest[term.length] !== "." ||
+      !/\s/.test(rest.charAt(term.length + 1)) ||
+      rest.slice(0, term.length).toLowerCase() !== term.toLowerCase()
+    ) {
+      return text;
+    }
+    rest = rest.slice(term.length + 1).trimStart();
+  }
+  return /[\p{L}\p{N}]/u.test(rest) ? rest : text;
+}
+
 export function matchesDictionaryPrompt(text, dictionaryPrompt) {
   if (!text || !dictionaryPrompt) return false;
 

@@ -2785,6 +2785,7 @@
     }
   },
   "sidebar": {
+    "navigation": "Main navigation",
     "workspace": "Workspace",
     "workspaceUnavailable": "The local dashboard didn’t open. Retry the connection. If it still fails, check your Agent Orchestrator installation.",
     "home": "Home",

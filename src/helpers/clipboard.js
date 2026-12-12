@@ -528,6 +528,16 @@ class ClipboardManager {
     );
   }
 
+  resolveWindowsChatInputBinary() {
+    // Older generic helpers can interpret an unknown flag as an unguarded paste.
+    return this._resolveNativeBinary(
+      "windows-fast-paste-chat.exe",
+      "win32",
+      "winChatInputChecked",
+      "winChatInputPath"
+    );
+  }
+
   resolveLinuxFastPasteBinary() {
     return this._resolveNativeBinary(
       "linux-fast-paste",
@@ -2362,8 +2372,10 @@ $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index
       return info;
     }
 
-    const exeName = await this._getWindowsTargetExeName(targetWindow);
-    const ancestorExes = await this._getWindowsTargetAncestorExeNames(targetWindow);
+    // One native query supplies both fields. Keep this snapshot local to this decision.
+    const infoSnapshot = await this._getWindowsTargetInfo(targetWindow);
+    const exeName = await this._getWindowsTargetExeName(targetWindow, infoSnapshot);
+    const ancestorExes = await this._getWindowsTargetAncestorExeNames(targetWindow, infoSnapshot);
     const targetExes = (process.env.OPENWHISPR_AUTO_SUBMIT_TARGET_EXES || "")
       .split(",")
       .map((exe) => exe.trim().toLowerCase())
@@ -2431,8 +2443,8 @@ $matches | Sort-Object @{ Expression = 'Foreground'; Descending = $true }, Index
     };
   }
 
-  async _getWindowsTargetExeName(targetWindow) {
-    const info = await this._getWindowsTargetInfo(targetWindow);
+  async _getWindowsTargetExeName(targetWindow, snapshot) {
+    const info = snapshot === undefined ? await this._getWindowsTargetInfo(targetWindow) : snapshot;
     if (info) return info.exeName;
     const script = `
 Add-Type @"
@@ -2459,8 +2471,8 @@ if ($targetPid -gt 0) {
     return (stdout ?? "").trim();
   }
 
-  async _getWindowsTargetAncestorExeNames(targetWindow) {
-    const info = await this._getWindowsTargetInfo(targetWindow);
+  async _getWindowsTargetAncestorExeNames(targetWindow, snapshot) {
+    const info = snapshot === undefined ? await this._getWindowsTargetInfo(targetWindow) : snapshot;
     if (info) return info.ancestorExes;
     const script = `
 Add-Type @"
@@ -2598,8 +2610,10 @@ $hwnd = [IntPtr]([Convert]::ToInt64('${escapedHwnd}', 16))
 foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
   if (([User32VsCodeChatComposerFocus]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { Write-Output "ERROR modifier_key_down"; exit 0 }
 }
-[void][User32VsCodeChatComposerFocus]::RestoreForegroundWindow($hwnd)
-Start-Sleep -Milliseconds 120
+if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd) {
+  [void][User32VsCodeChatComposerFocus]::RestoreForegroundWindow($hwnd)
+  Start-Sleep -Milliseconds 120
+}
 if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd) { Write-Output "ERROR target_not_foreground"; exit 0 }
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 if ($null -eq $root) { Write-Output "ERROR root_not_found"; exit 0 }
@@ -2885,6 +2899,7 @@ try {
         reject(failure());
         return;
       }
+      const helper = chatTarget && this.resolveWindowsChatInputBinary();
       setTimeout(() => {
         this.safeLog("Auto-submit sending Enter", autoSubmitInfo);
         // Enter is global input. Recheck both the OS window and the exact
@@ -2911,17 +2926,8 @@ try {
         let child;
         try {
           child = spawn(
-            "powershell.exe",
-            [
-              "-NoProfile",
-              "-NonInteractive",
-              "-WindowStyle",
-              "Hidden",
-              "-ExecutionPolicy",
-              "Bypass",
-              "-Command",
-              script,
-            ],
+            helper || "powershell.exe",
+            helper ? ["enter", hwndHex, runtimeId] : [...WINDOWS_POWERSHELL_ARGS, script],
             { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }
           );
         } catch {
@@ -2942,12 +2948,12 @@ try {
         };
 
         child.stdout?.on("data", (data) => {
-          output = (output + data.toString()).slice(0, 128);
+          if (output.length <= 128) output = (output + data.toString()).slice(0, 129);
         });
         child.on("error", () => finish(false, "spawn_error"));
         child.on("close", (code) =>
           finish(
-            code === 0 && output.trim() === "ENTER_SENT",
+            code === 0 && output.length <= 128 && output.trim() === "ENTER_SENT",
             { 2: "target_not_foreground", 3: "composer_changed", 4: "modifier_key_down" }[code] ||
               (code === 0 ? "missing_receipt" : "process_failed")
           )
@@ -3236,7 +3242,9 @@ Start-Sleep -Milliseconds 50
 
   async pasteWithNircmdOrPowerShell(originalClipboard, options = {}) {
     // nircmd emits global Ctrl+V without checking the selected composer.
-    if (options.verifiedChatTarget) return this.pasteWithPowerShell(originalClipboard, options);
+    if (options.verifiedChatTarget) {
+      return this._pasteWindowsInput(originalClipboard, options, this.resolveWindowsChatInputBinary());
+    }
     const nircmdPath = this.getNircmdPath();
     if (nircmdPath) {
       return this.pasteWithNircmd(nircmdPath, originalClipboard, options);
@@ -3319,11 +3327,16 @@ Start-Sleep -Milliseconds 50
   }
 
   async pasteWithPowerShell(originalClipboard, options = {}) {
+    return this._pasteWindowsInput(originalClipboard, options, null);
+  }
+
+  _pasteWindowsInput(originalClipboard, options, helper) {
     return new Promise((resolve, reject) => {
       const startedAt = Date.now();
       const pasteDelay = PASTE_DELAYS.win32_pwsh;
       const restoreDelay = RESTORE_DELAYS.win32_pwsh;
       const chatTarget = options.verifiedChatTarget;
+      let helperArgs;
       let script =
         "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.SendKeys]::SendWait('^v')";
       if (chatTarget) {
@@ -3338,7 +3351,8 @@ Start-Sleep -Milliseconds 50
           );
           return;
         }
-        script = `
+        if (helper) helperArgs = ["paste", hwnd, runtimeId];
+        else script = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName System.Windows.Forms
@@ -3366,27 +3380,25 @@ Write-Output 'PASTE_SENT'
         let settled = false;
         const startTime = Date.now();
 
-        this.safeLog(`🪟 PowerShell paste starting (delay: ${pasteDelay}ms)`);
-
-        const pasteProcess = spawn(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-          ],
-          { windowsHide: true }
-        );
+        // Choose one transport before dispatch. A lost receipt is never retried.
+        this.safeLog(helperArgs ? "Guarded chat paste starting" : "PowerShell paste starting");
+        let pasteProcess;
+        try {
+          pasteProcess = spawn(
+            helperArgs ? helper : "powershell.exe",
+            helperArgs || [...WINDOWS_POWERSHELL_ARGS, script],
+            { windowsHide: true }
+          );
+        } catch (error) {
+          this._logWindowsPasteStage("paste", startedAt, "spawn_error");
+          reject(error);
+          return;
+        }
 
         let errorOutput = "";
         let output = "";
         pasteProcess.stdout?.on("data", (data) => {
-          output = (output + data.toString()).slice(0, 128);
+          if (output.length <= 128) output = (output + data.toString()).slice(0, 129);
         });
 
         pasteProcess.stderr.on("data", (data) => {
@@ -3400,9 +3412,9 @@ Write-Output 'PASTE_SENT'
 
           const elapsed = Date.now() - startTime;
 
-          if (code === 0 && (!chatTarget || output.trim() === "PASTE_SENT")) {
+          if (code === 0 && (!chatTarget || (output.length <= 128 && output.trim() === "PASTE_SENT"))) {
             this._logWindowsPasteStage("paste", startedAt, "ok");
-            this.safeLog(`✅ PowerShell paste success`, {
+            this.safeLog(`✅ Windows paste success`, {
               elapsedMs: elapsed,
               restoreDelayMs: restoreDelay,
             });
@@ -3426,7 +3438,7 @@ Write-Output 'PASTE_SENT'
                 ]) ||
                 (code === 0 ? "missing_receipt" : "process_failed")
             );
-            this.safeLog(`❌ PowerShell paste failed`, {
+            this.safeLog(`❌ Windows paste failed`, {
               code,
               elapsedMs: elapsed,
               stderr: errorOutput,
@@ -3449,7 +3461,7 @@ Write-Output 'PASTE_SENT'
           this._logWindowsPasteStage("paste", startedAt, "spawn_error");
           clearTimeout(timeoutId);
           const elapsed = Date.now() - startTime;
-          this.safeLog(`❌ PowerShell paste error`, {
+          this.safeLog(`❌ Windows paste error`, {
             elapsedMs: elapsed,
             error: error.message,
           });
@@ -3465,7 +3477,7 @@ Write-Output 'PASTE_SENT'
           settled = true;
           this._logWindowsPasteStage("paste", startedAt, "timeout");
           const elapsed = Date.now() - startTime;
-          this.safeLog(`⏱️ PowerShell paste timeout`, { elapsedMs: elapsed });
+          this.safeLog(`⏱️ Windows paste timeout`, { elapsedMs: elapsed });
           killProcess(pasteProcess, "SIGKILL");
           pasteProcess.removeAllListeners();
           reject(

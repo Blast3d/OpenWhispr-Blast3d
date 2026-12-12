@@ -35,7 +35,10 @@
     const issue = total(blocked, "held");
     const flagged = blocked ? total(review + blocked, "for attention") : attention;
     updateLabel("tasks", flagged, [runLabel, attention, issue].filter(Boolean).join(" · "));
-    updateLabel("usage", Number.isFinite(lowest?.remaining) ? lowest.remaining.toFixed(1) + "% left · saved" : "",
+    const usage = Number.isFinite(lowest?.remaining)
+      ? [lowest.model || lowest.name, lowest.remaining.toFixed(1) + "% left · saved"].filter(Boolean).join("\n")
+      : "";
+    updateLabel("usage", usage,
       lowest ? ["Lowest remaining", lowest.name, lowest.asOf ? "Saved " + lowest.asOf : "Reading time unknown"].join(" · ") : "");
   }
 

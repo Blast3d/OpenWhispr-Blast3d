@@ -32,7 +32,7 @@ class ReadbackVisualizer {
     );
     this.windowSaveTimer = null;
     this.spotify = new SpotifySpectrum(app, debugLogger);
-    this.spotify.setEnabled(this.settings.snapshot().spotify !== false);
+    this.spotify.configure(this.settings.snapshot());
     this.spotify.on("changed", (packet) => {
       const contents = this.window?.webContents;
       if (contents && !this.window.isDestroyed() && !contents.isDestroyed?.()) {
@@ -118,7 +118,7 @@ class ReadbackVisualizer {
 
   saveSettings(patch) {
     const settings = this.settings.update(patch);
-    this.spotify.setEnabled(settings.spotify !== false);
+    this.spotify.configure(settings);
     return settings;
   }
 

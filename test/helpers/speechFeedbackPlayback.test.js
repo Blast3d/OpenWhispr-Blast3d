@@ -104,6 +104,31 @@ async function finishAll(h) {
 
 const openAIOptions = { backend: "openai", openAIKey: "synthetic", queue: true };
 
+test("SAPI signals playback once and ignores stale starts after a barge-in", async () => {
+  const h = harness();
+  const events = [];
+  h.speech.onSpeechPlayback((event) => events.push(event));
+  const speak = () => h.speech.speakText("Windows voice.", { backend: "sapi", interrupt: false });
+  const active = speak();
+  await flush();
+  const first = h.children[0];
+  assert.match(first.script, /OPENWHISPR_SAPI_PLAYING/);
+  assert.equal(events.length, 0);
+  first.stdout.emit("data", Buffer.from("OPENWHISPR_SAPI_PL"));
+  first.stdout.emit("data", Buffer.from("AYING\r\nOPENWHISPR_SAPI_PLAYING\r\n"));
+  first.finish();
+  await active;
+  assert.deepEqual(events.map((item) => item.type), ["playing", "ended"]);
+  assert.equal(events[0].id, events[1].id);
+  const cancelled = speak();
+  await flush();
+  h.speech.stopSpeech();
+  h.children[1].stdout.emit("data", Buffer.from("OPENWHISPR_SAPI_PLAYING\n"));
+  h.children[1].finish();
+  await cancelled;
+  assert.deepEqual(events.map((item) => item.type), ["playing", "ended", "reset", "ended"]);
+});
+
 test("OpenAI readback delivers its WAV to the selected output and publishes playback timing", async () => {
   const wav = pcmWave(5000);
   const writes = [];

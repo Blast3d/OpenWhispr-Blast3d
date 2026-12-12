@@ -43,6 +43,35 @@ test("multiple views share the meter, coalesce split frames and ignore old child
   assert.ok(children[1].killed);
 });
 
+test("music control changes reach idle views and preserve a single active capture", () => {
+  const {source, children} = fixture();
+  const events = [];
+  source.on("changed", packet => events.push(packet));
+  const settings = {spotify:true, spotifyStyle:"orbit", spotifyTarget:"both"};
+  source.configure({...settings, palette:"nyx"});
+  assert.deepEqual(source.packet.music, settings);
+  assert.equal(source.packet.bands, null);
+  source.watch("window", true);
+  source.watch("editor", true);
+  children[0].stdout.emit("data", Buffer.alloc(32, 127));
+  const before = source.packet;
+  source.configure({...settings, spotifyTarget:"vscode"});
+  assert.equal(source.packet.sequence, before.sequence + 1);
+  assert.equal(source.packet.music.spotifyTarget, "vscode");
+  assert.deepEqual(source.packet.bands, before.bands);
+  assert.equal(children.length, 1);
+  source.configure({...settings, spotify:false});
+  assert.ok(children[0].killed);
+  assert.equal(events.at(-1).music.spotify, false);
+  assert.equal(events.at(-1).bands, null);
+  const count = events.length;
+  source.configure({...settings, spotify:false, flow:80});
+  assert.equal(events.length, count);
+  source.configure({...settings, spotify:false, spotifyTarget:"desktop"});
+  assert.equal(events.at(-1).music.spotifyTarget, "desktop");
+  assert.equal(children.length, 1);
+});
+
 test("silence or a stalled pipe expires the last active spectrum", async () => {
   const {source, children} = fixture();
   source.watch("window", true);

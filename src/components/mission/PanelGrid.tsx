@@ -372,6 +372,7 @@ export default function PanelGrid({ panels, storageKey }: { panels: Panel[]; sto
         {edit && (
           <>
             <input
+              dir="auto"
               aria-label="Layout name"
               placeholder="Layout name"
               maxLength={40}

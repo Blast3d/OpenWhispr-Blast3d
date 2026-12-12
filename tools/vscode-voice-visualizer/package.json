@@ -2,7 +2,7 @@
   "name": "openwhispr-voice-visualizer",
   "displayName": "OpenWhispr Voice Visualizer",
   "description": "Use the OpenWhispr control panel and voice visualizer side by side in VS Code.",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "publisher": "local-openwhispr",
   "license": "MIT",
   "private": true,

@@ -1,14 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { announcementVoice } = require("../../src/helpers/announcementPolicy");
-const {
-  describeStartupGreeting,
-  rotateStartupIdeas,
-} = require("../../src/helpers/startupGreeting");
+const { describeStartupGreeting } = require("../../src/helpers/startupGreeting");
 const { describeCurrentChannel } = require("../../src/helpers/channelStatus");
-const fs = require("node:fs");
-const path = require("node:path");
-const os = require("node:os");
 const feedback = { readbackVoiceProvider: "openai", announcement: "feedback" };
 
 test("canned focus, switch, notification and profile phrases are eligible in OpenAI mode", () => {
@@ -72,10 +66,12 @@ test("private, dynamic, queued replies, helpers and completions cannot take the 
   }
 });
 
-test("complete rotating startup text requires a matching main-process greeting and trusted model", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "announcement-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const ideas = await rotateStartupIdeas(dir);
+test("complete researched startup text requires a matching main-process greeting and trusted model", () => {
+  const ideas = [
+    "Build a tool that compares compiler warnings between two releases",
+    "Sketch an offline trail map for cyclists with elevation profiles",
+    "Catch up on advances in satellite imagery for mapping wildfires",
+  ];
   const startup = describeStartupGreeting(ideas, {
     exeName: "code.exe",
     extension: "openai.chatgpt",

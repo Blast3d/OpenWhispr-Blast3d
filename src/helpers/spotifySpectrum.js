@@ -23,6 +23,20 @@ class SpotifySpectrum extends EventEmitter {
     this.packet = { sequence: 0, bands: null };
   }
 
+  // The desktop and webviews share this sequenced channel. A settings-only
+  // change must wake long polls too, even if Spotify is paused or disabled.
+  configure({ spotify, spotifyStyle, spotifyTarget }) {
+    const previous = this.packet.music;
+    if (
+      previous && previous.spotify === spotify &&
+      previous.spotifyStyle === spotifyStyle && previous.spotifyTarget === spotifyTarget
+    ) return;
+    this.music = { spotify, spotifyStyle, spotifyTarget };
+    this.setEnabled(spotify);
+    // Disabling a live capture already published the final null frame.
+    if (this.packet.music !== this.music) this.publish(this.packet.bands);
+  }
+
   setEnabled(enabled) {
     this.enabled = enabled;
     this.sync();
@@ -89,6 +103,7 @@ class SpotifySpectrum extends EventEmitter {
 
   publish(bands) {
     this.packet = { sequence: this.packet.sequence + 1, bands };
+    if (this.music) this.packet.music = this.music;
     this.emit("changed", this.packet);
   }
 }

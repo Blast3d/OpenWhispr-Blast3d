@@ -1,9 +1,14 @@
 # Liquid code voice visualizer
 
-On Windows 11, **Controls → Spotify equalizer** is on by default. When Spotify
-Desktop plays locally, the main body becomes 32 columns of Vesper code. The
-same behavior works with the Spotify MCP, keyboard controls and the player.
-Pausing, silence and voice readback bring back the usual body and palette.
+On Windows 11, **Controls → Movement → Spotify equalizer** is on by default.
+**Show equalizer in** selects the desktop, VS Code, or both. The same sequenced
+spectrum carries the saved music controls to both views even while paused.
+Run `test/fixtures/spotifyPair.cjs` with Electron after syncing the extension
+page to check the two muted renderers and the editor bridge together.
+When Spotify Desktop plays locally, the body morphs into 32 columns of small
+Vesper glyphs. **Equalizer style** also offers Prism glass pillars, Orbit light
+rings and a Cracktro demo. Each uses the same 32 live bands. Pausing, silence
+and voice readback bring back the usual body and palette.
 The browser preview and playback on another device do not provide local audio.
 
 Run `npm.cmd run compile:spotify` with Visual Studio C++ Build Tools and a
@@ -13,6 +18,13 @@ saves audio or falls back to the whole computer's audio. Close the last view
 or turn off the control to stop it. Run `npm.cmd run test:spotify` for the
 synthetic tone checks. Build both pages and sync the extension as described
 below. The Electron fixture is `test/fixtures/spotifyEqualizer.cjs`.
+
+The build also produces `spotify-duck.exe`. Restart OpenWhispr after building
+to load the speech playback hook. Independently of the visualizer, this helper
+fades local Spotify sessions to 25% during speech and restores their previous
+levels after the last reply or on pipe closure. A manual mixer change takes
+precedence. Use `npm.cmd run compile:spotify -- --duck-only` to rebuild only
+this helper while the spectrum executable is in use.
 
 Run `node ui/readback-avatar/build.cjs` from the project root to generate
 the previews and bundled app page. Then double-click `Open Avatar Preview.cmd`,
@@ -50,8 +62,9 @@ and elapsed time. Voice helpers without a matching task show only known details.
 
 While **Dashboards** is visible, shortcuts refresh every ten seconds. The
 heading names the run for working and review counts. The Memory count covers
-its project, OpenWhispr shows voice questions and Usage shows the lowest
-available saved allowance. Hover or focus a shortcut for more context.
+its project, OpenWhispr shows voice questions and Usage shows the model or
+shared model group with the lowest saved allowance. Hover or focus Usage for
+the provider and reading time.
 Unavailable readings leave the shortcut usable.
 
 A bright red nucleus and soft red halo glow inside the code during speech.

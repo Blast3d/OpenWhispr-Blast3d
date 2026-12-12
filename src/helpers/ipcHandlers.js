@@ -3554,8 +3554,9 @@ class IPCHandlers {
         : options;
       const fromDictation = event.sender === this.windowManager.mainWindow?.webContents;
       const startup = this.pendingStartupAnnouncement;
-      if (fromDictation && supplied.announcement === "startup" && startup?.text === text)
-        this.pendingStartupAnnouncement = null;
+      const matchesStartup =
+        fromDictation && supplied.announcement === "startup" && startup?.text === text;
+      if (matchesStartup) this.pendingStartupAnnouncement = null;
       const announcement =
         !reading && fromDictation ? announcementVoice(text, supplied, startup) : null;
       const useOpenAI =
@@ -3564,7 +3565,7 @@ class IPCHandlers {
           reading?.speakerRole === "main" &&
           reading.kind !== "discord" &&
           !item?.remoteDelivery);
-      return speakText(text, {
+      const playback = speakText(text, {
         ...selected,
         ...normalizeSpeechSpeaker(selected),
         ...(reading && fromDictation
@@ -3579,6 +3580,23 @@ class IPCHandlers {
             }
           : {}),
       });
+      if (!matchesStartup || !startup.ideaId) return playback;
+      this.startupIdeaBatch = null;
+      let result;
+      try {
+        result = await playback;
+        return result;
+      } finally {
+        try {
+          require("./startupIdeaArchive").finishIdeas(
+            app.getPath("userData"),
+            startup.ideaId,
+            result?.success === true && !result.skipped
+          );
+        } catch (error) {
+          debugLogger.warn("Could not update startup idea history", { code: error.code });
+        }
+      }
     });
 
     ipcMain.handle("stop-speech", () => {
@@ -3621,16 +3639,31 @@ class IPCHandlers {
       )
         return false;
       this.startupGreetingPending = false;
-      this.startupGreetingIdeas = await require("./startupGreeting").rotateStartupIdeas(
-        app.getPath("userData")
-      );
+      this.startupGreetingClaimed = true;
+      this.startupResearchPending = true;
       return true;
     });
 
-    ipcMain.handle("resolve-startup-greeting", async (event) => {
+    ipcMain.handle("take-startup-ideas", async (event) => {
+      if (
+        !isStartupGreetingSender(event, this.windowManager.mainWindow) ||
+        !this.startupResearchPending
+      )
+        return false;
+      this.startupResearchPending = false;
+      this.startupIdeaBatch = await require("./startupResearch").getStartupIdeas(
+        app.getPath("userData"),
+        { warn: (code) => debugLogger.warn("Startup idea research unavailable", { code }) }
+      );
+      return !!this.startupIdeaBatch;
+    });
+
+    ipcMain.handle("resolve-startup-greeting", async (event, ideasOnly) => {
       const dictation = isStartupGreetingSender(event, this.windowManager.mainWindow);
       const panel = isStartupGreetingSender(event, this.windowManager.controlPanelWindow);
-      if (dictation ? !this.startupGreetingIdeas : !panel) return null;
+      if (dictation ? !this.startupGreetingClaimed : !panel) return null;
+      const batch = dictation && ideasOnly === true ? this.startupIdeaBatch : null;
+      if (dictation && ideasOnly === true && !batch) return null;
       const ownWindows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed());
       const foreground =
         process.platform === "win32"
@@ -3639,11 +3672,11 @@ class IPCHandlers {
               .catch(() => null)
           : null;
       const greeting = require("./startupGreeting").describeStartupGreeting(
-        dictation ? this.startupGreetingIdeas : [],
+        batch ? batch.ideas.map((idea) => idea.text) : [],
         foreground,
         this.startupLaunchFocus
       );
-      if (dictation) this.pendingStartupAnnouncement = greeting;
+      if (dictation) this.pendingStartupAnnouncement = { ...greeting, ideaId: batch?.id };
       return greeting;
     });
 

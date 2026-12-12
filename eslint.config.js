@@ -10,6 +10,7 @@ module.exports = [
       "**/*.min.js",
       "build/**",
       ".orchestration/**",
+      "runtime/**", // Generated local dashboard pages
       "tmp/**",
       "output/**",
       "src/**", // src has its own config
@@ -85,6 +86,15 @@ module.exports = [
             "__AUDIO__",
             "__SUBTITLES__",
             "__DASHBOARD_ORBIT__",
+            "__SPOTIFY__",
+            "__WORKER_INSPECTOR__",
+            "canvas",
+            "renderer",
+            "skin",
+            "workerInspector",
+            "spotifyEqualizer",
+            "createSpotifyStyles",
+            "createCracktro",
             "dashboardOrbit",
             "createSurfaceSampler",
             "__ACTIVITY__",
@@ -139,7 +149,7 @@ module.exports = [
         "warn",
         {
           varsIgnorePattern:
-            "^(?:_|showActivity|showClaudeActivity|showAntigravityActivity|showGrokActivity|activityConsole|claudeActivityConsole|antigravityActivityConsole|grokActivityConsole|visualizerControls|dashboardOrbit|VERT|FRAG|createSpeakerState|speakerVisuals|subtitleFlight|planSubtitle|createSurfaceSampler|workerSurfaceRadius|workerOrbitPosition|workerOrbitReach)$",
+            "^(?:_|showActivity|showClaudeActivity|showAntigravityActivity|showGrokActivity|activityConsole|claudeActivityConsole|antigravityActivityConsole|grokActivityConsole|visualizerControls|dashboardOrbit|VERT|FRAG|createSpeakerState|speakerVisuals|subtitleFlight|planSubtitle|createSurfaceSampler|workerSurfaceRadius|workerOrbitPosition|workerOrbitReach|workerInspector|spotifyEqualizer|createSpotifyStyles|createCracktro)$",
           argsIgnorePattern: "^_|^event|^err|^error",
           caughtErrorsIgnorePattern: "^_|^err|^error",
         },

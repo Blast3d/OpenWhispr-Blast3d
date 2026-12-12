@@ -110,6 +110,7 @@ import {
   dictionaryEchoError,
   matchesDictionaryPrompt,
   payloadSendsDictionaryBias,
+  stripKeywordListPrefix,
 } from "../utils/dictionaryEchoFilter.js";
 import { dictionaryPromptLimit, trimDictionaryPrompt } from "../utils/dictionaryPromptCap.js";
 import { dictionaryKeywords, usesTranscriptionKeywords } from "../utils/dictionaryKeywords.js";
@@ -3815,9 +3816,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         const text = await this.processTranscription(proxyText, providerName, wasCancelled);
         timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
-        const source = (await this.isReasoningAvailable())
-          ? `${providerName}-reasoned`
-          : providerName;
+        const source =
+          !this.pendingCleanupFailure && (await this.isReasoningAvailable())
+            ? `${providerName}-reasoned`
+            : providerName;
         return { success: true, text, rawText: proxyText, source, timings };
       }
 
@@ -3876,10 +3878,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         }
         formData.append("prompt", dictionaryPrompt);
       }
-      if (usesKeywords) {
-        for (const keyword of dictionaryKeywords(dictionary)) {
-          formData.append("keywords[]", keyword);
-        }
+      const keywords = usesKeywords ? dictionaryKeywords(dictionary) : [];
+      for (const keyword of keywords) {
+        formData.append("keywords[]", keyword);
       }
 
       const shouldStream = this.shouldStreamTranscription(model, provider);
@@ -4019,17 +4020,20 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       // Check for text - handle both empty string and missing field
       if (result.text && result.text.trim().length > 0) {
-        if (this.isDictionaryEcho(result.text)) {
+        const rawText = stripKeywordListPrefix(result.text, keywords);
+        if (this.isDictionaryEcho(rawText)) {
           throw dictionaryEchoError();
         }
         timings.transcriptionProcessingDurationMs = Math.round(performance.now() - apiCallStart);
-        const rawText = result.text;
 
         const reasoningStart = performance.now();
-        const text = await this.processTranscription(result.text, "openai", wasCancelled);
+        const text = await this.processTranscription(rawText, "openai", wasCancelled);
         timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
-        const source = (await this.isReasoningAvailable()) ? "openai-reasoned" : "openai";
+        const source =
+          !this.pendingCleanupFailure && (await this.isReasoningAvailable())
+            ? "openai-reasoned"
+            : "openai";
         logger.debug(
           "Transcription successful",
           {

@@ -4,13 +4,22 @@ Use **Clanker** for spoken commands. Say **“Clanker, show commands”** in
 Hands Free mode to see the list, or see the [manual](docs/USER_MANUAL.md#spoken-commands).
 Older test transcripts below retain the wake word used at the time.
 
+## Startup ideas and the Usage shortcut, December 11, 2026
+
+Startup now greets immediately and requests one researched trio separately
+through the Orchestrator when automatic orchestration is enabled. To recover
+the most recent completed set, read the latest `played` entry in the profile's
+`startup-ideas.json`. The previous index only supports legacy duplicate checks.
+The visualizer's Dashboards shortcut names the model or shared allowance behind
+the lowest saved reading. Its label is independent of the focused conversation.
+
 ## Mission Control and VS Code docking, December 11, 2026
 
 The Mission Control feature commit on `feat/unified-workspace` builds on
 `ad46b981` and reads local records through Agent-Orchestrator `b55cf88`.
-Home contains the overview, Workshop, Routines, Briefing, Memory, Team and
+Mission Control contains the overview, Workshop, Routines, Briefing, Memory, Team and
 Map. Dictation history has its own sidebar entry. The VS Code extension
-moves the existing control panel tab. See [Home and the voice commands](docs/USER_MANUAL.md#mission-control-on-home).
+moves the existing control panel tab. See [Mission Control and its voice commands](docs/USER_MANUAL.md#mission-control).
 
 The isolated publishing checkout passed `npm.cmd run typecheck`,
 `npm.cmd run build:renderer`, `npm.cmd run skills:check` and

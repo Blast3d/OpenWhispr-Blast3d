@@ -33,6 +33,10 @@ export interface ControlPanelNavItem {
   icon: React.ComponentType<{ size?: number; className?: string }>;
 }
 
+export function isMissionControlEnabled() {
+  return getCachedPlatform() === "win32" && !!window.electronAPI?.missionSnapshot;
+}
+
 /**
  * Single source of truth for main-window navigation. The sidebar renders these
  * rows and the top bar shows the active item's label as the page title, so the
@@ -44,7 +48,7 @@ export function useControlPanelNavItems(): ControlPanelNavItem[] {
   const policyActionsAllowed = usePolicyStore((state) => isPolicyActionAllowed(state));
 
   return [
-    { id: "home", label: t("sidebar.home"), icon: Home },
+    { id: "home", label: isMissionControlEnabled() ? "Mission Control" : t("sidebar.home"), icon: Home },
     ...(getCachedPlatform() === "win32"
       ? [{ id: "hands-free" as const, label: "Hands Free", icon: Headphones }]
       : []),

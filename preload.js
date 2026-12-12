@@ -115,7 +115,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   saveRecordingRecovery: (parts) => ipcRenderer.invoke("save-recording-recovery", parts),
   getChannelStatus: () => ipcRenderer.invoke("get-channel-status"),
   takeStartupGreeting: () => ipcRenderer.invoke("take-startup-greeting"),
-  resolveStartupGreeting: () => ipcRenderer.invoke("resolve-startup-greeting"),
+  takeStartupIdeas: () => ipcRenderer.invoke("take-startup-ideas"),
+  resolveStartupGreeting: (ideasOnly) =>
+    ipcRenderer.invoke("resolve-startup-greeting", ideasOnly === true),
   getHandsFreeState: (since) => ipcRenderer.invoke("hands-free-state", since),
   getHelperReadbackSettings: () => ipcRenderer.invoke("helper-readback-settings"),
   setHelperReadbackEnabled: (enabled) => ipcRenderer.invoke("helper-readback-set-enabled", enabled),

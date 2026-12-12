@@ -44,7 +44,7 @@ test("visualizer returns counts and only one requested assignment, excluding mem
     blocked: 2,
     memories: 0,
     questions: 1,
-    lowest: { name: "Provider", remaining: 0, asOf: "sample" },
+    lowest: { name: "Provider", model: "", remaining: 0, asOf: "sample" },
     task: null,
   });
   const summary = missionSummary(data, first);
@@ -56,6 +56,41 @@ test("visualizer returns counts and only one requested assignment, excluding mem
   assert.equal(missionSummary(data).partial, true);
   data.warnings = ["Saved tasks are unavailable."];
   assert.equal(missionSummary(data).working, null);
+});
+
+test("Usage names the lowest saved allowance, independent of the active task model", () => {
+  for (const [name, model] of [
+    ["OpenAI", "Codex · ASTRA/Sol"],
+    ["Google", "Gemini · shared"],
+    ["xAI", "Grok Build"],
+    ["Anthropic", "Claude"],
+  ]) {
+    const data = { run: {}, tasks: [row], usage: [{ remaining: 44 }, { name, remaining: 0 }] };
+    assert.equal(missionSummary(data, first).lowest.model, model);
+  }
+});
+
+test("Usage identifies a model-only Claude window only for the matching saved reading", () => {
+  const asOf = "2026-12-11T20:15:00+00:00";
+  const data = { usage: [{ name: "Anthropic", remaining: 36, asOf }] };
+  const reading = (id, remaining, available) => ({
+    id,
+    remaining_pct: remaining,
+    available_pct: available,
+    observed_at: "2026-12-11T20:15:00Z",
+  });
+  const model = (...windows) =>
+    missionSummary(data, undefined, [{ worker: "claude", windows }]).lowest.model;
+  const weekly = reading("claude-seven-day", 36, 36);
+  const opus = reading("claude-seven-day-opus", 36, 25);
+  const expired = { ...reading("claude-seven-day-sonnet", 9, 1), reset_passed: true };
+  assert.equal(model(weekly, opus, expired), "Claude Opus");
+  assert.equal(model(weekly, reading("claude-seven-day-sonnet", 36, 10)), "Claude Sonnet");
+  assert.equal(model(weekly, reading("claude-seven-day-haiku", 36, 10)), "Claude Haiku");
+  assert.equal(model(weekly, reading("claude-provider-block", 0, 0)), "Claude · shared");
+  assert.equal(model({ ...opus, observed_at: "2026-12-11T20:16:00Z" }), "Claude");
+  assert.equal(model({ ...opus, remaining_pct: 35 }), "Claude");
+  assert.equal(model(reading("claude-seven-day-private-label", 36, 25)), "Claude");
 });
 
 test("no run or invalid readings are unknown and invalid selectors never start a lookup", async () => {

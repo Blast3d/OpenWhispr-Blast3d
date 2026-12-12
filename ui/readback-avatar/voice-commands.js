@@ -3,14 +3,14 @@
   const dialog = byId("voiceCommands"), list = byId("commandList"), search = byId("commandSearch");
   let sequence = -1;
   let preferences = null;
-  function sections(settings) {
+  const sections = (settings) => {
     const state = name => settings ? (settings[name] ? " · On" : " · Off") : "";
     const playback = settings && !(settings.feedback && settings.readback)
       ? "Enable spoken feedback and agent readback first." : "Requires a recent agent response.";
     return [
       ["Dictation", "", [
         ["Clanker, show commands", "Open this list in the visualizers."],
-        ["Clanker, hide commands", "Close this list. Escape also works."],
+        ["Clanker, hide commands", "Close the list in both visualizers. Click × to close just this one."],
         ["Clanker where am I", "Hear the current destination."],
         ["Clanker pause", "Pause dictation while listening for resume."],
         ["Clanker resume", "Start taking dictation again."],
@@ -19,11 +19,11 @@
         ["Clanker home audio", "Use the Home audio profile."],
         ["Clanker away audio", "Use the Away audio profile."],
       ]],
-      ["Workspace", "Keep the control panel open for Home, search and routines.", [
+      ["Workspace", "Keep the control panel open for Mission Control, search and routines.", [
         ["Clanker open tasks", "Show Tasks in VS Code."],
         ["Clanker open memory", "Show Memory in VS Code."],
         ["Clanker open orchestrator", "Show the Orchestrator in VS Code."],
-        ["Clanker open mission control", "Open the Home overview."],
+        ["Clanker open mission control", "Open the Mission Control overview."],
         ["Clanker open workshop", "Open Workshop."],
         ["Clanker search workspace routing", "Replace routing with your search terms."],
         ["Clanker run routine coding session", "Replace coding session with a saved routine."],
@@ -81,7 +81,7 @@
         ["Previous track on Spotify", "Go back."],
       ]],
     ];
-  }
+  };
   function add(parent, tag, text) {
     const element = document.createElement(tag);
     if (text) element.textContent = text;

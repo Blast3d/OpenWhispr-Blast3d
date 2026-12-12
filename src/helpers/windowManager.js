@@ -1346,6 +1346,12 @@ class WindowManager {
     // renderer settle onboarding size without bringing a native window forward.
     this._controlPanelCreatedHidden = !show;
     this.controlPanelWindow = new BrowserWindow(CONTROL_PANEL_CONFIG);
+    const panel = this.controlPanelWindow;
+    // The native child outlives a renderer reload. Invalidate the old document's
+    // layout on commit, even if its first request is still waiting for the viewer.
+    panel.webContents.on("did-navigate", () => {
+      if (this.controlPanelWindow === panel) this.workspaceDashboards?.detach();
+    });
     this._onboardingRestoreBounds = null;
     this._onboardingWindowMode = null;
     this._onboardingWindowState = null;

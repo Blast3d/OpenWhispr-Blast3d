@@ -521,6 +521,7 @@ try {
   $synth.Rate = $rate
   $synth.Volume = $volume
   $prompt = $synth.SpeakAsync($text)
+  [Console]::WriteLine('OPENWHISPR_SAPI_PLAYING')
   Wait-WhileSpeaking { -not $prompt.IsCompleted } { $synth.SpeakAsyncCancelAll() }
   $synth.Dispose()
   exit 0
@@ -537,6 +538,7 @@ try {
     }
     Start-Sleep -Milliseconds 50
   }
+  if ($voice.Status.RunningState -eq 2) { [Console]::WriteLine('OPENWHISPR_SAPI_PLAYING') }
   Wait-WhileSpeaking { $voice.Status.RunningState -eq 2 } { [void]$voice.Speak('', 3) }
   exit 0
 }
@@ -793,7 +795,7 @@ function runPowerShellSpeech(
     let playbackNotified = false;
     let playbackDurationMs = 0;
     const usesWavePlayer = label === "piper" || label === "openai";
-    const playbackId = usesWavePlayer ? ++playbackSequence : null;
+    const playbackId = ++playbackSequence;
     const playbackGeneration = speechQueueGeneration;
     const followWaveDuration = usesWavePlayer && timeoutMs === undefined;
 
@@ -802,7 +804,7 @@ function runPowerShellSpeech(
       settled = true;
       clearTimeout(timer);
       activeSpeechProcesses.delete(child);
-      if (playbackId !== null) notifySpeechPlayback({ type: "ended", id: playbackId });
+      notifySpeechPlayback({ type: "ended", id: playbackId });
       if (wavPath) schedulePiperWavCleanup(wavPath);
       resolve(result);
     };
@@ -833,9 +835,16 @@ function runPowerShellSpeech(
     );
 
     child.stdout?.on("data", (data) => {
-      if (!usesWavePlayer || settled || playbackGeneration !== speechQueueGeneration) return;
+      if (settled || playbackGeneration !== speechQueueGeneration) return;
       // Only retain enough ASCII output to recognize our own stage marker.
       stdout = (stdout + data.toString()).slice(-4096);
+      if (!usesWavePlayer) {
+        if (!playbackNotified && /(?:^|\n)OPENWHISPR_SAPI_PLAYING\r?\n/.test(stdout)) {
+          playbackNotified = true;
+          notifySpeechPlayback({ type: "playing", id: playbackId, startedAt: Date.now() });
+        }
+        return;
+      }
       const ready = stdout.match(/(?:^|\n)OPENWHISPR_PIPER_READY:(\d+)\r?\n/);
       if (ready && !playbackStarted) {
         playbackStarted = true;

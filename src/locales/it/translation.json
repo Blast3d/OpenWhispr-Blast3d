@@ -3483,6 +3483,7 @@
     }
   },
   "sidebar": {
+    "navigation": "Navigazione principale",
     "workspace": "Area di lavoro",
     "workspaceUnavailable": "Impossibile aprire l’orchestratore locale. Verifica l’installazione e riprova.",
     "insights": "Statistiche",

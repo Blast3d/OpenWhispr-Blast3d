@@ -13,6 +13,8 @@ const defaults = {
   size: 100,
   motion: null,
   spotify: true,
+  spotifyStyle: "vesper",
+  spotifyTarget: "both",
   controlsOpen: false,
   activityOpen: true,
   claudeActivityOpen: true,
@@ -31,6 +33,8 @@ function harness({ bridge, stored, storageError = false } = {}) {
       "size",
       "motion",
       "spotify",
+      "spotifyStyle",
+      "spotifyTarget",
       "flowOut",
       "morphOut",
       "responseOut",
@@ -126,10 +130,79 @@ function harness({ bridge, stored, storageError = false } = {}) {
     },
     emit(type, id, extra = {}) {
       for (const callback of listeners.get(type) || [])
-        callback({ target: elements[id], ...extra });
+        callback({ target: elements[id], type, ...extra });
     },
   };
 }
+
+test("both views follow saved music controls even after earlier local edits", async () => {
+  let saved = { spotify: false };
+  const bridge = {
+    getSettings: async () => saved,
+    saveSettings: async (patch) => {
+      saved = { ...saved, ...patch };
+      return { success: true, settings: saved };
+    },
+  };
+  const desktop = harness({ bridge });
+  const editor = harness({ bridge });
+  await Promise.all([desktop.controls.ready, editor.controls.ready]);
+  assert.equal(editor.elements.spotifyTarget.value, "both");
+  editor.elements.spotifyTarget.value = "desktop";
+  editor.emit("change", "spotifyTarget");
+  await editor.controls.flush();
+  assert.equal(saved.spotifyTarget, "desktop");
+  desktop.controls.syncMusic(saved);
+  assert.equal(desktop.elements.spotifyTarget.value, "desktop");
+  await desktop.controls.save({ spotify: true, spotifyStyle: "orbit", spotifyTarget: "vscode" });
+  editor.controls.syncMusic({ ...saved, flow: 140 });
+  assert.equal(editor.elements.spotify.checked, true);
+  assert.equal(editor.elements.spotifyTarget.value, "vscode");
+  assert.equal(editor.elements.spotifyStyle.value, "orbit");
+  assert.equal(editor.elements.flow.value, "80");
+  editor.controls.syncMusic({ spotifyTarget: "somewhere", spotifyStyle: false });
+  assert.equal(editor.elements.spotifyTarget.value, "vscode");
+  assert.equal(editor.elements.spotifyStyle.value, "orbit");
+  await editor.controls.save({ spotify: false });
+  desktop.controls.syncMusic(saved);
+  assert.equal(desktop.elements.spotify.checked, false);
+});
+
+test("an older boot read and in-flight frames cannot overwrite the latest music edit", async () => {
+  let load, commit;
+  const h = harness({ bridge: {
+    getSettings: () => new Promise((resolve) => { load = resolve; }),
+    saveSettings: () => new Promise((resolve) => { commit = resolve; }),
+  } });
+  h.controls.syncMusic({ spotify: false, spotifyTarget: "desktop" });
+  load({ spotify: true, spotifyTarget: "both" });
+  await h.controls.ready;
+  assert.equal(h.elements.spotify.checked, false);
+  assert.equal(h.elements.spotifyTarget.value, "desktop");
+  h.elements.spotifyTarget.value = "vscode";
+  h.emit("change", "spotifyTarget");
+  h.controls.syncMusic({ spotifyTarget: "desktop" });
+  assert.equal(h.elements.spotifyTarget.value, "vscode");
+  commit({ success: false });
+  await h.controls.flush();
+  h.controls.syncMusic({ spotifyTarget: "desktop" });
+  assert.equal(h.elements.spotifyTarget.value, "vscode");
+});
+
+test("the selected Spotify style survives reload and rejects unknown styles", async () => {
+  const h = harness({ stored: JSON.stringify({ spotifyStyle: "orbit" }) });
+  await h.controls.ready;
+  assert.equal(h.elements.spotifyStyle.value, "orbit");
+  h.elements.spotifyStyle.value = "cracktro";
+  h.emit("change", "spotifyStyle");
+  await flush();
+  const restored = harness({ stored: h.storage });
+  await restored.controls.ready;
+  assert.equal(restored.elements.spotifyStyle.value, "cracktro");
+  const bad = harness({ stored: JSON.stringify({ spotifyStyle: "unknown" }) });
+  await bad.controls.ready;
+  assert.equal(bad.elements.spotifyStyle.value, "vesper");
+});
 
 test("late settings hydration preserves new input while restoring untouched controls", async () => {
   let resolveLoad;

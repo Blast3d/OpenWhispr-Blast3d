@@ -252,6 +252,11 @@ function tryCompile() {
 
 async function main() {
   ensureDir(outputDir);
+  try {
+    require("./build-windows-chat-input").build();
+  } catch (error) {
+    console.warn("[windows-fast-paste] Could not build optional chat helper:", error.message);
+  }
 
   if (isBinaryUpToDate()) {
     if (supportsWindowLookup(outputBinary)) {

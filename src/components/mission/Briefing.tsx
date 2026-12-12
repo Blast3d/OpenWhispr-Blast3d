@@ -57,7 +57,7 @@ export default function Briefing({
         </div>
         {error && <p role="alert">Could not store this position.</p>}
         <small>
-          Say “Clanker what did I miss” with Home or the control panel open. Your position changes
+          Say “Clanker what did I miss” with the control panel open. Your position changes
           when you mark it.
         </small>
       </section>

@@ -25,6 +25,7 @@ function createManager(onSpawn) {
   try { ClipboardManager = require(modulePath); } finally { Module._load = originalLoad; }
   const manager = Object.create(ClipboardManager.prototype);
   manager.safeLog = () => {};
+  manager.resolveWindowsChatInputBinary = () => null; // Exercise guarded PowerShell even on built hosts.
   manager.getNircmdPath = () => assert.fail("verified chat paste must bypass nircmd");
   manager.pasteWithNircmd = () => assert.fail("verified chat paste must not fall back");
   return manager;
@@ -35,11 +36,64 @@ function receiptChild(output = "PASTE_SENT\r\n", code = 0) {
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
   process.nextTick(() => {
-    child.stdout.emit("data", output);
+    for (const chunk of Array.isArray(output) ? output : [output]) child.stdout.emit("data", chunk);
     child.emit("close", code);
   });
   return child;
 }
+
+test("compiled chat input sends only one verified action at a time and never replays", async () => {
+  for (const [paste, enter, expected, ok] of [
+    ["PASTE_SENT", "ENTER_SENT", ["paste", "enter"], true],
+    [["PASTE_", "SENT\r\n"], false, ["paste"], true],
+    ["PASTE_SENT", ["ENTER_", "SENT\n"], ["paste", "enter"], true],
+    ["", true, ["paste"], false],
+    ["PASTE_SENT extra", true, ["paste"], false],
+    ["PASTE_SENT" + " ".repeat(130) + "extra", true, ["paste"], false],
+    ["PASTE_SENT", "", ["paste", "enter"], false],
+    ["PASTE_SENT", "ENTER_SENT" + " ".repeat(130) + "extra", ["paste", "enter"], false],
+  ]) {
+    const calls = [];
+    const manager = createManager((command, args, opts) => {
+      calls.push({ command, args, hidden: opts.windowsHide });
+      return receiptChild(args[0] === "enter" ? enter : paste);
+    });
+    manager.resolveWindowsChatInputBinary = () => "compiled.exe";
+    manager.resolveWindowsFastPasteBinary = () => null;
+    manager._getConfiguredWindowsAutoSubmitTargetExes = () => ["code.exe"];
+    manager._shouldAutoSubmitWindowsTarget = async () => ({ ...CHAT_TARGET, pressEnterAfterTargetPaste: enter !== false });
+    manager._focusWindowsChatTarget = async info => info;
+    const result = manager.pasteWindows(null, { expectedClipboardText: "private draft" });
+    if (ok) await result;
+    else await assert.rejects(result, /could not be confirmed/);
+    assert.deepEqual(calls, expected.map(action => ({
+      command: "compiled.exe", args: [action, "a001", "42,17,6"], hidden: true,
+    })));
+  }
+});
+
+test("a missing or failed compiled child is never retried after dispatch", async () => {
+  for (const mode of ["throw", "error", "partial"]) {
+    const calls = [];
+    const manager = createManager((command) => {
+      calls.push(command);
+      if (mode === "throw") throw new Error("spawn failed");
+      if (mode === "partial") return receiptChild("PASTE_SENT", 5);
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      process.nextTick(() => {
+        child.emit("error", new Error("synthetic error"));
+        child.stdout.emit("data", "PASTE_SENT");
+        child.emit("close", 0);
+      });
+      return child;
+    });
+    manager.resolveWindowsChatInputBinary = () => "compiled.exe";
+    await assert.rejects(manager.pasteWithNircmdOrPowerShell(null, { verifiedChatTarget: CHAT_TARGET }));
+    assert.deepEqual(calls, ["compiled.exe"]);
+  }
+});
 
 test("guarded chat paste requires valid window and composer identities before spawning", async () => {
   const manager = createManager(() => assert.fail("invalid identities must not spawn"));

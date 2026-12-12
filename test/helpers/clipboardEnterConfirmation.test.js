@@ -34,6 +34,7 @@ function harness(t, { throws = false } = {}) {
   finally { Module._load = originalLoad; }
   const manager = Object.create(ClipboardManager.prototype);
   manager.safeLog = () => {};
+  manager.resolveWindowsChatInputBinary = () => null;
   t.after(() => delete require.cache[modulePath]);
   return { manager, scripts, children, kills };
 }
@@ -97,6 +98,22 @@ test("timeout reports uncertain delivery and kills only its own helper", async (
   t.mock.timers.tick(3500);
   await done;
   assert.deepEqual(kills, [children[0]]);
+});
+
+test("compiled Enter keeps the 260 ms settle and ignores a late success after timeout", async (t) => {
+  const { manager, scripts, children, kills } = harness(t);
+  manager.resolveWindowsChatInputBinary = () => "compiled.exe";
+  const done = assert.rejects(manager._sendWindowsEnter(target), /may already be in the composer/);
+  t.mock.timers.tick(259);
+  assert.equal(children.length, 0);
+  t.mock.timers.tick(1);
+  assert.deepEqual(scripts, [target.composerRuntimeId]);
+  t.mock.timers.tick(3500);
+  children[0].stdout.emit("data", "ENTER_SENT");
+  children[0].emit("close", 0);
+  await done;
+  assert.deepEqual(kills, [children[0]]);
+  assert.equal(children.length, 1);
 });
 
 test("missing window or composer identity never starts a helper", async (t) => {

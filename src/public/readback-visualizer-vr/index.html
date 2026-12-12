@@ -186,7 +186,10 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   body:has(#status[data-state="idle"]) .hud.bottom{display:none;}
   .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
   .rail[hidden]{display:none!important;}
-  #spotifyControl[hidden]{display:none;}
+  #spotifyControl[hidden],#spotifyControl:has(#spotify:not(:checked)) .music-style{display:none;}
+  .music-style{display:grid;gap:7px;margin-top:10px;font-size:12px;color:var(--muted);}
+  .music-style select{width:100%;border:1px solid var(--rule);border-radius:8px;color:var(--accent);background:#08141d;font:inherit;padding:9px 10px;}
+  .music-style select:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
   .controls-toggle{position:fixed;z-index:6;right:18px;bottom:16px;background:rgba(5,12,18,.85);border-color:color-mix(in srgb,var(--accent) 35%,var(--rule));border-radius:999px;padding:9px 15px;color:var(--accent);}
   .activity-panels{position:fixed;z-index:2;left:20px;top:8vh;bottom:90px;width:clamp(260px,28vw,330px);display:flex;flex-direction:column;gap:14px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
   .activity-panel{position:relative;flex:1 0 150px;min-height:150px;display:flex;flex-direction:column;border:1px solid #57bfff99;border-radius:18px;background:linear-gradient(150deg,#071724ed,#050e17ed);box-shadow:0 0 22px #319cdb23,inset 0 0 24px #2387bd0c;overflow:hidden;pointer-events:auto;}
@@ -258,6 +261,8 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   .dashboard-action{color:#bcd3e3;font:400 13px/1.3 'IBM Plex Sans',system-ui,sans-serif;}
   .dashboard-card[aria-busy=true] .dashboard-action{color:var(--accent);}
   .dashboard-card[data-reading=ready] .dashboard-action{color:var(--accent);font-variant-numeric:tabular-nums;}
+  .dashboard-card[data-workspace-dashboard="usage"][data-reading=ready]{gap:2px;padding-block:6px;}
+  .dashboard-card[data-workspace-dashboard="usage"] .dashboard-action{white-space:pre-line;line-height:1.18;}
   .dashboard-card[data-reading=missing] .dashboard-action{color:#adbecc;}
   #workerTargets{position:fixed;inset:0;pointer-events:none;z-index:1;}
   .worker-target{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;padding:0;cursor:pointer;border:1px dashed transparent;border-radius:50%;background:none;}
@@ -369,10 +374,10 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 <dialog id="voiceCommands" aria-labelledby="commandHeading">
   <div class="command-head">
     <div><h2 id="commandHeading">Voice commands</h2><p>Say “Clanker, hide commands” to close.</p></div>
-    <button type="button" id="closeCommands" aria-label="Close voice commands" autofocus>×</button>
+    <button type="button" id="closeCommands" aria-label="Close voice commands">×</button>
   </div>
   <div class="command-tools">
-    <input type="search" id="commandSearch" aria-label="Find a voice command" placeholder="Find a command" autocomplete="off">
+    <input type="search" id="commandSearch" aria-label="Find a voice command" placeholder="Find a command" autocomplete="off" autofocus>
     <span role="status" id="commandCount"></span>
   </div>
   <div class="command-body" id="commandList" tabindex="0"></div>
@@ -433,7 +438,24 @@ Claude Code</span><small>Silent</small></div>
         <label class="ctl" for="spikes"><span class="lab">Speech protrusions <output id="spikesOut">1.00×</output></span><input id="spikes" type="range" min="0" max="160" value="100"></label>
         <label class="ctl" for="size"><span class="lab">Code size <output id="sizeOut">1.00×</output></span><input id="size" type="range" min="65" max="150" value="100"></label>
         <label class="check"><input id="motion" type="checkbox" checked> Swirl and rotate</label>
-        <label class="check" id="spotifyControl" hidden><input id="spotify" type="checkbox" checked> Spotify equalizer</label>
+        <div id="spotifyControl" hidden>
+          <label class="check"><input id="spotify" type="checkbox" checked> Spotify equalizer</label>
+          <label class="music-style">Show equalizer in
+            <select id="spotifyTarget">
+              <option value="both">Desktop and VS Code</option>
+              <option value="desktop">Desktop only</option>
+              <option value="vscode">VS Code only</option>
+            </select>
+          </label>
+          <label class="music-style">Equalizer style
+            <select id="spotifyStyle">
+              <option value="vesper">Vesper · Code towers</option>
+              <option value="prism">Prism · Glass pillars</option>
+              <option value="orbit">Orbit · Light rings</option>
+              <option value="cracktro">Cracktro · Retro demo</option>
+            </select>
+          </label>
+        </div>
       </section>
       <section class="block"><h2>Voice energy</h2><div class="meters" id="meters"></div></section>
       <p id="settingsStatus" role="status"></p>
@@ -521,7 +543,10 @@ Claude Code</span><small>Silent</small></div>
     const issue = total(blocked, "held");
     const flagged = blocked ? total(review + blocked, "for attention") : attention;
     updateLabel("tasks", flagged, [runLabel, attention, issue].filter(Boolean).join(" · "));
-    updateLabel("usage", Number.isFinite(lowest?.remaining) ? lowest.remaining.toFixed(1) + "% left · saved" : "",
+    const usage = Number.isFinite(lowest?.remaining)
+      ? [lowest.model || lowest.name, lowest.remaining.toFixed(1) + "% left · saved"].filter(Boolean).join("\n")
+      : "";
+    updateLabel("usage", usage,
       lowest ? ["Lowest remaining", lowest.name, lowest.asOf ? "Saved " + lowest.asOf : "Reading time unknown"].join(" · ") : "");
   }
 
@@ -652,14 +677,14 @@ Claude Code</span><small>Silent</small></div>
   const dialog = byId("voiceCommands"), list = byId("commandList"), search = byId("commandSearch");
   let sequence = -1;
   let preferences = null;
-  function sections(settings) {
+  const sections = (settings) => {
     const state = name => settings ? (settings[name] ? " · On" : " · Off") : "";
     const playback = settings && !(settings.feedback && settings.readback)
       ? "Enable spoken feedback and agent readback first." : "Requires a recent agent response.";
     return [
       ["Dictation", "", [
         ["Clanker, show commands", "Open this list in the visualizers."],
-        ["Clanker, hide commands", "Close this list. Escape also works."],
+        ["Clanker, hide commands", "Close the list in both visualizers. Click × to close just this one."],
         ["Clanker where am I", "Hear the current destination."],
         ["Clanker pause", "Pause dictation while listening for resume."],
         ["Clanker resume", "Start taking dictation again."],
@@ -668,11 +693,11 @@ Claude Code</span><small>Silent</small></div>
         ["Clanker home audio", "Use the Home audio profile."],
         ["Clanker away audio", "Use the Away audio profile."],
       ]],
-      ["Workspace", "Keep the control panel open for Home, search and routines.", [
+      ["Workspace", "Keep the control panel open for Mission Control, search and routines.", [
         ["Clanker open tasks", "Show Tasks in VS Code."],
         ["Clanker open memory", "Show Memory in VS Code."],
         ["Clanker open orchestrator", "Show the Orchestrator in VS Code."],
-        ["Clanker open mission control", "Open the Home overview."],
+        ["Clanker open mission control", "Open the Mission Control overview."],
         ["Clanker open workshop", "Open Workshop."],
         ["Clanker search workspace routing", "Replace routing with your search terms."],
         ["Clanker run routine coding session", "Replace coding session with a saved routine."],
@@ -730,7 +755,7 @@ Claude Code</span><small>Silent</small></div>
         ["Previous track on Spotify", "Go back."],
       ]],
     ];
-  }
+  };
   function add(parent, tag, text) {
     const element = document.createElement(tag);
     if (text) element.textContent = text;
@@ -886,7 +911,7 @@ Claude Code</span><small>Silent</small></div>
     uniform float uCameraScale,uCaptionClock,uModelScale;
     attribute float aChar,aSeed,aColumn,aTip,aPluckedAt;
     varying float vChar,vAlpha,vHeat;
-    void main() {
+    void liquidGlyph() {
       vec3 q=flowUnit(position);
       vec3 p=morphPoint(aWeights);
       vec3 dp=morphPoint(aWeights+vec3(-.001,.001,0.))-p;
@@ -919,13 +944,23 @@ Claude Code</span><small>Silent</small></div>
     #endif
       gl_PointSize=px;
     }
+    #ifndef MUSIC_GLYPHS
+      void main() { liquidGlyph(); }
+    #endif
   `;
   const FRAG = `
     uniform sampler2D uAtlas;
     uniform vec3 uColor,uHighlight;
+    #ifdef MUSIC_GLYPHS
+      uniform float uMusicMix;
+      uniform vec3 uMusicColor,uMusicHighlight;
+    #endif
     varying float vChar,vAlpha,vHeat;
     void main() {
       vec3 color=mix(uColor,uHighlight,vHeat);
+      #ifdef MUSIC_GLYPHS
+        color=mix(color,mix(uMusicColor,uMusicHighlight,vHeat),smoothstep(.10,.89,uMusicMix));
+      #endif
     #ifdef GLOW
       vec2 q=gl_PointCoord-.5;
       float alpha=exp(-dot(q,q)*15.)*vAlpha*.055;
@@ -2646,7 +2681,7 @@ function planSubtitle(text, buffer) {
 
 
     const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,spotify:true,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,spotify:true,spotifyStyle:'vesper',spotifyTarget:'both',controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
     const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
@@ -2659,7 +2694,10 @@ function planSubtitle(text, buffer) {
         if(!Object.hasOwn(value,key))continue;
         const item=value[key],range=ranges[key];
         const valid=range?typeof item==='number'&&Number.isFinite(item)&&item>=range[0]&&item<=range[1]
-          :key==='palette'?palettes.some(p=>p.id===item):typeof item==='boolean'||(key==='motion'&&item===null);
+          :key==='palette'?palettes.some(p=>p.id===item)
+          :key==='spotifyStyle'?['vesper','prism','orbit','cracktro'].includes(item)
+          :key==='spotifyTarget'?['both','desktop','vscode'].includes(item)
+          :typeof item==='boolean'||(key==='motion'&&item===null);
         if(valid)patch[key]=item;
       }
       return patch;
@@ -2674,11 +2712,29 @@ function planSubtitle(text, buffer) {
       } else if(key==='palette')selectPalette(palettes.find(p=>p.id===value));
       else if(key==='motion')$('motion').checked=value===null?!reduced:value;
       else if(key==='spotify')$('spotify').checked=value;
+      else if(key==='spotifyStyle')$('spotifyStyle').value=value;
+      else if(key==='spotifyTarget')$('spotifyTarget').value=value;
       else if(key==='controlsOpen')showControls(value);
       else if(key==='activityOpen'&&typeof showActivity==='function')showActivity(value);
       else if(key==='claudeActivityOpen'&&typeof showClaudeActivity==='function')showClaudeActivity(value);
       else if(key==='antigravityActivityOpen'&&typeof showAntigravityActivity==='function')showAntigravityActivity(value);
       else if(key==='grokActivityOpen'&&typeof showGrokActivity==='function')showGrokActivity(value);
+    }
+    // Only music settings travel with the spectrum. A delayed boot read may
+    // not roll them back, but a previously saved local edit can be superseded.
+    const musicKeys=['spotify','spotifyStyle','spotifyTarget'];
+    function syncMusic(music) {
+      if(!music)return;
+      for(const key of musicKeys) {
+        if(latestRequest.has(key)||unsaved.has(key)||!Object.hasOwn(music,key))continue;
+        const item=music[key];
+        if(state[key]!==item) {
+          if(!Object.hasOwn(validPatch({[key]:item}),key))continue;
+          state[key]=item;
+          apply(key,item);
+        }
+        dirty.add(key);
+      }
     }
     function hydrate(saved) {
       const loaded={...defaults,...validPatch(saved)};
@@ -2702,7 +2758,10 @@ function planSubtitle(text, buffer) {
       for(const key of Object.keys(patch))latestRequest.set(key,request);
       // Only a key's newest request decides whether it still needs saving after a reconnect.
       const record=saved=>{
-        for(const key of Object.keys(patch))if(latestRequest.get(key)===request)saved?unsaved.delete(key):unsaved.add(key);
+        for(const key of Object.keys(patch))if(latestRequest.get(key)===request){
+          latestRequest.delete(key);
+          saved?unsaved.delete(key):unsaved.add(key);
+        }
       };
       let operation;
       try {
@@ -2746,6 +2805,7 @@ function planSubtitle(text, buffer) {
       if(Object.hasOwn(ranges,id))void save({[id]:Number($(id).value)});
       else if(id==='motion')void save({motion:$('motion').checked});
       else if(id==='spotify')void save({spotify:$('spotify').checked});
+      else if((id==='spotifyStyle'||id==='spotifyTarget')&&event.type==='change')void save({[id]:$(id).value});
     }
     document.addEventListener('input',saveControl);
     document.addEventListener('change',saveControl);
@@ -2761,118 +2821,577 @@ function planSubtitle(text, buffer) {
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape')queueMicrotask(()=>void save({controlsOpen:!$('controlsPanel').hidden}));
     });
-    return {ready,save,reconnect,flush:()=>pending,snapshot:()=>({...state})};
+    return {ready,save,reconnect,syncMusic,flush:()=>pending,snapshot:()=>({...state})};
   })();
 
 
-    const spotifyEqualizer=(()=>{
-    const levels=new Float32Array(32),peaks=new Float32Array(32);
-    const main=speakerVisuals.main.root,control=$('spotify');
+  // A tiny low-resolution framebuffer gives the copper gradients, wireframe
+  // and type the same pixel grid, independent of the display's pixel ratio.
+  function createCracktro({THREE,scene,camera}) {
+    const screen=document.createElement('canvas'),w=512,h=320,cx=w/2;
+    screen.width=w;screen.height=h;
+    const ctx=screen.getContext('2d');
+    const map=new THREE.CanvasTexture(screen);
+    map.magFilter=map.minFilter=THREE.NearestFilter;
+    map.generateMipmaps=false;
+    const material=new THREE.MeshBasicMaterial({map,transparent:true,depthTest:false,depthWrite:false});
+    const display=new THREE.Mesh(new THREE.PlaneGeometry(1,1),material);
+    display.visible=false;display.renderOrder=5;display.frustumCulled=false;
+    scene.add(display);
+
+    const stars=Array.from({length:200},(_,i)=>({
+      x:Math.cos(i*2.4)*(.3+(i*73%97)/97)*cx,
+      y:Math.sin(i*2.4)*(.3+(i*73%97)/97)*h*.49,
+      z:i/200,
+    }));
+    function gradient(y,length,stops) {
+      const g=ctx.createLinearGradient(0,y,0,y+length);
+      for(const [offset,color] of stops)g.addColorStop(offset,color);
+      return g;
+    }
+    const sky=gradient(0,h,[[0,'#040416'],[.39,'#140c36'],[.58,'#592863'],[.59,'#130934'],[1,'#050317']]);
+    const chrome=gradient(14,48,[[0,'#fff'],[.12,'#8dfcff'],[.32,'#3086e9'],[.48,'#452894'],
+      [.5,'#fff'],[.54,'#fff6a0'],[.66,'#ff984f'],[.92,'#fd3895'],[1,'#ffdbff']]);
+    const copper=['#681c76','#df2473','#ff7d56','#ffcf70','#fffbd5','#ffaf62','#fb587d','#811d79'];
+    const title={
+      V:[17,17,17,17,17,10,4], E:[31,16,16,30,16,16,31],
+      S:[15,16,16,14,1,1,30], P:[30,17,17,30,16,16,16], R:[30,17,17,30,20,18,17],
+    };
+    const text='   ***   OPENWHISPR   /   VESPER SOUND SYSTEM   ***   32 BANDS   +   ONE LIQUID MIND   ***   GREETINGS TO THE DEMOSCENE   ***   TURN IT UP!   ';
+    const strip=document.createElement('canvas');
+    strip.width=text.length*12;strip.height=20;
+    const pen=strip.getContext('2d');
+    pen.font='bold 19px monospace';
+    pen.fillStyle='#9a3feb';pen.fillText(text,1,18);
+    pen.fillStyle='#fff9ca';pen.fillText(text,0,16);
+    const ship=new THREE.IcosahedronGeometry(1,0);
+    const vertices=ship.getAttribute('position');
+    const points=Array.from({length:vertices.count},(_,i)=>new THREE.Vector3().fromBufferAttribute(vertices,i));
+    ship.dispose();
+    const spin=new THREE.Euler(),v=new THREE.Vector3();
+    let clock=0,travel=0,elapsed=1;
+    function raster(y,color,alpha=1) {
+      ctx.globalAlpha=alpha;
+      ctx.fillStyle=color;ctx.fillRect(0,Math.round(y),w,1);
+      ctx.globalAlpha=1;
+    }
+    function logo(t) {
+      for(let i=0;i<6;i++) {
+        const glyph=title['VESPER'[i]];
+        const bob=Math.round(3*Math.sin(3*t+i*.66));
+        for(let d=7;d>=0;d--) {
+          ctx.fillStyle=d===0?chrome:d===1?'#fff6ec':d===7?'#e55dee':d>4?'#431680':'#8622ac';
+          for(let r=0;r<7;r++)for(let k=0;k<5;k++) {
+            if(glyph[r]&(16>>k))ctx.fillRect(83+i*58+k*10-r*2-d,14+bob+r*7+d,10,7);
+          }
+        }
+      }
+    }
+    function wire(t,bass) {
+      spin.set(t*.63,t*.83,t*.29);
+      const size=47+bass*16;
+      // Project each triangle. A dim backface pass makes the spinning cage
+      // readable without making its interior as bright as the front edges.
+      for(const front of [false,true]) {
+        ctx.strokeStyle=front?'#7ffbff':'#835cd8';
+        ctx.lineWidth=front?1.6:.8;
+        ctx.beginPath();
+        for(let i=0;i<points.length;i+=3) {
+          const z=v.copy(points[i]).add(points[i+1]).add(points[i+2]).applyEuler(spin).z;
+          if((z>0)!==front)continue;
+          for(let j=0;j<3;j++) {
+            v.copy(points[i+j]).applyEuler(spin);
+            const s=size*4/(4-v.z);
+            const x=Math.round(cx+v.x*s),y=Math.round(131+v.y*s);
+            if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+          }
+          ctx.closePath();
+        }
+        ctx.stroke();
+      }
+    }
+    function draw(levels,peaks,t,motion) {
+      const bass=(levels[0]+levels[1]+levels[2]+levels[3])*.25;
+      ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+      for(const star of stars) {
+        const z=1-(star.z+travel)%1,sz=z<.45?2:1;
+        ctx.fillStyle=z>.76?'#6457aa':z>.48?'#bea4ff':'#efffff';
+        ctx.fillRect(Math.round(cx+star.x/z*.45),Math.round(143+star.y/z*.45),sz,sz);
+      }
+      for(let j=0;j<4;j++) {
+        const y=16+j*12+Math.sin(t*2+j*.6)*6;
+        for(let k=0;k<copper.length;k++)raster(y+k,copper[k],.72);
+      }
+      logo(t);
+      ctx.strokeStyle='#643bb2';ctx.lineWidth=1;ctx.beginPath();
+      for(let j=-22;j<=22;j++) {
+        ctx.moveTo(cx+j*6,187);ctx.lineTo(cx+j*58,h);
+      }
+      ctx.stroke();
+      for(let i=0;i<=17;i++)raster(187+133*Math.pow((i+(travel*10)%1)/18,2),'#a35cec',.7);
+      raster(187,'#ffa5c6');
+      wire(t,bass);
+      for(let i=0;i<32;i++) {
+        const x=33+i*14,n=Math.max(1,Math.round(levels[i]*21));
+        for(let j=0;j<n;j++) {
+          ctx.fillStyle=j<5?'#547aff':j<10?'#26faff':j<14?'#5aff9b':j<18?'#ffe569':'#ff658a';
+          ctx.fillRect(x,253-j*5,11,4);
+          ctx.fillStyle='#fffb';ctx.fillRect(x,253-j*5,10,1);
+        }
+        ctx.fillStyle='#fff9db';ctx.fillRect(x,248-Math.round(peaks[i]*21)*5,11,2);
+      }
+      ctx.fillStyle='#08041f';ctx.fillRect(0,268,w,45);
+      for(let i=0;i<6;i++){
+        raster(265+i,copper[i]);raster(310+i,copper[5-i]);
+      }
+      if(motion) {
+        const offset=Math.floor(t*76)%strip.width;
+        for(let x=0;x<w;x+=2)ctx.drawImage(strip,(offset+x)%strip.width,0,2,20,
+          x,280+Math.round(7*Math.sin(x*.036+t*3)),2,20);
+      } else {
+        ctx.drawImage(strip,120,0,276,20,118,280,276,20);
+      }
+      for(let y=1;y<h;y+=2)raster(y,'#050617',.17);
+    }
+    function update({mix,motion,dt,levels,peaks,width,height,center,top}) {
+      display.visible=mix>0;
+      if(!display.visible){elapsed=1;return;}
+      const area=Math.min(center,width-center)*1.87;
+      const scale=Math.min(area/w,(height-top)*.84/h);
+      const unit=2*camera.position.z/(height*camera.projectionMatrix.elements[5]);
+      display.position.set((center-width/2)*unit,-top*.5*unit,0);
+      display.scale.set(w*scale*unit,h*scale*unit,1);
+      material.opacity=mix;
+      if(motion){clock+=dt;travel+=dt*(.15+.25*levels[1]);}
+      elapsed+=dt;
+      if(elapsed<1/32)return;
+      draw(levels,peaks,clock,motion);
+      map.needsUpdate=true;elapsed%=1/32;
+    }
+    return {update};
+  }
+
+  function createSpotifyStyles(context) {
+    const {THREE,scene,camera}=context;
+    let prism,orbit,cracktro;
+    const uniforms={
+      uLevels:{value:null},uPeaks:{value:null},uSpan:{value:1},uPitch:{value:1},
+      uMix:{value:0},uClock:{value:0},uBass:{value:0},uAir:{value:0},
+    };
+    const common=`
+      uniform float uMix,uClock,uPitch,uSpan,uBass,uAir;
+      varying vec2 vUv;
+      varying vec3 vPoint;
+      varying vec4 vBand;
+    `;
+    // One instance per frequency, with a second bank for peak holds and,
+    // on the crystal stage, a third bank for the short floor reflection.
+    function instances(source,count) {
+      const geometry=new THREE.InstancedBufferGeometry().copy(source);
+      geometry.instanceCount=count;
+      geometry.setAttribute('aIndex',new THREE.InstancedBufferAttribute(
+        Float32Array.from({length:count},(_,i)=>i),1));
+      return geometry;
+    }
+    function mesh(parent,geometry,vertex,fragment,glow=false) {
+      const shader=new THREE.ShaderMaterial({
+        uniforms,transparent:true,depthWrite:!glow,side:THREE.DoubleSide,
+        blending:glow?THREE.AdditiveBlending:THREE.NormalBlending,
+        extensions:{derivatives:true},
+        vertexShader:common+`
+          uniform float uLevels[32],uPeaks[32];
+          attribute float aIndex;
+          void main(){
+            vec3 p=position;
+            vUv=uv;
+            vBand=vec4(0.);
+            ${vertex}
+            vPoint=(modelViewMatrix*vec4(p,1.)).xyz;
+            gl_Position=projectionMatrix*vec4(vPoint,1.);
+          }
+        `,
+        fragmentShader:common+`
+          vec3 face(){return normalize(cross(dFdx(vPoint),dFdy(vPoint)));}
+          float glowLine(float d,float width){return exp(-abs(d)/width);}
+          void main(){
+            ${fragment}
+            gl_FragColor=vec4(rgb,alpha*uMix);
+          }
+        `,
+      });
+      const object=new THREE.Mesh(geometry,shader);
+      object.frustumCulled=false;
+      object.renderOrder=glow?5:4;
+      parent.add(object);
+      return object;
+    }
+    const band=`
+      float i=mod(aIndex,32.),level=uLevels[int(i)],peak=uPeaks[int(i)];
+      float cap=step(32.,aIndex)*(1.-step(64.,aIndex));
+      vBand=vec4(i/31.,level,cap,step(64.,aIndex));
+    `;
+    function makePrism() {
+      const root=new THREE.Group();
+      scene.add(root);
+      const crystal=new THREE.LatheGeometry(
+        [[0,0],[.74,0],[1,.035],[1,.90],[.56,.98],[0,1]].map(p=>new THREE.Vector2(...p)),6,.23);
+      const tint=`
+        vec3 tint=mix(vec3(.04,.94,1.),vec3(.24,.22,1.),smoothstep(.01,.48,vBand.x));
+        tint=mix(tint,vec3(1.,.075,.53),smoothstep(.36,.84,vBand.x));
+        tint=mix(tint,vec3(1.,.48,.13),smoothstep(.81,1.,vBand.x));
+      `;
+      const layout=band+`
+        float x=(i-15.5)*uPitch;
+        float z=-.013*x*x/uPitch;
+        float h=.43*uPitch+level*(uSpan-.43*uPitch);
+        float hold=.66*uPitch+peak*(uSpan-.43*uPitch);
+      `;
+      mesh(root,instances(crystal,96),layout+`
+        float y=mix(position.y*h,hold+position.y*.14*uPitch,cap);
+        vUv=vec2(uv.x*6.,position.y);
+        p=vec3(x+position.x*.46*uPitch,y*mix(1.,-.32,vBand.w),z+position.z*.60*uPitch);
+      `,tint+`
+        vec3 n=face();
+        float edge=glowLine(min(fract(vUv.x),1.-fract(vUv.x)),.047);
+        float cut=smoothstep(.897,.91,vUv.y);
+        float vein=glowLine(vUv.y-.58-.26*sin(vBand.x*5.+uClock*.48)-.19*n.x,.026);
+        float shine=pow(max(0.,dot(n,normalize(vec3(-.6,.15,.75)))),12.);
+        vec3 glass=tint*(.19+.34*vUv.y+.26*n.x+.22*vBand.y+.42*vein);
+        glass+=mix(tint,vec3(1.),.47)*(.76*edge+.46*shine+.56*cut+.68*vBand.z);
+        glass+=tint*(.64*glowLine(vUv.y,.047)+.8*glowLine(vUv.y-.9,.016));
+        float reflection=.43*exp(-vUv.y*3.6);
+        vec3 rgb=glass;
+        float alpha=mix(.96,reflection,vBand.w);
+      `);
+      mesh(root,instances(new THREE.PlaneGeometry(1,1),32),layout+`
+        p=vec3(x+position.x*4.*uPitch,h*.5+position.y*(h+5.*uPitch),z+.7*uPitch);
+        vUv=vec2(position.x*4.,p.y/uPitch);
+        vBand.z=h/uPitch;
+      `,tint+`
+        float dx=vUv.x,dy=vUv.y;
+        float head=length(vec2(dx,dy-vBand.z));
+        float tip=glowLine(head,.64)*(.45+vBand.y*.56);
+        float seam=glowLine(dy,.044)+.34*glowLine(dy,.55);
+        float aura=.18*glowLine(dx,.72)*smoothstep(-2.,0.,dy)*(1.-smoothstep(vBand.z,vBand.z+1.,dy));
+        vec3 rgb=tint+vec3(.16)*tip;
+        float alpha=(seam+tip+aura)*(1.-smoothstep(.1,2.,abs(dx)));
+      `,true);
+      return root;
+    }
+    function makeOrbit() {
+      const root=new THREE.Group(),wheel=new THREE.Group();
+      root.add(wheel);scene.add(root);
+      // A swept, tilted turbine. Each blade occupies its own annular sector.
+      mesh(wheel,instances(new THREE.BoxGeometry(1,1,1,1,4,1),64),band+`
+        float y=position.y+.5;
+        float r=mix(.414+y*(.099+.394*level),.534+.394*peak+.016*y,cap);
+        float a=(i+.82*position.x)*.19634954+.32*r+uClock*.071;
+        p=vec3(r*cos(a),r*sin(a),position.z*mix(.108,.055,cap));
+        vUv=position.xy+vec2(.5);
+      `,`
+        vec3 n=face();
+        float edge=glowLine(abs(vUv.x-.5)-.5,.043);
+        float rim=glowLine(vUv.y-1.,.06)+.6*glowLine(vUv.y,.06);
+        float inset=smoothstep(.12,.16,vUv.x)*(1.-smoothstep(.84,.88,vUv.x));
+        vec3 tint=mix(vec3(.04,.89,1.),vec3(.11,.29,1.),.5-.5*cos(6.283*vBand.x));
+        tint=mix(tint,vec3(1.,.52,.13),1.-smoothstep(.09,.23,vBand.x));
+        float shine=.55*pow(max(0.,dot(n,normalize(vec3(-.16,.77,.65)))),9.);
+        vec3 rgb=tint*(.21+.27*vBand.y+.26*vUv.y+.4*edge+.56*rim+.67*vBand.z);
+        rgb+=vec3(.19,.37,.45)*shine+.34*tint*inset*glowLine(vUv.y-.8,.029);
+        rgb*=.45+.60*abs(n.z);
+        float alpha=.99;
+      `);
+      // Thin tracks stay behind the blades. The highlights travel in opposite directions.
+      const track=mesh(wheel,new THREE.PlaneGeometry(2.15,2.15),'',`
+        vec2 q=(vUv-.5)*2.15;
+        float r=length(q),a=atan(q.y,q.x);
+        float outer=pow(.5+.5*cos(3.*a-uClock*.73),10.);
+        float inner=pow(.5+.5*cos(2.*a+uClock*1.25),6.);
+        float ticks=step(.84,cos(128.*a))*smoothstep(.939,.947,r)*(1.-smoothstep(.963,.968,r));
+        float cyan=glowLine(r-.976,.003)*(.3+outer)+.26*ticks+glowLine(r-.389,.005);
+        cyan+=.33*glowLine(r-.425,.12)+outer*glowLine(r-.976,.024);
+        float amber=glowLine(r-.349,.005)*(.42+inner)+inner*glowLine(r-.349,.068);
+        // A transparent canvas must keep the space between the tracks clear.
+        float light=max(cyan,amber);
+        vec3 rgb=(vec3(.09,.72,1.)*cyan+vec3(1.,.46,.15)*amber)/max(.001,light);
+        float alpha=(.84+.3*uAir)*light;
+      `,true);
+      track.position.z=-.057;
+      const core=mesh(root,new THREE.SphereGeometry(1,48,32),`
+        vBand.xyz=normalMatrix*normal;
+      `,`
+        vec3 n=normalize(vBand.xyz);
+        float rim=max(0.,1.-abs(dot(normalize(-vPoint),n)));
+        float arc=.5+.5*sin(n.x*4.+n.y*2.+uClock*.68);
+        vec3 corona=mix(vec3(.024,.55,1.),vec3(.18,1.,.81),arc);
+        float swirl=sin(11.*n.y+3.*sin(4.*n.x+uClock*.4)+uClock*.85);
+        vec3 rgb=vec3(.005,.033,.088)+corona*(.16+.08*swirl)*pow(rim,.65);
+        rgb+=corona*(1.4+uBass)*pow(rim,3.)+vec3(.79,.93,1.)*pow(rim,11.);
+        float alpha=1.;
+      `);
+      const halo=mesh(root,new THREE.PlaneGeometry(2,2),'',`
+        float r=length((vUv-.5)*2.);
+        vec3 rgb=vec3(.07,.71,1.);
+        float alpha=glowLine(r-.22-uBass*.056,.095)*(.37+.55*uBass);
+      `,true);
+      halo.position.z=-.04;
+      const arc=mesh(root,new THREE.PlaneGeometry(1,1),'',`
+        vec2 q=vUv-.5;
+        float r=length(q),a=atan(q.y,q.x);
+        float spark=pow(.5+.5*cos(a+uClock*1.46),44.);
+        vec3 rgb=mix(vec3(.12,.84,1.),vec3(1.,.95,.71),spark);
+        float alpha=glowLine(r-.32,.004)*(.9+spark)+spark*glowLine(r-.32,.038);
+      `,true);
+      return {root,wheel,core,arc};
+    }
+    function update(frame) {
+      const {style,mix,motion,levels,peaks,width,height,top,center,pitch,base,span,time}=frame;
+      if(style==='cracktro'&&mix>0&&!cracktro)cracktro=createCracktro(context);
+      if(cracktro)cracktro.update(style==='cracktro'?frame:{...frame,mix:0});
+      const showPrism=style==='prism'&&mix>0,showOrbit=style==='orbit'&&mix>0;
+      if(prism)prism.visible=showPrism;
+      if(orbit)orbit.root.visible=showOrbit;
+      if(!showPrism&&!showOrbit)return;
+      uniforms.uLevels.value=levels;uniforms.uPeaks.value=peaks;
+      uniforms.uPitch.value=pitch;uniforms.uSpan.value=span;
+      uniforms.uMix.value=mix;
+      const clock=uniforms.uClock.value=motion?time:0;
+      let bass=0,air=0;
+      for(let i=0;i<6;i++){bass+=levels[i]/6;air+=levels[31-i]/6;}
+      uniforms.uBass.value=bass;uniforms.uAir.value=air;
+      // Convert CSS pixels at the focus plane without changing the shared camera.
+      const unit=2*camera.position.z/(height*camera.projectionMatrix.elements[5]);
+      const x=(center-width*.5)*unit;
+      if(showPrism) {
+        if(!prism)prism=makePrism();
+        prism.position.set(x,(height*.5-base)*unit,0);
+        prism.scale.setScalar(unit);
+        prism.rotation.x=.18+.036*Math.sin(clock*.42);
+      } else {
+        if(!orbit)orbit=makeOrbit();
+        const available=height-top,radius=Math.min(pitch*15.3,available*.467);
+        const tilt=Math.min(1,radius/available*2.1);
+        orbit.root.position.set(x,(height*.5-top-available*.466)*unit,0);
+        orbit.root.scale.setScalar(unit*radius);
+        orbit.wheel.rotation.set(-.44-.45*tilt+.047*Math.sin(clock*.43),.11*Math.sin(clock*.32),0);
+        orbit.core.scale.setScalar(.22+.056*bass);
+        orbit.arc.rotation.set(1.02,.37,clock*.35);
+      }
+    }
+    return {update};
+  }
+
+  const spotifyEqualizer=(()=>{
+    const main=speakerVisuals.main,control=$('spotify'),styleControl=$('spotifyStyle');
+    const targetControl=$('spotifyTarget');
+    const surface=$('openwhispr-bridge-manifest')?'vscode':'desktop';
     const originalLabel=canvas.getAttribute('aria-label');
     const panels=document.querySelector('.activity-panels');
-    let lastSequence=-1,received=-Infinity,bands=null,visible=false,started=0;
+    const styles=createSpotifyStyles({THREE,scene,camera,canvas});
+    const labels={vesper:'Vesper code',prism:'Prism',orbit:'Orbit',cracktro:'Cracktro'};
+    const levels=new Float32Array(32),peaks=new Float32Array(32);
+    let lastSequence=-1,received=-Infinity,bands=null,style='vesper',progress=0,speed=0;
+    let lastLabel=originalLabel,lastFrame=null;
     function receive(packet) {
       if(!Number.isSafeInteger(packet?.sequence)||packet.sequence<=lastSequence)return;
       const next=packet.bands;
       if(next!==null&&(!Array.isArray(next)||next.length!==32||
           !next.every(n=>Number.isInteger(n)&&n>=0&&n<=255)))return;
       lastSequence=packet.sequence;
+      visualizerControls.syncMusic(packet.music);
       bands=next;
       received=performance.now();
     }
 
-    // Use the liquid surface's real code, atlas, highlights and additive glow.
-    // A column has two streams on a wide display and one in a narrow tab.
-    const positions=[],letters=[];
-    const code=geometry.attributes.aChar.array;
-    for(let column=0;column<32;column++)for(let row=-6;row<=32;row++)for(let lane=0;lane<2;lane++) {
-      positions.push(column,row,lane);
-      letters.push(code[(letters.length*37)%code.length]);
-    }
-    const grid=new THREE.BufferGeometry();
-    grid.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-    grid.setAttribute('aChar',new THREE.Float32BufferAttribute(letters,1));
-    const music={
-      uAtlas:uniforms.uAtlas,uTime:uniforms.uTime,uPixelRatio:uniforms.uPixelRatio,uSize:uniforms.uSize,
-      uColor:{value:new THREE.Color(palettes[0].color)},uHighlight:{value:new THREE.Color(palettes[0].highlight)},
-      uLevels:{value:levels},uPeaks:{value:peaks},uViewport:{value:new THREE.Vector2()},
-      uCenter:{value:0},uTop:{value:0},uMix:{value:0},uMotion:{value:1},
-    };
-    const vertexShader=`
-      attribute float aChar;
-      uniform float uLevels[32],uPeaks[32],uCenter,uTop,uPixelRatio,uMix,uTime,uMotion,uSize;
-      uniform vec2 uViewport;
-      varying float vChar,vAlpha,vHeat;
-      void main(){
-        float col=position.x,row=position.y,lane=position.z;
-        float pitch=min(uViewport.x*(1.-abs(uCenter))*.84/32.,uViewport.y*.047);
-        float two=step(21.,pitch);
-        float size=min(pitch*mix(1.03,.61,two),uViewport.y*.033)*clamp(uSize,.78,1.16);
-        float stride=size*.73;
-        float rows=min(31.,floor((uViewport.y-uTop)*.57/stride));
-        int band=int(col);
-        float height=1.+uLevels[band]*(rows-1.);
-        float peak=1.+uPeaks[band]*(rows-1.);
-        bool cap=row==32.;
-        float y=cap?peak+.55:row;
-        float x=(col-15.5)*pitch+(lane-.5)*two*size*.51;
-        vec2 target=vec2(x,y*stride-rows*stride*.38);
-        float t=col*1.173+row*.63+lane*3.14;
-        vec2 start=vec2(sin(t),cos(t))*stride*rows*.35;
-        vec2 point=mix(start,target,uMix);
-        gl_Position=vec4(vec2(uCenter,-uTop/uViewport.y)+2.*point/uViewport,0.,1.);
-        float head=fract(uTime*.41+col*.391+lane*.21);
-        float rain=exp(-abs(row/rows+head-1.)*12.)*uMotion;
-        float tick=floor(uTime*1.45+fract(col*.39+row*.23+lane*.65));
-        vChar=mod(aChar+tick*uMotion,94.);
-        vHeat=cap?1.:clamp(.13+.4*rain+.55*pow(max(0.,1.-abs(height-row)*.22),2.),0.,1.);
-        float light=cap?1.:clamp(height-row,0.,1.)*(.65+rain*.48+vHeat*.42);
-        if(row<0.)light=clamp(height+row,0.,1.)*.38*exp(row*.38);
-        vAlpha=light*step(lane,two)*uMix;
-        gl_PointSize=size*uPixelRatio;
-        #ifdef GLOW
-          gl_PointSize*=3.6;
-          vAlpha*=.78;
-        #endif
-      }`;
-    const group=new THREE.Group();
-    group.visible=false;
-    for(const glowPass of [true,false]) {
-      const points=new THREE.Points(grid,new THREE.ShaderMaterial({
-        uniforms:music,vertexShader,fragmentShader:FRAG,defines:glowPass?{GLOW:1}:{},
-        transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending,
-      }));
-      points.frustumCulled=false;points.renderOrder=glowPass?1:2;group.add(points);
-    }
-    scene.add(group);
-    function update(dt) {
-      const fresh=bands&&performance.now()-received<750;
-      // Readback, worker division and dashboard shortcuts need the real surface.
-      const active=!!(fresh&&control.checked&&!speaking&&!speakerVisuals.neck.root.visible&&
-        $('dashboardsWorkspace').hidden&&!renderer.xr.isPresenting);
-      if(!active&&!visible)return;
-      if(active!==visible) {
-        visible=active;
-        main.visible=!active;
-        group.visible=active;
-        canvas.setAttribute('aria-label',active?'Spotify · Vesper code equalizer':originalLabel);
-        started=performance.now();
-        levels.fill(0);peaks.fill(0);
+    // Keep each character on the original live surface. Assign nearby glyphs to
+    // nearby cells once at departure, then hold those addresses through reversals.
+    const positions=geometry.attributes.position,count=positions.count;
+    const cellsPerBand=Math.floor(count/32);
+    const addresses=new THREE.BufferAttribute(new Float32Array(count*2),2);
+    geometry.setAttribute('aBandSlot',addresses);
+    const order=Uint32Array.from({length:count},(_,i)=>i);
+    const xs=new Float32Array(count),ys=new Float32Array(count);
+    const point=new THREE.Vector3();
+    function mapSurface() {
+      const t=uniforms.uTime.value;
+      for(let i=0;i<count;i++){
+        point.fromBufferAttribute(positions,i);
+        // Mirror flowUnit and the actual drag/rotation for the departure ordering.
+        const angle=t*.18+.65*Math.sin(point.y*2.4-t*.35);
+        const c=Math.cos(angle),s=Math.sin(angle);
+        point.set(point.x*c+point.z*s,point.y,point.z*c-point.x*s)
+          .applyMatrix4(main.rig.matrixWorld).project(camera);
+        xs[i]=point.x;ys[i]=point.y;
       }
-      if(!active)return;
+      order.sort((a,b)=>xs[a]-xs[b]);
+      for(let band=0;band<32;band++){
+        const begin=Math.floor(band*count/32),end=Math.floor((band+1)*count/32);
+        order.subarray(begin,end).sort((a,b)=>ys[a]-ys[b]);
+        for(let i=begin;i<end;i++)addresses.setXY(order[i],band,i-begin);
+      }
+      addresses.needsUpdate=true;
+    }
+
+    const music={
+      uMusicColor:{value:new THREE.Color(palettes[0].color)},
+      uMusicHighlight:{value:new THREE.Color(palettes[0].highlight)},
+      uMusicMix:{value:0},uHandoff:{value:0},uMusicMotion:{value:1},
+      uMusicLevel:{value:levels},uMusicPeak:{value:peaks},
+      uMusicFrame:{value:new THREE.Vector4()},uMusicDistance:{value:1},
+    };
+    const barVertex=`
+      attribute vec2 aBandSlot;
+      uniform float uMusicLevel[32],uMusicPeak[32],uMusicMix,uHandoff,uMusicMotion,uMusicDistance;
+      uniform vec4 uMusicFrame;
+      void main(){
+        if(uMusicMix<=0.){liquidGlyph();return;}
+        float col=aBandSlot.x,slot=aBandSlot.y;
+        float pitch=uMusicFrame.z,span=uMusicFrame.w;
+        float front=2.+step(15.,pitch)+step(23.,pitch),side=1.+step(15.,pitch);
+        float lanes=front+side,slots=${cellsPerBand}.;
+        float rows=floor((slots-front*front)/lanes)-6.;
+        float row=floor(slot/lanes)-5.,lane=mod(slot,lanes);
+        float capSlot=slot-(rows+6.)*lanes;
+        bool cap=capSlot>=0.,peak=row==rows;
+        int band=int(col);
+        float size=min(1.34*pitch/front,uViewH*.021)*clamp(uSize,.80,1.12);
+        float stride=max(span/(rows-1.),size*.69);
+        float h=max(1.3*stride,span*uMusicLevel[band]);
+        float y=(row+.5)*stride;
+        float shade=1.,width=pitch*.66;
+        vec3 local;
+        if(cap){
+          // The roof is itself a grid of glyphs, seen from slightly above.
+          local=vec3((mod(capSlot,front)+.5)/front-.5,0.,(floor(capSlot/front)+.5)/front-.5);
+          y=h;shade=step(capSlot,front*front-.5)*(.66+.16*local.z);
+        }else{
+          if(lane<front){
+            local=vec3((lane+.5)/front-.5,0.,.5);
+            shade=.84+.20*(1.-lane/front);
+          }else{
+            local=vec3(.5,0.,.5-(lane-front+.5)/side);
+            shade=.40;
+          }
+          if(peak){
+            y=max(h,span*uMusicPeak[band])+stride*1.25;
+            shade*=.82*smoothstep(.25,2.,(y-h)/stride-1.25);
+          }else if(row<0.){
+            shade*=.32*exp(row*.38)*clamp(h/stride+row,0.,1.);
+          }else{
+            shade*=smoothstep(-.65,.38,(h-y)/stride);
+          }
+        }
+        // A gentle yaw brings the narrow side and top into view. Keep the
+        // baseline horizontal while projecting the section through the camera.
+        float yaw=.49+.12*sin(uTime*.74)*uMusicMotion;
+        local*=width;
+        local.xz=rotate(-yaw)*local.xz;
+        local.yz=rotate(-.36)*local.yz;
+        vec2 xy=uMusicFrame.xy+vec2((col-15.5)*pitch,y)+local.xy;
+        float focal=projectionMatrix[1][1]*uViewH*.5;
+        float z=focal-local.z;
+        vec4 target=projectionMatrix*vec4(vec3(xy,-z)*(uMusicDistance/focal),1.);
+        float grain=fract(aSeed*17.81);
+        float lead=.095*abs((col-15.5)/15.5)+grain*.055;
+        float sweep=smoothstep(lead,.85+lead,uMusicMix);
+        float rain=exp(-abs(fract(uTime*.66+col*.391+lane*.23)+y/span-1.)*15.)*uMusicMotion;
+        float heat=cap||peak?1.:clamp(.06+rain*.70+.60*smoothstep(h-stride*4.,h,y),0.,1.);
+        float alpha=shade*(.79+.29*heat+.34*rain);
+        float px=size*uPixelRatio*focal/z;
+        #ifdef GLOW
+          px*=2.8;
+          alpha*=.78;
+        #endif
+        float code=mod(aChar+floor(uTime*1.35+grain)*uMusicMotion,94.);
+        if(sweep<1.){
+          liquidGlyph();
+          float arc=sweep*(1.-sweep)*4.;
+          // Unused rows flow into the column before dissolving. They never
+          // shoot above the top, even in narrow portrait windows.
+          float excess=peak?0.:max(0.,y-h-stride*2.);
+          target.y-=projectionMatrix[1][1]*excess*(.78+.21*grain)*(uMusicDistance/focal);
+          gl_Position=mix(gl_Position,target,sweep);
+          gl_Position.xy+=gl_Position.w*arc*vec2(.022*sin(col*.5+grain*3.),.058*(grain-.2));
+          gl_PointSize=mix(gl_PointSize,px,sweep);
+          vHeat=mix(vHeat,heat,sweep)+.16*arc;
+          vAlpha=mix(vAlpha,alpha,smoothstep(0.,.92,sweep));
+          if(sweep>.5)vChar=code;
+        }else{
+          gl_Position=target;
+          gl_PointSize=px;vAlpha=alpha;vHeat=heat;vChar=code;
+        }
+        vAlpha*=1.-uHandoff;
+        if(vAlpha<=0.)gl_Position=vec4(2.,2.,2.,1.);
+      }`;
+
+    // Only the main body's draw calls opt in. Worker clones keep their shared
+    // liquid shaders, geometry and private uniforms even if born mid-transition.
+    for(const layer of [main.glyphs,main.glow]){
+      layer.material.uniforms={...layer.material.uniforms,...music};
+      layer.material.onBeforeCompile=shader=>{
+        shader.vertexShader='#define MUSIC_GLYPHS\n'+shader.vertexShader+barVertex;
+        shader.fragmentShader='#define MUSIC_GLYPHS\n'+shader.fragmentShader;
+      };
+    }
+    main.skin.material.uniforms={...main.skin.material.uniforms,uMusicMix:music.uMusicMix};
+    main.skin.material.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('void main()', 'void liquidSkin()')+`
+        uniform float uMusicMix;
+        void main(){liquidSkin();gl_FragColor.a*=1.-smoothstep(.0,.44,uMusicMix);}
+      `;
+    };
+
+    function update(dt) {
+      const now=performance.now(),fresh=bands&&now-received<750;
+      const target=targetControl.value;
+      const blocked=renderer.xr.isPresenting||(target!=='both'&&target!==surface);
+      const active=!!(fresh&&control.checked&&!speaking&&!speakerVisuals.neck.root.visible&&!blocked);
+      if(!active&&!progress&&lastLabel===originalLabel){lastFrame=null;return;}
+      // The liquid simulation caps dt at 50 ms. Give the transition its own
+      // elapsed time on slower GPUs, without skipping it after a suspended tab.
+      if(lastFrame!==null)dt=Math.min(.14,(now-lastFrame)/1000);
+      lastFrame=now;
       const motion=!reduced&&$('motion').checked;
-      const transition=motion?Math.min(1,(performance.now()-started)/280):1;
-      music.uMix.value=1-Math.pow(1-transition,3);
-      music.uMotion.value=motion?1:0;
-      music.uViewport.value.set(canvas.clientWidth||1,canvas.clientHeight||1);
-      music.uTop.value=innerWidth<980&&panels.querySelector('.activity-panel:not([hidden])')
-        ?Math.min(innerHeight*.55,panels.getBoundingClientRect().bottom-36):0;
-      music.uCenter.value=main.position.x*camera.projectionMatrix.elements[0]/camera.position.z;
-      for(let i=0;i<32;i++) {
-        const target=bands[i]/255;
-        levels[i]+=(target-levels[i])*(1-Math.exp(-dt*(motion?38:8)));
+      const requested=Object.hasOwn(labels,styleControl?.value)?styleControl.value:'vesper';
+      const label=active?'Spotify · '+labels[requested]+' equalizer':originalLabel;
+      if(label!==lastLabel){canvas.setAttribute('aria-label',label);lastLabel=label;}
+      if(progress===0||!motion){
+        style=requested;
+        if(progress===0)mapSurface();
+      }
+      const entering=active&&style===requested;
+      if(blocked||!motion){
+        progress=entering?1:0;
+      }else{
+        const rate=entering?1/.78:speaking||speakerVisuals.neck.root.visible?-1/.43:-1/.64;
+        speed+=(rate-speed)*(1-Math.exp(-dt*30));
+        progress=clamp(progress+speed*dt,0,1);
+      }
+      if(progress===0||progress===1)speed=0;
+      const width=canvas.clientWidth||1,height=canvas.clientHeight||1;
+      const top=innerWidth<980&&panels.querySelector('.activity-panel:not([hidden])')
+        ?clamp(panels.getBoundingClientRect().bottom-canvas.getBoundingClientRect().top,0,height*.55):0;
+      const center=(1+main.root.position.x*camera.projectionMatrix.elements[0]/camera.position.z)*width*.5;
+      const pitch=Math.min(Math.min(center,width-center)*1.70/32,(height-top)*.054);
+      const base=top+(height-top)*.725,span=(height-top)*.50;
+      for(let i=0;i<32;i++){
+        if(fresh)levels[i]+=(bands[i]/255-levels[i])*(1-Math.exp(-dt*(motion?38:8)));
         peaks[i]=motion?Math.max(levels[i],peaks[i]-dt*.52):levels[i];
       }
+      const t=style==='vesper'?0:clamp((progress-.53)/.47,0,1);
+      const mix=t*t*(3-2*t);
+      music.uHandoff.value=mix;
+      music.uMusicMix.value=progress;
+      music.uMusicMotion.value=motion?1:0;
+      music.uMusicDistance.value=camera.position.z;
+      music.uMusicFrame.value.set(center-width*.5,height*.5-base,pitch,span);
+      main.root.visible=mix<1;
+      main.skin.material.visible=progress<.44;
+      main.mask.material.visible=progress<1;
+      styles.update({style,mix,motion,dt,levels,peaks,width,height,top,center,pitch,base,span,time:uniforms.uTime.value});
+      const phase=progress===1?style:progress===0?'blob':'morph';
+      if(canvas.dataset.music!==phase)canvas.dataset.music=phase;
+      if(!progress&&!active){levels.fill(0);peaks.fill(0);}
     }
     return {receive,update};
   })();

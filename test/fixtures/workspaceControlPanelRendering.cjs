@@ -340,6 +340,26 @@ async function exercise() {
       assert.equal(win.isFocused(), false);
     }
     await exerciseDockedSizing(win, dashboards, surface, child, click);
+
+    // A full panel reload can skip React cleanup and land on Mission Control.
+    // An in-page change must keep the current dashboard and its form state.
+    win.webContents.setZoomFactor(1);
+    await win.webContents.executeJavaScript("location.hash = 'workspace'; void 0");
+    assert.equal(dashboards.view.webContents, child);
+    await win.webContents.loadURL(panelUrl);
+    assert.equal(dashboards.view, null, "old Workspace must not cover the new Home document");
+    assert.equal(dashboards.getDockedView(win), null);
+    await sampleFrame(false);
+
+    // A first request may still be waiting for the viewer, with no child yet.
+    let release;
+    dashboards.service.origin = () => new Promise((resolve) => { release = resolve; });
+    const connecting = sync(false);
+    await win.webContents.loadURL(panelUrl);
+    release(origin);
+    await connecting;
+    assert.equal(dashboards.view, null, "a late viewer must not attach over Home");
+    await sampleFrame(false);
   } finally {
     surface.dispose();
     await dashboards.stop();

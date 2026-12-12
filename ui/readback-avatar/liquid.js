@@ -97,7 +97,7 @@
     uniform float uCameraScale,uCaptionClock,uModelScale;
     attribute float aChar,aSeed,aColumn,aTip,aPluckedAt;
     varying float vChar,vAlpha,vHeat;
-    void main() {
+    void liquidGlyph() {
       vec3 q=flowUnit(position);
       vec3 p=morphPoint(aWeights);
       vec3 dp=morphPoint(aWeights+vec3(-.001,.001,0.))-p;
@@ -130,13 +130,23 @@
     #endif
       gl_PointSize=px;
     }
+    #ifndef MUSIC_GLYPHS
+      void main() { liquidGlyph(); }
+    #endif
   `;
   const FRAG = `
     uniform sampler2D uAtlas;
     uniform vec3 uColor,uHighlight;
+    #ifdef MUSIC_GLYPHS
+      uniform float uMusicMix;
+      uniform vec3 uMusicColor,uMusicHighlight;
+    #endif
     varying float vChar,vAlpha,vHeat;
     void main() {
       vec3 color=mix(uColor,uHighlight,vHeat);
+      #ifdef MUSIC_GLYPHS
+        color=mix(color,mix(uMusicColor,uMusicHighlight,vHeat),smoothstep(.10,.89,uMusicMix));
+      #endif
     #ifdef GLOW
       vec2 q=gl_PointCoord-.5;
       float alpha=exp(-dot(q,q)*15.)*vAlpha*.055;

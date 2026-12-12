@@ -1,5 +1,5 @@
   const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,spotify:true,controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,spotify:true,spotifyStyle:'vesper',spotifyTarget:'both',controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
     const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
@@ -12,7 +12,10 @@
         if(!Object.hasOwn(value,key))continue;
         const item=value[key],range=ranges[key];
         const valid=range?typeof item==='number'&&Number.isFinite(item)&&item>=range[0]&&item<=range[1]
-          :key==='palette'?palettes.some(p=>p.id===item):typeof item==='boolean'||(key==='motion'&&item===null);
+          :key==='palette'?palettes.some(p=>p.id===item)
+          :key==='spotifyStyle'?['vesper','prism','orbit','cracktro'].includes(item)
+          :key==='spotifyTarget'?['both','desktop','vscode'].includes(item)
+          :typeof item==='boolean'||(key==='motion'&&item===null);
         if(valid)patch[key]=item;
       }
       return patch;
@@ -27,11 +30,29 @@
       } else if(key==='palette')selectPalette(palettes.find(p=>p.id===value));
       else if(key==='motion')$('motion').checked=value===null?!reduced:value;
       else if(key==='spotify')$('spotify').checked=value;
+      else if(key==='spotifyStyle')$('spotifyStyle').value=value;
+      else if(key==='spotifyTarget')$('spotifyTarget').value=value;
       else if(key==='controlsOpen')showControls(value);
       else if(key==='activityOpen'&&typeof showActivity==='function')showActivity(value);
       else if(key==='claudeActivityOpen'&&typeof showClaudeActivity==='function')showClaudeActivity(value);
       else if(key==='antigravityActivityOpen'&&typeof showAntigravityActivity==='function')showAntigravityActivity(value);
       else if(key==='grokActivityOpen'&&typeof showGrokActivity==='function')showGrokActivity(value);
+    }
+    // Only music settings travel with the spectrum. A delayed boot read may
+    // not roll them back, but a previously saved local edit can be superseded.
+    const musicKeys=['spotify','spotifyStyle','spotifyTarget'];
+    function syncMusic(music) {
+      if(!music)return;
+      for(const key of musicKeys) {
+        if(latestRequest.has(key)||unsaved.has(key)||!Object.hasOwn(music,key))continue;
+        const item=music[key];
+        if(state[key]!==item) {
+          if(!Object.hasOwn(validPatch({[key]:item}),key))continue;
+          state[key]=item;
+          apply(key,item);
+        }
+        dirty.add(key);
+      }
     }
     function hydrate(saved) {
       const loaded={...defaults,...validPatch(saved)};
@@ -55,7 +76,10 @@
       for(const key of Object.keys(patch))latestRequest.set(key,request);
       // Only a key's newest request decides whether it still needs saving after a reconnect.
       const record=saved=>{
-        for(const key of Object.keys(patch))if(latestRequest.get(key)===request)saved?unsaved.delete(key):unsaved.add(key);
+        for(const key of Object.keys(patch))if(latestRequest.get(key)===request){
+          latestRequest.delete(key);
+          saved?unsaved.delete(key):unsaved.add(key);
+        }
       };
       let operation;
       try {
@@ -99,6 +123,7 @@
       if(Object.hasOwn(ranges,id))void save({[id]:Number($(id).value)});
       else if(id==='motion')void save({motion:$('motion').checked});
       else if(id==='spotify')void save({spotify:$('spotify').checked});
+      else if((id==='spotifyStyle'||id==='spotifyTarget')&&event.type==='change')void save({[id]:$(id).value});
     }
     document.addEventListener('input',saveControl);
     document.addEventListener('change',saveControl);
@@ -114,5 +139,5 @@
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape')queueMicrotask(()=>void save({controlsOpen:!$('controlsPanel').hidden}));
     });
-    return {ready,save,reconnect,flush:()=>pending,snapshot:()=>({...state})};
+    return {ready,save,reconnect,syncMusic,flush:()=>pending,snapshot:()=>({...state})};
   })();

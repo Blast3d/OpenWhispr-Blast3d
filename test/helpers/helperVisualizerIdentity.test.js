@@ -135,7 +135,11 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
     speakerKind: "codex",
     agent: "ASTRA",
   };
-  const handler = vm.runInNewContext(`(${source.slice(...node.arguments[1].range)})`, {
+  const archived = [];
+  let skipped = false;
+  const owner = {
+    app: { getPath: () => "profile" },
+    require: () => ({ finishIdeas: (...args) => archived.push(args) }),
     windowManager: { mainWindow: { webContents, isDestroyed: () => false } },
     environmentManager: { getOpenAIKey: () => "main-process-key" },
     announcementVoice: require("../../src/helpers/announcementPolicy").announcementVoice,
@@ -144,9 +148,10 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
     normalizeSpeechSpeaker: normalize,
     speakText: async (text, options) => {
       calls.push({ text, options });
-      return { success: true };
+      return { success: true, skipped };
     },
-  });
+  };
+  const handler = vm.runInNewContext(`(${source.slice(...node.arguments[1].range)})`, owner);
   const helper = session.receive("codex", {
     text: "Echo: Done.",
     sessionId: "parent",
@@ -261,6 +266,19 @@ test("the actual speak-text IPC callback prefers the stored reading identity and
   assert.equal(calls.at(-1).options.speakerKind, "codex");
   await handler(event, startup.text, greeting);
   assert.equal(calls.at(-1).options.backend, undefined);
+  assert.deepEqual(archived, []);
+  owner.pendingStartupAnnouncement = { ...startup, ideaId: "ready" };
+  await handler(event, "Mismatched ideas", greeting);
+  assert.deepEqual(archived, []);
+  await handler(event, startup.text, greeting);
+  await handler(event, startup.text, greeting);
+  skipped = true;
+  owner.pendingStartupAnnouncement = { ...startup, ideaId: "stopped" };
+  await handler(event, startup.text, { ...greeting, readbackVoiceProvider: "piper" });
+  assert.deepEqual(archived, [
+    ["profile", "ready", true],
+    ["profile", "stopped", false],
+  ]);
   const count = calls.length;
   assert.equal((await handler({}, "untrusted")).success, false);
   assert.equal((await handler({ ...event, senderFrame: {} }, "subframe")).success, false);

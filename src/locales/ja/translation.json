@@ -3483,6 +3483,7 @@
     }
   },
   "sidebar": {
+    "navigation": "??????????",
     "workspace": "ワークスペース",
     "workspaceUnavailable": "ローカルのオーケストレーターを開けません。インストールを確認して再試行してください。",
     "insights": "統計",

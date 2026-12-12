@@ -372,6 +372,7 @@ export default function MemoryStory({ memories }: { memories: Array<Memory> }) {
         </div>
         <div className="row">
           <input
+            dir="auto"
             className="in"
             type="search"
             value={query}

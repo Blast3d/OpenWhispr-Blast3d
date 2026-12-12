@@ -26,7 +26,7 @@ export default function UniversalSearch(props: {
     const api = window.electronAPI;
     const options: Hit[] = [
       ...views.map((title) => ({
-        kind: "Home",
+        kind: "Tab",
         title,
         text: "Mission Control",
         action: () => actions.open(title),

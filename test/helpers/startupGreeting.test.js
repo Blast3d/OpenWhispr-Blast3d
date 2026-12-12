@@ -1,56 +1,43 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
-const os = require("node:os");
-const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
-const {
-  describeStartupGreeting,
-  rotateStartupIdeas,
-} = require("../../src/helpers/startupGreeting");
+const { describeStartupGreeting } = require("../../src/helpers/startupGreeting");
 
-test("startup names the focused chat and advances all three ideas between launches", async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ow-startup-greeting-"));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+test("startup names the focused chat separately from researched suggestions", () => {
   const foreground = {
     exeName: "code.exe",
     extension: "openai.chatgpt",
     model: "GPT-6.2 Sol Ultra",
   };
-  const firstIdeas = await rotateStartupIdeas(directory);
-  const secondIdeas = await rotateStartupIdeas(directory);
-  const first = describeStartupGreeting(firstIdeas, foreground);
-  const second = describeStartupGreeting(secondIdeas, foreground);
+  const first = describeStartupGreeting([], foreground);
   const greeting = "Hey Jacob. Project is OpenWhispr. Focus is Codex with Sol.";
   assert.ok(first.text.startsWith(greeting));
   assert.equal(first.speakerKind, "codex");
-  assert.equal(second.speakerKind, "codex");
   assert.equal(first.harness, "VS Code Codex");
   assert.equal(first.agent, "Sol");
   assert.equal(first.model, "GPT-6.2 Sol Ultra");
   assert.equal(first.projectName, "OpenWhispr");
   assert.equal(first.focusLabel, "Codex with Sol");
   assert.equal(first.text.includes("GPT-6.2"), false);
-  assert.equal(firstIdeas.length, 3);
-  assert.equal(secondIdeas.length, 3);
-  assert.ok(firstIdeas.every((idea, i) => idea !== secondIdeas[i]));
+  assert.doesNotMatch(first.text, /ideas/);
 });
 
 test("the project stays distinct from the last chat when OpenWhispr takes focus", () => {
   const openWhispr = { exeName: "openwhispr.exe" };
   const previous = { exeName: "code.exe", extension: "anthropic.claude-code" };
-  const result = describeStartupGreeting(["Idea"], openWhispr, previous);
+  const result = describeStartupGreeting([], openWhispr, previous);
   assert.match(result.text, /^Hey Jacob\. Project is OpenWhispr\. Last focus was Claude Code\./);
   assert.equal(result.focusLabel, "Claude Code");
   assert.equal(result.focusSource, "before-launch");
   assert.equal(result.speakerKind, "claude-code");
-  const unavailable = describeStartupGreeting(["Idea"], openWhispr);
+  const unavailable = describeStartupGreeting([], openWhispr);
   assert.equal(unavailable.focusLabel, undefined);
   assert.match(unavailable.text, /Project is OpenWhispr\. Chat focus is unavailable\./);
-  const moved = describeStartupGreeting(["Idea"], { exeName: "discord.exe" }, previous);
+  const moved = describeStartupGreeting([], { exeName: "discord.exe" }, previous);
   assert.equal(moved.focusLabel, "Discord");
   assert.equal(moved.focusSource, "current");
-  assert.equal(describeStartupGreeting(["Idea"], null, previous).focusSource, "unavailable");
+  assert.equal(describeStartupGreeting([], null, previous).focusSource, "unavailable");
 });
 
 test("the greeting tolerates missing and malformed Windows model labels", () => {
@@ -88,7 +75,7 @@ test("the greeting reports only identities backed by the focused app", () => {
     [{ exeName: "antigravity.exe" }, "Antigravity", undefined, undefined],
   ];
   for (const [foreground, harness, agent, model] of cases) {
-    const result = describeStartupGreeting(["Idea"], foreground);
+    const result = describeStartupGreeting([], foreground);
     assert.deepEqual([result.harness, result.agent, result.model], [harness, agent, model]);
     assert.ok(result.text.startsWith("Hey Jacob. Project is OpenWhispr."));
     if (model) assert.equal(result.text.includes(model), false);
@@ -127,7 +114,7 @@ test("only the main dictation frame can claim a greeting, then reads focus when 
     process: { platform: "win32" },
     ipcMain: { handle: (name, handler) => (registered[name] = handler) },
     require: () => ({
-      rotateStartupIdeas: () =>
+      getStartupIdeas: () =>
         new Promise((resolve) => {
           finishClaim = resolve;
         }),
@@ -139,6 +126,7 @@ test("only the main dictation frame can claim a greeting, then reads focus when 
   const foreign = { sender, senderFrame: {} };
   const panel = { sender: panelSender, senderFrame: panelSender.mainFrame };
   const claim = registered["take-startup-greeting"];
+  const takeIdeas = registered["take-startup-ideas"];
   const resolve = registered["resolve-startup-greeting"];
   assert.equal(await claim(foreign), false);
   assert.equal(await claim(panel), false);
@@ -149,10 +137,13 @@ test("only the main dictation frame can claim a greeting, then reads focus when 
   assert.equal(beforeLaunch.projectName, "OpenWhispr");
   assert.equal(beforeLaunch.focusLabel, "Claude Code");
   assert.equal(beforeLaunch.focusSource, "before-launch");
+  assert.equal(await takeIdeas(event), false);
   const first = claim(event);
   assert.equal(await claim(event), false);
-  finishClaim(["Idea"]);
   assert.equal(await first, true);
+  assert.equal(await takeIdeas(panel), false);
+  const pending = takeIdeas(event);
+  assert.equal(await takeIdeas(event), false);
   assert.equal(await resolve(foreign), null);
   assert.equal(probes, 1);
   foreground = { exeName: "discord.exe" };
@@ -160,6 +151,15 @@ test("only the main dictation frame can claim a greeting, then reads focus when 
   assert.equal(current.focusLabel, "Discord");
   assert.equal(current.focusSource, "current");
   assert.equal(probes, 2);
+  finishClaim({ id: "batch", ideas: ["One", "Two", "Three"].map((text) => ({ text })) });
+  assert.equal(await pending, true);
+  assert.equal(await takeIdeas(event), false);
+  assert.doesNotMatch((await resolve(panel, true)).text, /One/);
+  assert.doesNotMatch((await resolve(event)).text, /One/);
+  const suggestions = await resolve(event, true);
+  assert.match(suggestions.text, /One\. Two\. Three\./);
+  assert.doesNotMatch(suggestions.text, /Hey Jacob/);
+  assert.equal(owner.pendingStartupAnnouncement.ideaId, "batch");
 });
 
 test("the Control Panel displays the project and the focus before launch separately", async (t) => {

@@ -1,5 +1,57 @@
 # OpenWhispr Agent Lessons
 
+## Measure chat paste and Enter separately, December 11, 2026
+
+A Windows paste timing entry includes editor discovery, composer focus, paste
+and optional Enter. A failed foreground attempt can add a second focus pass.
+The old chat route also started PowerShell and compiled inline C# separately
+for each keyboard action. In ten paired runs with a fake desktop, the median
+combined child runtime fell from 633 ms to 63 ms with a compiled companion.
+This excludes real UI Automation, app processing and the host's waits.
+
+Keep the separate checks for the exact focused field, foreground window and
+physical modifiers immediately before each action. Use the guarded PowerShell
+fallback only if the companion is absent before dispatch. An uncertain send
+must never cause a second attempt. Validate the running app with a fresh
+spoken paste before reporting an end-to-end improvement.
+
+## Check both live visualizer views after a music setting changes, December 11, 2026
+
+A healthy Spotify feed can still leave a docked view on the blob. Each page
+loaded the controls once, kept its own edits indefinitely and suppressed the
+equalizer while Dashboards was open. Send the three saved music settings on
+the existing sequenced spectrum channel, including idle changes. Protect
+pending edits and let later updates replace saved values. The desktop preload
+and extension shim passed paired checks in `test/fixtures/spotifyPair.cjs`
+using synthetic bands, including Dashboards and editor reattachment.
+
+## Check for dictionary words before genuine speech, December 11, 2026
+
+The raw `gpt-transcribe` response repeated the full `keywords[]` list in order,
+each entry followed by a period, then included the spoken words. Those words
+lowered the dictionary match below the whole-transcript rejection threshold.
+Check the exact keywords sent with that request before cleanup and command
+routing. Preserve the suffix and keep dictionary-only responses recoverable.
+An offline replay of the saved response retained the two spoken words.
+`test/helpers/audioManagerTranscriptionKeywords.test.js` covers streamed and
+JSON responses. `test/helpers/dictionaryEchoFilter.test.js` covers near misses.
+
+## Clear the native Workspace on control panel reload, December 11, 2026
+
+The Workspace child can survive a full renderer reload into Home and cover
+Mission Control. React cleanup can be skipped. On the parent’s `did-navigate`,
+detach even when no view exists yet so a pending viewer connection cannot
+attach later. Keep same-document navigation and tray restore intact. The
+Electron workspace rendering fixture reproduced the stale view before the fix
+and checks the parent pixels after both reload cases.
+
+## Test dialog shortcuts with Hands Free running, December 11, 2026
+
+An isolated Electron test closed the commands dialog on Escape. The same key
+left it open in the running desktop visualizer. The startup log showed Escape
+registered globally as the cancel hotkey. Keep a visible close button and a
+voice dismissal path, and check both in the actual app before advertising a key.
+
 ## Check the Windows focus payload with zero and multiple models, December 11, 2026
 
 Windows PowerShell serialized a missing conditional branch as `{}`. The
@@ -7,6 +59,17 @@ greeting called `.match()` on that value and failed before speech. Return an
 explicit `$null` when the probe finds zero or multiple controls. Ignore any
 non-string model at the JavaScript boundary and keep the verified editor and
 agent. The Windows test runs the actual JSON expression for all three counts.
+
+## Check each startup suggestion across launches, December 11, 2026
+
+The original counter made 210 distinct trios from 18 suggestions. A test of
+two consecutive launches missed the first repeated coding idea on launch six.
+Test individual ideas and source URLs against the saved archive. The old
+counter only proves which ideas were selected. For new batches, mark playback
+complete only after the matching speech request succeeds without a skip.
+See `startupIdeaArchive.test.js`, `startupResearch.test.js` and the renderer
+priority test. Three isolated research calls returned nine distinct links.
+These checks did not verify audible playback.
 
 ## Check both sides of spoken announcements, December 11, 2026
 
