@@ -132,6 +132,14 @@ function registerHandsFreeIpc({
     else if (action.type === "skip") session.skip(action.id);
     else if (action.type === "stop") session.stop();
     else if (action.type === "replay") session.replay(action.id);
+    else if (action.type === "navigate") {
+      const source = isDictation(event) ? session.readingRef : action.source;
+      const item = session.find(source);
+      if (!item) throw new Error("No current agent reply is available.");
+      if (item.speakerRole === "helper" && !isHelperReadbackEnabled())
+        throw new Error("Enable helper summaries to replay this reply.");
+      session.navigate(action.id, source);
+    }
     else if (action.type === "load-saved") session.loadSaved();
     else throw new Error("Unknown inbox action.");
     return snapshot();

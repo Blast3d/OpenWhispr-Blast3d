@@ -3555,9 +3555,13 @@ class IPCHandlers {
         reading?.speakerRole === "main" &&
         reading.kind !== "discord" &&
         !item?.remoteDelivery;
+      const fromDictation = event.sender === this.windowManager.mainWindow?.webContents;
       return speakText(text, {
         ...selected,
         ...normalizeSpeechSpeaker(selected),
+        ...(reading && fromDictation
+          ? { onReadbackProgress: handsFreeSession.progressListener(handsFreeSession.readingRef) }
+          : {}),
         ...(useOpenAI
           ? {
               backend: "openai",
@@ -3570,6 +3574,47 @@ class IPCHandlers {
 
     ipcMain.handle("stop-speech", () => {
       return stopSpeech();
+    });
+
+    const isStartupGreetingSender = (event, win) => {
+      return (
+        win &&
+        !win.isDestroyed() &&
+        event.sender === win.webContents &&
+        event.senderFrame &&
+        event.senderFrame === win.webContents.mainFrame
+      );
+    };
+
+    ipcMain.handle("mission-snapshot", (event, options) => {
+      if (!isStartupGreetingSender(event, this.windowManager.controlPanelWindow))
+        throw new Error("The control panel is required.");
+      return require("./missionData").getMissionSnapshot(options);
+    });
+    ipcMain.handle("mission-command", (event, action) => {
+      const { mainWindow, controlPanelWindow } = this.windowManager;
+      const fromVoice = isStartupGreetingSender(event, mainWindow);
+      const fromPanel = isStartupGreetingSender(event, controlPanelWindow);
+      if (!fromVoice && !fromPanel) return false;
+      const allowed = fromVoice ? ["search", "routine", "open", "brief"] : ["speak"];
+      const target = fromVoice ? controlPanelWindow : mainWindow;
+      if (!target || target.isDestroyed() || target.webContents.isDestroyed() ||
+          !allowed.includes(action?.type) || typeof action.id !== "string" ||
+          action.id.length > (fromVoice ? 200 : 1600)) return false;
+      target.webContents.send("mission-command", { type: action.type, id: action.id });
+      return true;
+    });
+
+    ipcMain.handle("resolve-startup-greeting", async (event) => {
+      if (!isStartupGreetingSender(event, this.windowManager.controlPanelWindow)) return null;
+      const ownWindows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed());
+      const foreground =
+        process.platform === "win32"
+          ? await this.clipboardManager
+              .detectStartupForeground(ownWindows.map((win) => win.getNativeWindowHandle()))
+              .catch(() => null)
+          : null;
+      return require("./startupGreeting").describeStartupGreeting([], foreground);
     });
 
     ipcMain.handle("get-channel-status", () => {

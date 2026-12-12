@@ -100,6 +100,29 @@ test("only a ready visible control tab gets the frame, never its connection cred
   assert.equal(tab.lastFrame, null);
 });
 
+test("moving windows refreshes identical pixels at the new size and cancels old input", async (t) => {
+  const { tab, panel, receive, changeView, messages, requests, frame } = setup(t);
+  receive({ type: "ready" });
+  receive({ type: "viewport", mode: "fill", width: 640, height: 400 });
+  await tab.refresh();
+  const old = tab.client.controller.signal;
+  panel.viewColumn = 3;
+  changeView();
+  assert.equal(old.aborted, true);
+  receive({ type: "input", instance: frame.instance, event: { kind: "text", text: "late" } });
+  receive({ type: "viewport", mode: "fill", width: 1920, height: 1080 });
+  await tab.refresh();
+  assert.deepEqual(requests.map(({ route }) => route), [
+    "/v1/control-panel/frame?width=640&height=400",
+    "/v1/control-panel/frame?width=1920&height=1080",
+  ]);
+  assert.equal(messages.length, 2);
+  assert.deepEqual(messages[1], messages[0]);
+  changeView();
+  await tab.refresh();
+  assert.equal(messages.length, 2, "ordinary focus changes still deduplicate the image");
+});
+
 test("a stale frame, a hidden tab and a background tab cannot submit input", async (t) => {
   const { tab, panel, receive, requests, changeView } = setup(t);
   receive({ type: "ready" });

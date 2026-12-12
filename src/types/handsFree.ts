@@ -24,6 +24,7 @@ export interface ReadbackItem {
 
 export interface HandsFreeState {
   version: number;
+  navigation?: { id: string; attempt: number; resume: boolean };
   targetKey?: string;
   archive?: {
     pending: number;
@@ -80,6 +81,7 @@ export interface ContactDocument {
 }
 
 export interface HandsFreeAction {
-  type: "select" | "skip" | "stop" | "replay" | "load-saved";
+  type: "select" | "skip" | "stop" | "replay" | "load-saved" | "navigate";
   id?: string;
+  source?: { id: string; attempt: number };
 }

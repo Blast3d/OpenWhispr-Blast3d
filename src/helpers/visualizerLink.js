@@ -57,6 +57,7 @@ const METHODS = [
   "clearGrokActivity",
   "openDashboard",
   "openWorkspaceDashboard",
+  "getMissionSummary",
   "getTeamMix",
   "listTeamMixRuns",
   "saveTeamMix",
@@ -657,6 +658,10 @@ class VisualizerLink {
       openWorkspaceDashboard: (args) => {
         if (args.length !== 1) throw validation("Choose one named dashboard.");
         return this.source.openWorkspaceDashboard(args[0]);
+      },
+      getMissionSummary: (args) => {
+        if (args.length > 1) throw validation("Provide at most one worker id.");
+        return this.source.getMissionSummary(...args);
       },
       getTeamMix: (args) => {
         if (args.length > 1) throw validation("Provide at most one run id.");

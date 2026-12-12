@@ -446,6 +446,8 @@ test("the extension registers its commands, serializer, view and settings listen
     [...created.commands.keys()].sort(),
     [
       "openwhispr.voiceVisualizer.diagnostics",
+      "openwhispr.voiceVisualizer.dockControlPanel",
+      "openwhispr.voiceVisualizer.floatControlPanel",
       "openwhispr.voiceVisualizer.open",
       "openwhispr.voiceVisualizer.openControlPanel",
       "openwhispr.voiceVisualizer.openToSide",
@@ -503,6 +505,8 @@ test("the extension manifest declares every command, setting and view it uses", 
   const declared = manifest.contributes.commands.map((c) => c.command).sort();
   const registered = [
     "openwhispr.voiceVisualizer.diagnostics",
+    "openwhispr.voiceVisualizer.dockControlPanel",
+    "openwhispr.voiceVisualizer.floatControlPanel",
     "openwhispr.voiceVisualizer.open",
     "openwhispr.voiceVisualizer.openControlPanel",
     "openwhispr.voiceVisualizer.openToSide",
@@ -587,6 +591,65 @@ test("Open VR failures return only the fixed safe message", async () => {
   const result = await runtime.openVR();
   assert.equal(result.success,false);assert.equal(messages.length,1);assert.equal(result.error,messages[0]);
   assert.doesNotMatch(JSON.stringify(result),/secret|bootstrap|private/u);runtime.dispose();
+});
+
+test("the control panel offers a single tab move in each window and guards multi-selection", () => {
+  const { contributes } = require("../../tools/vscode-voice-visualizer/package.json");
+  const actions = contributes.menus["editor/title"];
+  for (const [name, context] of [["float", "!isAuxiliaryWindow"], ["dock", "isAuxiliaryWindow"]]) {
+    const id = "openwhispr.voiceVisualizer." + name + "ControlPanel";
+    const button = actions.find(({ command }) => command === id);
+    const command = contributes.commands.find(({ command }) => command === id);
+    assert.equal(button.when, "activeWebviewPanelId == openwhispr.controlPanel && " + context);
+    assert.match(button.group, /^navigation/);
+    assert.ok(command.icon);
+    assert.match(command.enablement, /!multipleEditorsSelectedInGroup/);
+  }
+});
+
+test("floating, revealing and docking reuse the exact same control panel", async (t) => {
+  const { runtime, vscode, created } = setup();
+  t.after(() => runtime.dispose());
+  runtime.openControlPanel();
+  const tab = runtime.controlPanel;
+  const { panel } = tab;
+  const group = { viewColumn: 2, activeTab: { input: { viewType: "mainThreadWebview-openwhispr.controlPanel" } } };
+  vscode.window.tabGroups = { activeTabGroup: group };
+  panel.viewColumn = 2;
+  await runtime.moveControlPanel("float");
+  group.viewColumn = panel.viewColumn = 3;
+  runtime.openControlPanel();
+  assert.deepEqual(panel.revealed, [[3, undefined]]);
+  group.activeTab.input.viewType = panel.viewType;
+  await runtime.moveControlPanel("dock");
+  assert.deepEqual(created.executed, [
+    ["workbench.action.moveEditorToNewWindow"],
+    ["workbench.action.moveEditorToFirstGroup"],
+  ]);
+  assert.equal(created.panels.length, 1);
+  assert.equal(runtime.controlPanel, tab);
+});
+
+test("move commands ignore a different editor, stale group or hidden panel", async (t) => {
+  const { runtime, vscode, created } = setup();
+  t.after(() => runtime.dispose());
+  const group = { viewColumn: 1, activeTab: { input: { viewType: "openwhispr.voiceVisualizer" } } };
+  vscode.window.tabGroups = { activeTabGroup: group };
+  await runtime.moveControlPanel("dock");
+  runtime.openControlPanel();
+  const { panel } = runtime.controlPanel;
+  panel.viewColumn = 1;
+  await runtime.moveControlPanel("float");
+  group.activeTab.input.viewType = panel.viewType;
+  group.viewColumn = 2;
+  await runtime.moveControlPanel("dock");
+  panel.viewColumn = 2;
+  panel.active = false;
+  await runtime.moveControlPanel("float");
+  panel.active = true;
+  panel.visible = false;
+  await runtime.moveControlPanel("dock");
+  assert.deepEqual(created.executed, []);
 });
 
 test("a later docked shortcut reaches the panel immediately during a cold launch", async (t) => {

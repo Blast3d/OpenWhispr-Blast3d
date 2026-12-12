@@ -1,5 +1,26 @@
 # OpenWhispr fork handoff
 
+## Mission Control and VS Code docking, December 11, 2026
+
+The Mission Control feature commit on `feat/unified-workspace` builds on
+`ad46b981` and reads local records through Agent-Orchestrator `b55cf88`.
+Home contains the overview, Workshop, Routines, Briefing, Memory, Team and
+Map. Dictation history has its own sidebar entry. The VS Code extension
+moves the existing control panel tab. See [Home and the voice commands](docs/USER_MANUAL.md#mission-control-on-home).
+
+The isolated publishing checkout passed `npm.cmd run typecheck`,
+`npm.cmd run build:renderer`, `npm.cmd run skills:check` and
+`node test/fixtures/missionControl.cjs`. Regenerate the visualizer with
+`node ui/readback-avatar/build-liquid.cjs` followed by
+`node ui/readback-avatar/build-live.cjs` and run `npm.cmd run sync-page` in
+the VS Code extension before running its tests. The screen checks use a
+muted fixture with sample activity and a simulated Chat transport.
+
+At the next authorized live session, check Float and Dock across monitors,
+speak a named routine and verify audible readback. Use a reviewed test
+prompt if checking Workshop with a real provider. No app restart or editor
+reload was part of publication.
+
 ## Away call greeting latency, November 14, 2026 Mountain
 
 The request was to reduce the greeting delay after the phone answer is detected.

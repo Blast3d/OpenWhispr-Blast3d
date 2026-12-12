@@ -233,29 +233,60 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   :is(.antigravity-panel,.grok-panel) :is(select,button){background:var(--feed-bg);border-color:color-mix(in srgb,var(--feed) 30%,transparent);color:var(--feed-ink);}
   #settingsStatus{font-size:11px;color:#f3c887;margin:0;}
   @media(max-width:979px){.activity-panels{top:18px;bottom:auto;height:28vh;width:calc(100vw - 36px);left:18px;flex-direction:row;gap:10px;overflow-x:auto;}.activity-panel{flex:1 0 240px;min-height:0;min-width:0;}.activity-log{font-size:11px;padding:8px 10px;}.activity-head{padding:10px 10px 7px;font-size:11px;gap:5px;}.activity-tools{padding:0 8px 8px;gap:5px;}.activity-head small{font-size:8px;}.claude-panel .activity-head>span{gap:5px;}.claude-mascot{width:20px;height:17px;}}
-  .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;max-width:calc(100vw - 32px);border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
+  .workspace-tabs{position:fixed;z-index:7;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;width:max-content;max-width:calc(100vw - 24px);overflow:auto;scrollbar-width:thin;white-space:nowrap;border:1px solid #62b8f244;border-radius:999px;background:#07131ff2;box-shadow:0 6px 30px #0005;}
   .workspace-tabs button{border:0;border-radius:999px;padding:9px 18px;background:transparent;color:#9bb6c9;font:500 12px 'JetBrains Mono',Consolas,monospace;cursor:pointer;}
   .workspace-tabs button[aria-pressed="true"]{background:#17334a;color:#d9efff;box-shadow:inset 0 0 0 1px #71c5ff44;}
   .workspace-tabs button:hover{color:#e7f5ff;}
-  .workspace-tabs button:focus-visible,.dashboard-card:focus-visible{outline:2px solid #87cefa;outline-offset:3px;}
-  .dashboards-workspace{position:fixed;z-index:6;inset:0;pointer-events:none;--dashboard-width:168px;}
+  .workspace-tabs button:focus-visible,.dashboard-card:focus-visible{outline:3px solid #a9dcff;outline-offset:3px;}
+  .dashboards-workspace{position:fixed;z-index:6;inset:0;pointer-events:none;--dashboard-width:192px;container:gallery / size;}
   .dashboards-workspace[hidden]{display:none;}
-  .dashboard-heading{position:absolute;top:80px;left:18px;right:18px;text-align:center;}
-  .dashboard-heading h1{font:500 12px 'JetBrains Mono',Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:0 0 7px;}
-  .dashboard-heading p{color:#91afc3;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;}
-  .dashboard-grid{position:absolute;top:142px;bottom:190px;left:50%;transform:translateX(-50%);width:min(580px,calc(100% - 36px));overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:12px;padding:6px;pointer-events:auto;scrollbar-width:thin;scrollbar-color:#285470 transparent;}
-  .dashboard-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;text-align:left;min-width:0;min-height:58px;padding:11px 16px;border:1px solid color-mix(in srgb,var(--accent) 42%,#153044);border-radius:16px;background:linear-gradient(140deg,#102b32ed,#07151ef5);color:#c4d8e5;box-shadow:0 8px 25px #0005,inset 0 1px 0 #c6ffe01a,0 0 20px color-mix(in srgb,var(--accent) 8%,transparent);backdrop-filter:blur(12px);cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s;}
-  .dashboard-card::after{content:'↗';position:absolute;right:13px;top:11px;color:var(--accent);font:14px 'IBM Plex Sans',system-ui,sans-serif;opacity:.65;}
+  .dashboard-heading{position:absolute;top:76px;left:50%;transform:translateX(-50%);text-align:center;width:max-content;max-width:calc(100% - 24px);text-shadow:0 1px 4px #000;}
+  .dashboard-heading h1{font:600 18px/1.3 'IBM Plex Sans',system-ui,sans-serif;letter-spacing:-.02em;color:#ecf7ff;margin:0 0 4px;}
+  .dashboard-heading p{color:#b7cfe0;font:13px/1.45 'IBM Plex Sans',system-ui,sans-serif;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+  .dashboard-grid{position:absolute;top:138px;bottom:68px;left:50%;transform:translateX(-50%);width:min(580px,calc(100% - 24px));overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:10px;padding:7px;pointer-events:auto;scrollbar-width:thin;scrollbar-color:#6383a1 transparent;overscroll-behavior:contain;}
+  .dashboard-card{position:relative;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;min-width:0;min-height:66px;padding:10px 14px;border:1px solid color-mix(in srgb,var(--accent) 37%,#254458);border-radius:15px;background:linear-gradient(128deg,#102b36f7,#091723f7);color:#c4d8e5;box-shadow:0 6px 18px #0006,inset 0 1px 0 #c6ffe01a;backdrop-filter:blur(10px);cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s;}
+  .dashboard-card::after{content:'→';position:absolute;right:13px;top:11px;color:var(--accent);font:600 16px/1 'IBM Plex Sans',system-ui,sans-serif;}
+  .dashboard-card[data-workspace-dashboard="boise-drone-map"]::after{content:'↗';}
+  .dashboard-card[aria-busy=true]::after{content:'…';}
   .dashboard-card:hover,.dashboard-card:focus-visible{border-color:var(--accent);background:linear-gradient(140deg,#193b3eed,#0b2130f5);box-shadow:0 10px 30px #0006,0 0 24px color-mix(in srgb,var(--accent) 18%,transparent),inset 0 1px 0 #c6ffe033;}
-  .dashboard-card:disabled{opacity:.6;cursor:default;}
-  .dashboard-name{color:#d8edfb;font:500 12px 'JetBrains Mono',Consolas,monospace;padding-right:12px;}
+  .dashboard-card:disabled{cursor:default;border-color:#557185;}
+  .dashboard-card:disabled::after{color:#8ca8b7;}
+  .dashboard-card[aria-busy=true]{border-color:var(--accent);cursor:progress;}
+  .dashboard-name{color:#edf7ff;font:650 15px/1.25 'IBM Plex Sans',system-ui,sans-serif;letter-spacing:-.01em;padding-right:17px;}
   .dashboard-description{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
-  .dashboard-action{color:#91afc3;font:500 10px 'JetBrains Mono',Consolas,monospace;}
+  .dashboard-action{color:#bcd3e3;font:400 13px/1.3 'IBM Plex Sans',system-ui,sans-serif;}
+  .dashboard-card[aria-busy=true] .dashboard-action{color:var(--accent);}
+  .dashboard-card[data-reading=ready] .dashboard-action{color:var(--accent);font-variant-numeric:tabular-nums;}
+  .dashboard-card[data-reading=missing] .dashboard-action{color:#adbecc;}
+  #workerTargets{position:fixed;inset:0;pointer-events:none;z-index:1;}
+  .worker-target{position:absolute;left:0;top:0;pointer-events:auto;touch-action:none;padding:0;cursor:pointer;border:1px dashed transparent;border-radius:50%;background:none;}
+  .worker-target:is(:hover,:focus-visible,[aria-expanded=true]){outline:0;border-color:var(--worker-color);box-shadow:0 0 12px #bceaff44;}
+  .worker-target:is(:hover,:focus-visible)::after{content:attr(data-name);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);width:max-content;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#05141eed;color:var(--worker-color);padding:4px 7px;border-radius:7px;font:12px system-ui;}
+  #workerList,#workerDetail{position:fixed;top:18px;right:18px;z-index:6;box-sizing:border-box;color:#d4e8f5;border-radius:20px;border:1px solid #47859c77;background:#07131ff5;font:13px/1.5 system-ui,sans-serif;}
+  #workerList{padding:7px 13px;cursor:pointer;}
+  #workerDetail{width:min(322px,calc(100vw - 32px));top:74px;max-height:calc(100dvh - 162px);padding:15px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;box-shadow:0 8px 38px #0009;}
+  #workerDetail h2{font:650 17px/1.3 system-ui;margin:0 30px 3px 0;color:#eef9ff;}
+  #workerDetail p{margin:0;color:#afc7d7;}
+  #workerDetail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 13px;margin:14px 0;}
+  #workerDetail dt{color:#97b9cc;}
+  #workerDetail dd{margin:0;}
+  #workerDetail button{background:#132f43;border:1px solid #538ba255;color:#cfebfa;padding:5px 10px;font:inherit;border-radius:10px;cursor:pointer;}
+  #workerDetail button:disabled{opacity:.45;cursor:default;}
+  #workerClose{position:absolute;right:12px;top:12px;}
+  #workerDetail footer{display:flex;align-items:center;justify-content:space-between;gap:6px;}
+  #workerList:focus-visible,#workerDetail button:focus-visible{outline:2px solid #a9dcff;outline-offset:2px;}
+  #workerDetail[hidden],#workerList[hidden],.dashboards-open :is(#workerTargets,#workerList,#workerDetail){display:none;}
+  @media(max-width:640px){#workerList{top:68px;right:16px;padding:4px 10px;}#workerDetail{top:105px;right:16px;max-height:calc(100dvh - 195px);}html:not(.dashboards-open):has(#workerList:not([hidden])) .activity-panels{top:106px;}}
+  @media(forced-colors:active){.worker-target:is(:hover,:focus-visible,[aria-expanded=true]){outline:2px solid Highlight;}}
   .dashboard-orbit .dashboard-grid{inset:0;width:auto;transform:none;overflow:visible;display:block;padding:0;pointer-events:none;perspective:1000px;}
   .dashboard-orbit .dashboard-card{position:absolute;left:0;top:0;width:var(--dashboard-width);pointer-events:none;will-change:transform,opacity;}
   .dashboard-orbit[data-phase="open"] .dashboard-card{pointer-events:auto;will-change:auto;}
   #dashboardStatus{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - 36px);width:max-content;color:#b7cfe0;background:#07151ef2;border:1px solid #62b8f244;border-radius:10px;padding:9px 14px;font:12px/1.5 'IBM Plex Sans',system-ui,sans-serif;margin:0;text-align:center;}
   #dashboardStatus:empty{display:none;}
+  #dashboardStatus:not(:empty){bottom:8px;max-height:56px;overflow:auto;pointer-events:auto;overflow-wrap:anywhere;}
+  .dashboards-workspace:not(.dashboard-orbit) .dashboard-heading{padding:6px 14px;border-radius:12px;background:#07151ef2;top:70px;}
+  body:has(#status:not([data-state="idle"])) .dashboards-workspace:not(.dashboard-orbit) .dashboard-grid{bottom:min(178px,36cqh);}
+  body:has(#status[data-state="idle"]) .dashboards-workspace:not(.dashboard-orbit) #dashboardStatus:empty+.dashboard-grid{bottom:12px;}
   .dashboards-open .rail,.dashboards-open .controls-toggle{visibility:hidden;pointer-events:none;}
   .dashboards-open:has(.activity-panel:not([hidden]) .activity-entry){--dashboard-text-gutter:clamp(190px,30vw,350px);}
   .dashboards-open .dashboards-workspace{left:var(--dashboard-text-gutter,0px);top:var(--dashboard-text-band,0px);}
@@ -270,9 +301,26 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   }
   .activity-panels{top:max(8vh,78px);}
   @media(max-width:979px){.activity-panels{top:82px;}}
-  @media(max-width:600px){.dashboard-card{padding:10px 12px;}.dashboard-name{font-size:11px;}.dashboard-action{font-size:9px;}.dashboard-card::after{right:10px;font-size:12px;}.workspace-tabs button{padding:8px 15px;}}
-  @media(max-width:309px){.dashboard-grid{grid-template-columns:1fr;}}
-  @media(max-height:479px){.dashboard-heading{display:none;}.dashboard-grid{top:82px;bottom:70px;}}
+  @media(max-width:600px){.workspace-tabs button{padding:8px 15px;}}
+  @media(max-width:360px){.workspace-tabs button{padding:8px 9px;font-size:11px;}}
+  @container gallery (max-width:600px){
+    .dashboard-card{padding:9px 11px;min-height:62px;}
+    .dashboard-name{font-size:14px;}.dashboard-action{font-size:12px;}
+    .dashboard-card::after{right:10px;top:12px;font-size:14px;}
+  }
+  @container gallery (max-width:359px){
+    .dashboard-card{padding:7px 9px;}.dashboard-name{font-size:13px;padding-right:0;}
+    .dashboard-card::after{display:none;}.dashboard-action{font-size:11.5px;}
+  }
+  @container gallery (max-width:309px){.dashboard-grid{grid-template-columns:1fr;}}
+  @container gallery (max-height:600px){
+    .dashboard-grid{gap:6px;}
+    .dashboard-card{padding-block:8px;min-height:58px;}
+  }
+  @container gallery (max-height:479px){.dashboard-heading{display:none;}.dashboard-grid{top:72px;bottom:68px;}}
+  @container gallery (max-height:410px){.dashboard-card{min-height:52px;gap:2px;padding-block:6px;}}
+  @media(prefers-reduced-motion:reduce){.dashboard-card{transition:none;}}
+  @media(forced-colors:active){.dashboard-card{border:1px solid ButtonText;}.dashboard-card:focus-visible{outline-color:Highlight;}}
 
   @font-face{font-family:'JetBrains Mono';src:url('./JetBrainsMono.woff2') format('woff2');font-weight:500;font-display:swap;}
   .rail .block:nth-child(2){display:none;}
@@ -289,6 +337,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   <div class="studio">
     <div class="stage" id="stage">
       <canvas id="view" aria-label="Amorphous liquid globule made of swirling code characters"></canvas>
+      <div id="workerTargets" role="group" aria-label="Orbiting workers"></div>
       <p class="nogl" id="nogl" hidden>This preview needs WebGL. Open it in a desktop Chrome, Edge or Firefox window.</p>
       <div class="hud top"><div class="ident"><span class="nm" id="hudName">Vesper</span><span class="tc">Liquid code</span></div><div class="status" id="status" data-state="idle"><i></i><span id="statusText">Waiting for readback</span></div></div>
       <div class="hud bottom"><p class="caption" id="caption" aria-label="Speech subtitles"></p></div>
@@ -352,20 +401,37 @@ Claude Code</span><small>Silent</small></div>
   </div>
   
 </div>
+<button type="button" id="workerList" aria-expanded="false" aria-controls="workerDetail" hidden>Workers</button>
+<section id="workerDetail" aria-labelledby="workerName" hidden>
+  <h2 id="workerName"></h2>
+  <button type="button" id="workerClose" aria-label="Close worker details">×</button>
+  <p id="workerStatus" role="status"></p>
+  <dl>
+    <dt>Task</dt><dd id="workerTask"></dd>
+    <dt>Model</dt><dd id="workerModel"></dd>
+    <dt>Elapsed</dt><dd id="workerElapsed"></dd>
+    <dt>Progress</dt><dd id="workerProgress"></dd>
+  </dl>
+  <footer>
+    <button type="button" id="workerPrev">Previous</button>
+    <span id="workerPosition"></span>
+    <button type="button" id="workerNext">Next</button>
+  </footer>
+</section>
 <section class="dashboards-workspace" id="dashboardsWorkspace" aria-labelledby="dashboardHeading" tabindex="-1" hidden inert>
-  <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboards</h1><p>Choose a dashboard · Esc to return</p></div>
+  <div class="dashboard-heading"><h1 id="dashboardHeading">Dashboard shortcuts</h1><p id="dashboardContext">Choose Visualizer or press Esc to return.</p></div>
   <p id="dashboardStatus" role="status" aria-live="polite"></p>
   <div class="dashboard-grid">
-    <button type="button" class="dashboard-card" data-workspace-dashboard="brain" data-dashboard-title="Memory" aria-label="Open Memory dashboard in OpenWhispr"><span class="dashboard-name">Memory</span><span class="dashboard-description">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in OpenWhispr"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description">Current work, runs, and worker activity.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in OpenWhispr"><span class="dashboard-name">Usage</span><span class="dashboard-description">Provider availability and saved usage readings.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in OpenWhispr"><span class="dashboard-name">Tasks</span><span class="dashboard-description">Task progress, results, and reviews.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in OpenWhispr"><span class="dashboard-name">Contributions</span><span class="dashboard-description">Who helped and the work kept in each project.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in OpenWhispr"><span class="dashboard-name">Experiments</span><span class="dashboard-description">Saved experiment results and comparisons.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in OpenWhispr"><span class="dashboard-name">System map</span><span class="dashboard-description">How the workspace tools connect.</span><span class="dashboard-action">Open in workspace ↗</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description">Voice controls, readback, and app settings.</span><span class="dashboard-action">Open dashboard ↗</span></button>
-    <button type="button" class="dashboard-card" id="teamMixCard" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix"><span class="dashboard-name">Team mix</span><span class="dashboard-description">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Open in workspace</span></button>
-    <button type="button" class="dashboard-card" data-workspace-dashboard="boise-drone-map" data-dashboard-title="Boise Drone Map" aria-label="Open the Boise Drone Leads Command Center"><span class="dashboard-name">Boise Drone Map</span><span class="dashboard-description">Boise Drone Leads Command Center.</span><span class="dashboard-action">Open in browser ↗</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-brain" data-workspace-dashboard="brain" data-dashboard-title="Memory" aria-label="Open Memory dashboard in OpenWhispr"><span class="dashboard-name">Memory</span><span class="dashboard-description" id="shortcut-brain">Project memory, reviewed facts, and saved lessons.</span><span class="dashboard-action">Find reviewed facts</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-orchestrator" data-workspace-dashboard="orchestrator" data-dashboard-title="Orchestrator" aria-label="Open Orchestrator dashboard in OpenWhispr"><span class="dashboard-name">Orchestrator</span><span class="dashboard-description" id="shortcut-orchestrator">Current work, runs, and worker activity.</span><span class="dashboard-action">Track active runs</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-usage" data-workspace-dashboard="usage" data-dashboard-title="Usage" aria-label="Open Usage dashboard in OpenWhispr"><span class="dashboard-name">Usage</span><span class="dashboard-description" id="shortcut-usage">Provider availability and saved usage readings.</span><span class="dashboard-action">Check allowances</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-tasks" data-workspace-dashboard="tasks" data-dashboard-title="Tasks" aria-label="Open Tasks dashboard in OpenWhispr"><span class="dashboard-name">Tasks</span><span class="dashboard-description" id="shortcut-tasks">Task progress, results, and reviews.</span><span class="dashboard-action">Review task results</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-contributions" data-workspace-dashboard="contributions" data-dashboard-title="Contributions" aria-label="Open Contributions dashboard in OpenWhispr"><span class="dashboard-name">Contributions</span><span class="dashboard-description" id="shortcut-contributions">Who helped and the work kept in each project.</span><span class="dashboard-action">See who helped</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-experiments" data-workspace-dashboard="experiments" data-dashboard-title="Experiments" aria-label="Open Experiments dashboard in OpenWhispr"><span class="dashboard-name">Experiments</span><span class="dashboard-description" id="shortcut-experiments">Saved experiment results and comparisons.</span><span class="dashboard-action">Compare results</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-system-map" data-workspace-dashboard="system-map" data-dashboard-title="System map" aria-label="Open System map dashboard in OpenWhispr"><span class="dashboard-name">System map</span><span class="dashboard-description" id="shortcut-system-map">How the workspace tools connect.</span><span class="dashboard-action">Explore connections</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-openwhispr" data-workspace-dashboard="openwhispr" data-dashboard-title="OpenWhispr" aria-label="Open OpenWhispr dashboard"><span class="dashboard-name">OpenWhispr</span><span class="dashboard-description" id="shortcut-openwhispr">Voice controls, readback, and app settings.</span><span class="dashboard-action">Voice and settings</span></button>
+    <button type="button" class="dashboard-card" id="teamMixCard" aria-describedby="shortcut-team-mix" data-workspace-dashboard="team-mix" data-dashboard-title="Team mix" aria-label="Open Team mix in OpenWhispr"><span class="dashboard-name">Team mix</span><span class="dashboard-description" id="shortcut-team-mix">Family shares, tiers, and default mix for new or open runs.</span><span class="dashboard-action">Set provider shares</span></button>
+    <button type="button" class="dashboard-card" aria-describedby="shortcut-boise-drone-map" data-workspace-dashboard="boise-drone-map" data-dashboard-title="Boise Drone Map" aria-label="Open Boise Drone Map in the browser"><span class="dashboard-name">Boise Drone Map</span><span class="dashboard-description" id="shortcut-boise-drone-map">Boise Drone Leads Command Center.</span><span class="dashboard-action">Open in browser</span></button>
   </div>
 </section>
 <script src="./three.min.js"></script>
@@ -377,8 +443,58 @@ Claude Code</span><small>Silent</small></div>
   const tabs = [element("visualizerTab"), element("dashboardsTab")];
   const dashboards = element("dashboardsWorkspace");
   const status = element("dashboardStatus");
+  const context = element("dashboardContext");
+  const help = context?.textContent;
   const bridge = window.openWhisprVisualizer;
   const opening = new Set();
+  const cards = new Map();
+  let refreshId = 0;
+  let refreshTimer;
+  const summaryAvailable = typeof bridge?.getMissionSummary === "function";
+  function updateLabel(id, value, detail) {
+    const card = cards.get(id);
+    if (!card || !card.enabled) return;
+    const { button, action, title, label } = card;
+    card.current = value || "Data unavailable";
+    if (!opening.has(id)) action.textContent = card.current;
+    button.dataset.reading = value ? "ready" : "missing";
+    button.title = [label, value, detail].filter(Boolean).join(" · ");
+    button.setAttribute("aria-label", [title, card.current, detail].filter(Boolean).join(". "));
+  }
+  function paintSummary(data) {
+    const counted = (n, text) => Number.isSafeInteger(n) && n >= 0 ? n + " " + text : "";
+    const { working, review, blocked, memories, questions, lowest, run, partial } = data || {};
+    if (context) context.textContent = run ? (partial ? "Partial run · " : "Run · ") + run : help;
+    const runLabel = partial ? "Task counts may be incomplete · " + run : run;
+    const total = (n, text) => counted(n, text) && (partial ? n + "+ " + text : counted(n, text));
+    updateLabel("brain", counted(memories, memories === 1 ? "memory" : "memories"), run);
+    updateLabel("orchestrator", total(working, "working"), runLabel);
+    updateLabel("openwhispr", counted(questions, questions === 1 ? "question" : "questions"), "Project voice inbox");
+    const attention = total(review, "to review");
+    const issue = total(blocked, "held");
+    const flagged = blocked ? total(review + blocked, "for attention") : attention;
+    updateLabel("tasks", flagged, [runLabel, attention, issue].filter(Boolean).join(" · "));
+    updateLabel("usage", Number.isFinite(lowest?.remaining) ? lowest.remaining.toFixed(1) + "% left · saved" : "",
+      lowest ? ["Lowest remaining", lowest.name, lowest.asOf ? "Saved " + lowest.asOf : "Reading time unknown"].join(" · ") : "");
+  }
+
+  function watchSummary() {
+    if (!summaryAvailable) return;
+    const ticket = ++refreshId;
+    clearTimeout(refreshTimer);
+    if (selected !== 1 || document.hidden) return;
+    if (context) context.textContent = help;
+    for (const id of ["brain", "orchestrator", "tasks", "usage", "openwhispr"]) updateLabel(id, "Checking…");
+    async function refresh() {
+      let data;
+      try { data = await bridge.getMissionSummary(); } catch { /* Link may be reconnecting. */ }
+      if (ticket !== refreshId) return;
+      paintSummary(data);
+      refreshTimer = setTimeout(refresh, 10000);
+    }
+    void refresh();
+  }
+  if (summaryAvailable) document.addEventListener("visibilitychange", watchSummary);
   let latestRequest = 0;
   let selected = 0;
   let sceneMenu;
@@ -405,6 +521,7 @@ Claude Code</span><small>Silent</small></div>
     dashboards.setAttribute("aria-hidden", String(!open));
     if (sceneMenu) sceneMenu.setOpen(open);
     else dashboards.hidden = !open;
+    watchSummary();
     if (focus) tabs[index].focus();
   }
 
@@ -438,7 +555,7 @@ Claude Code</span><small>Silent</small></div>
   window.addEventListener("keydown", escape);
   select(0);
 
-  if (!bridge) status.textContent = "Open this Visualizer from OpenWhispr to use these shortcuts.";
+  if (!bridge) status.textContent = "Preview only. Open the Visualizer in OpenWhispr to use these shortcuts.";
   else if (typeof bridge.openWorkspaceDashboard !== "function")
     status.textContent = "Restart OpenWhispr to open these dashboards.";
 
@@ -449,6 +566,10 @@ Claude Code</span><small>Silent</small></div>
     const action = button.querySelector(".dashboard-action");
     const label = action.textContent;
     button.disabled = typeof bridge?.[method] !== "function";
+    const card = { button, label, action, title, current: label, enabled: !button.disabled };
+    cards.set(id, card);
+    if (button.disabled) action.textContent = "Unavailable";
+    else button.title = button.getAttribute?.("aria-label") || title;
     button.addEventListener("click", async () => {
       if (button.disabled || opening.has(id)) return;
       opening.add(id);
@@ -473,7 +594,7 @@ Claude Code</span><small>Silent</small></div>
         opening.delete(id);
         button.disabled = false;
         button.setAttribute("aria-busy", "false");
-        action.textContent = label;
+        action.textContent = card.current;
       }
     });
   }
@@ -491,7 +612,7 @@ Claude Code</span><small>Silent</small></div>
   }
   $('toggleControls').addEventListener('click',()=>showControls($('controlsPanel').hidden));
   addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&!$('controlsPanel').hidden){showControls(false);$('toggleControls').focus();}
+    if(event.key==='Escape'&&$('workerDetail').hidden&&!$('controlsPanel').hidden){showControls(false);$('toggleControls').focus();}
   });
   let renderer;
   try {
@@ -1183,7 +1304,7 @@ Claude Code</span><small>Silent</small></div>
           helper=showHelper(id,name);
         } else if(active&&!helper.dispatch?.active)showHelper(id,name);
         if(helper.dispatch?.active===active&&helper.dispatch.status===job.status&&helper.dispatch.updatedAt===job.updatedAt)continue;
-        helper.dispatch={provider,active,status:job.status,updatedAt:job.updatedAt,
+        helper.dispatch={provider,active,status:job.status,startedAt:job.startedAt,updatedAt:job.updatedAt,
           pulseAt:job.restored||!Number.isFinite(observedSince)?-Infinity:now};
         if(!active&&helper!==activeHelper)helper.state.end();
       }
@@ -1930,6 +2051,184 @@ function planSubtitle(text, buffer) {
   })();
 
 
+    // Follow the camera after orbit fitting. The buttons never move a speaker,
+  // change playback, or select a conversation. The fixed list also lets users
+  // reach workers behind one another or behind an activity panel.
+  const workerInspector = (() => {
+    const targets = $('workerTargets'), list = $('workerList'), panel = $('workerDetail');
+    const bridge = window.openWhisprVisualizer;
+    const point = new THREE.Vector3(), edge = new THREE.Vector3();
+    const items = new Map();
+    let selected = null, previousFocus, revision = 0, timer, task, lastRender;
+    const set = (el, value) => {
+      if (el.textContent !== value) el.textContent = value;
+    };
+
+    function close(restore = true) {
+      ++revision;
+      clearTimeout(timer);
+      if (!selected) return;
+      items.get(selected)?.button.setAttribute('aria-expanded', 'false');
+      selected = null;
+      task = null;
+      panel.hidden = true;
+      list.setAttribute('aria-expanded', 'false');
+      if (restore) (previousFocus?.isConnected ? previousFocus : list.hidden ? $('visualizerTab') : list).focus();
+      previousFocus = null;
+    }
+
+    function render() {
+      const helper = items.get(selected)?.helper;
+      if (!helper) return;
+      const dispatch = helper.dispatch;
+      const status = task?.status || (dispatch?.active ? 'working'
+        : dispatch?.status === 'in_progress' ? 'last seen working' : dispatch?.status);
+      const speaking = speakerVisuals.active === helper;
+      const phase = speaking ? 'Speaking' : status === 'review' ? 'Awaiting review' : status || 'In orbit';
+      lastRender = { dispatch, speaking, active: dispatch?.active, count: items.size };
+      const job = /^orchestrator:([a-f\d]{32})$/.exec(selected)?.[1];
+      const observation = Date.parse(dispatch?.updatedAt) - Date.parse(dispatch?.startedAt);
+      const seconds = task?.elapsed ?? (observation >= 0 ? observation / 1000 : null);
+      const count = items.size;
+      set($('workerName'), helper.name || 'Worker');
+      set($('workerStatus'), [phase[0].toUpperCase() + phase.slice(1), job?.slice(0, 8)].filter(Boolean).join(' · '));
+      set($('workerTask'), task?.title || (job ? 'Assignment unavailable' : 'Voice helper'));
+      set($('workerModel'), task?.model && task.model !== 'unknown' ? task.model : 'Not reported');
+      set($('workerElapsed'), Number.isFinite(seconds) ? Math.floor(seconds / 60) + 'm ' + Math.floor(seconds % 60) + 's' : 'Not reported');
+      set($('workerProgress'), task?.progress || status || 'Not reported');
+      set($('workerPosition'), ([...items.keys()].indexOf(selected) + 1) + ' of ' + count);
+      $('workerNext').disabled = $('workerPrev').disabled = count < 2;
+    }
+
+    function refresh() {
+      const ticket = ++revision, id = selected;
+      clearTimeout(timer);
+      const job = /^orchestrator:([a-f\d]{32})$/.exec(id)?.[1];
+      if (document.hidden || !job || typeof bridge?.getMissionSummary !== 'function') return;
+      async function read() {
+        let summary;
+        try { summary = await bridge.getMissionSummary(job); } catch { /* Keep the activity fallback. */ }
+        if (ticket !== revision) return;
+        const provider = items.get(id)?.helper.dispatch?.provider;
+        const result = summary?.task;
+        task = result?.id === job && (!provider || provider === result.worker) ? result : null;
+        render();
+        timer = setTimeout(read, 5000);
+      }
+      void read();
+    }
+
+    function inspect(id, opener) {
+      const item = items.get(id);
+      if (!item) return;
+      if (opener) previousFocus = opener;
+      items.get(selected)?.button.setAttribute('aria-expanded', 'false');
+      selected = id;
+      task = null;
+      item.button.setAttribute('aria-expanded', 'true');
+      list.setAttribute('aria-expanded', 'true');
+      panel.hidden = false;
+      render();
+      if (opener) $('workerClose').focus();
+      refresh();
+    }
+
+    function step(by) {
+      const ids = [...items.keys()];
+      inspect(ids[(ids.indexOf(selected) + ids.length + by) % ids.length]);
+    }
+    list.addEventListener('click', () => selected ? close() : inspect(items.keys().next().value, list));
+    $('workerClose').addEventListener('click', () => close());
+    $('workerNext').addEventListener('click', () => step(1));
+    $('workerPrev').addEventListener('click', () => step(-1));
+    $('toggleControls').addEventListener('click', () => close(false));
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && selected) {
+        event.preventDefault();
+        close();
+      }
+    });
+
+    function add(helper) {
+      const id = helper.id;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'worker-target';
+      button.dataset.name = helper.name;
+      button.setAttribute('aria-controls', 'workerDetail');
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-label', 'Inspect ' + helper.name + ' · worker ' + (helper.index + 1));
+      // Keep the click bound to the object under the pointer at press time.
+      button.addEventListener('pointerdown', event => button.setPointerCapture(event.pointerId));
+      button.addEventListener('click', () => inspect(id, button));
+      targets.append(button);
+      const item = { button, helper };
+      items.set(id, item);
+      return item;
+    }
+
+    function prune(all) {
+      for (const [id, { button, helper }] of items) {
+        // A returned dispatch may leave its GPU objects available to another
+        // job. Never transfer the inspector, focus, or its data to that job.
+        if (all || !helper.root.visible || helper.id !== id) {
+          items.delete(id);
+          button.remove();
+        }
+      }
+      list.hidden = items.size === 0;
+      if (selected && !items.has(selected)) close(panel.contains(document.activeElement));
+    }
+    speakerVisuals.onReset(() => prune(true));
+    function update() {
+      if (window.visualizerDashboardMenu?.open) {
+        if (selected) close(false);
+        return;
+      }
+      if (!speakerVisuals.helpers.length && !items.size) return;
+      prune(false);
+      for (const helper of speakerVisuals.helpers) {
+        if (!helper.root.visible) continue;
+        const item = items.get(helper.id) || add(helper);
+        point.copy(helper.root.position).project(camera);
+        edge.copy(helper.root.position);
+        edge.x += helper.root.scale.x * 1.3;
+        edge.project(camera);
+        const size = Math.round(clamp(Math.abs(edge.x - point.x) * innerWidth, 36, 170));
+        const x = Math.round((point.x + 1) * innerWidth / 2 - size / 2);
+        const y = Math.round((1 - point.y) * innerHeight / 2 - size / 2);
+        const style = item.button.style, depth = Math.round((1 - point.z) * 100000);
+        if (x !== item.x || y !== item.y) {
+          style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+          item.x = x;
+          item.y = y;
+        }
+        if (size !== item.size) {
+          style.width = style.height = size + 'px';
+          item.size = size;
+        }
+        if (depth !== item.depth) {
+          style.zIndex = String(depth);
+          item.depth = depth;
+        }
+        if (helper.state.palette !== item.palette) {
+          item.palette = helper.state.palette;
+          style.setProperty('--worker-color', item.palette.highlight);
+        }
+      }
+      list.hidden = items.size === 0;
+      set(list, 'Workers · ' + items.size);
+      if (selected) {
+        const helper = items.get(selected).helper;
+        if (lastRender.dispatch !== helper.dispatch || lastRender.active !== helper.dispatch?.active ||
+            lastRender.count !== items.size || (speakerVisuals.active === helper) !== lastRender.speaking) render();
+      }
+    }
+    return { update };
+  })();
+
+
     function setActivityOpen(prefix,open) {
     const id=name=>prefix?prefix+name[0].toUpperCase()+name.slice(1):name;
     $(id('activityPanel')).hidden=!open;
@@ -2242,6 +2541,7 @@ function planSubtitle(text, buffer) {
       if($('motion').checked)orbit.head.value=(orbit.head.value+dt*($('flow').value/100)*orbit.travel*(1.+uniforms.uNucleusPulse.value*.55))%(Math.PI*2);
     }
     speakerVisuals.update(dt);
+    workerInspector.update();
     dashboardOrbit.update(performance.now());
     if(speaking&&actx)subtitleFlight.update(actx.currentTime);
     activityConsole.update(performance.now()/1000);

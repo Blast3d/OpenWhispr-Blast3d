@@ -18,6 +18,7 @@
     "clearGrokActivity",
     "openDashboard",
     "openWorkspaceDashboard",
+    "getMissionSummary",
     "getTeamMix",
     "listTeamMixRuns",
     "saveTeamMix"

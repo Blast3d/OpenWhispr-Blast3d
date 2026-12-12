@@ -90,6 +90,7 @@ class ControlPanelTab {
     this.client = new Client({ linkFile: this.linkFile() });
     this.logger = logger;
     this.windowFocused = windowFocused;
+    this.column = panel.viewColumn;
     this.sizeQuery = "";
     this.ready = false;
     this.disposed = false;
@@ -99,7 +100,10 @@ class ControlPanelTab {
     this.subscriptions = [
       panel.webview.onDidReceiveMessage((message) => this.receive(message)),
       panel.onDidChangeViewState(() => {
+        const moved = this.column !== panel.viewColumn;
+        this.column = panel.viewColumn;
         if (!panel.visible) this.reset();
+        else if (moved) this.reconnect();
         else if (!this.client.controller) this.schedule(0);
       }),
     ];

@@ -20,6 +20,7 @@ const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.j
   .replace('__AUDIO__',()=>audioWithCaptions)
   .replace('__SUBTITLES__',()=>read('surface-sampler.js')+'\n'+read('subtitle-timing.js')+'\n'+read('subtitle-flight.js'))
   .replace('__DASHBOARD_ORBIT__',()=>read('dashboard-orbit.js'))
+  .replace('__WORKER_INSPECTOR__',()=>read('worker-inspector.js'))
   .replace('__ACTIVITY__',()=>read('activity-console.js'))
   .replace('__CONTROLS__',()=>read('control-state.js'));
 new Function(liquid);

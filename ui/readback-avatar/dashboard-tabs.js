@@ -4,8 +4,58 @@
   const tabs = [element("visualizerTab"), element("dashboardsTab")];
   const dashboards = element("dashboardsWorkspace");
   const status = element("dashboardStatus");
+  const context = element("dashboardContext");
+  const help = context?.textContent;
   const bridge = window.openWhisprVisualizer;
   const opening = new Set();
+  const cards = new Map();
+  let refreshId = 0;
+  let refreshTimer;
+  const summaryAvailable = typeof bridge?.getMissionSummary === "function";
+  function updateLabel(id, value, detail) {
+    const card = cards.get(id);
+    if (!card || !card.enabled) return;
+    const { button, action, title, label } = card;
+    card.current = value || "Data unavailable";
+    if (!opening.has(id)) action.textContent = card.current;
+    button.dataset.reading = value ? "ready" : "missing";
+    button.title = [label, value, detail].filter(Boolean).join(" · ");
+    button.setAttribute("aria-label", [title, card.current, detail].filter(Boolean).join(". "));
+  }
+  function paintSummary(data) {
+    const counted = (n, text) => Number.isSafeInteger(n) && n >= 0 ? n + " " + text : "";
+    const { working, review, blocked, memories, questions, lowest, run, partial } = data || {};
+    if (context) context.textContent = run ? (partial ? "Partial run · " : "Run · ") + run : help;
+    const runLabel = partial ? "Task counts may be incomplete · " + run : run;
+    const total = (n, text) => counted(n, text) && (partial ? n + "+ " + text : counted(n, text));
+    updateLabel("brain", counted(memories, memories === 1 ? "memory" : "memories"), run);
+    updateLabel("orchestrator", total(working, "working"), runLabel);
+    updateLabel("openwhispr", counted(questions, questions === 1 ? "question" : "questions"), "Project voice inbox");
+    const attention = total(review, "to review");
+    const issue = total(blocked, "held");
+    const flagged = blocked ? total(review + blocked, "for attention") : attention;
+    updateLabel("tasks", flagged, [runLabel, attention, issue].filter(Boolean).join(" · "));
+    updateLabel("usage", Number.isFinite(lowest?.remaining) ? lowest.remaining.toFixed(1) + "% left · saved" : "",
+      lowest ? ["Lowest remaining", lowest.name, lowest.asOf ? "Saved " + lowest.asOf : "Reading time unknown"].join(" · ") : "");
+  }
+
+  function watchSummary() {
+    if (!summaryAvailable) return;
+    const ticket = ++refreshId;
+    clearTimeout(refreshTimer);
+    if (selected !== 1 || document.hidden) return;
+    if (context) context.textContent = help;
+    for (const id of ["brain", "orchestrator", "tasks", "usage", "openwhispr"]) updateLabel(id, "Checking…");
+    async function refresh() {
+      let data;
+      try { data = await bridge.getMissionSummary(); } catch { /* Link may be reconnecting. */ }
+      if (ticket !== refreshId) return;
+      paintSummary(data);
+      refreshTimer = setTimeout(refresh, 10000);
+    }
+    void refresh();
+  }
+  if (summaryAvailable) document.addEventListener("visibilitychange", watchSummary);
   let latestRequest = 0;
   let selected = 0;
   let sceneMenu;
@@ -32,6 +82,7 @@
     dashboards.setAttribute("aria-hidden", String(!open));
     if (sceneMenu) sceneMenu.setOpen(open);
     else dashboards.hidden = !open;
+    watchSummary();
     if (focus) tabs[index].focus();
   }
 
@@ -65,7 +116,7 @@
   window.addEventListener("keydown", escape);
   select(0);
 
-  if (!bridge) status.textContent = "Open this Visualizer from OpenWhispr to use these shortcuts.";
+  if (!bridge) status.textContent = "Preview only. Open the Visualizer in OpenWhispr to use these shortcuts.";
   else if (typeof bridge.openWorkspaceDashboard !== "function")
     status.textContent = "Restart OpenWhispr to open these dashboards.";
 
@@ -76,6 +127,10 @@
     const action = button.querySelector(".dashboard-action");
     const label = action.textContent;
     button.disabled = typeof bridge?.[method] !== "function";
+    const card = { button, label, action, title, current: label, enabled: !button.disabled };
+    cards.set(id, card);
+    if (button.disabled) action.textContent = "Unavailable";
+    else button.title = button.getAttribute?.("aria-label") || title;
     button.addEventListener("click", async () => {
       if (button.disabled || opening.has(id)) return;
       opening.add(id);
@@ -100,7 +155,7 @@
         opening.delete(id);
         button.disabled = false;
         button.setAttribute("aria-busy", "false");
-        action.textContent = label;
+        action.textContent = card.current;
       }
     });
   }

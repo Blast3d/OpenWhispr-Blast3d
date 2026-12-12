@@ -1,13 +1,23 @@
 import type React from "react";
 import { useTranslation } from "react-i18next";
-import { Home, BarChart3, MessageSquare, NotebookPen, BookOpen, Upload, Blocks } from "./icons";
-import { Headphones } from "lucide-react";
+import {
+  Home,
+  BarChart3,
+  MessageSquare,
+  NotebookPen,
+  BookOpen,
+  Upload,
+  Blocks,
+  Monitor,
+} from "./icons";
+import { Headphones, History } from "lucide-react";
 import { getCachedPlatform } from "../utils/platform";
 import { isAgentAllowed, isPolicyActionAllowed } from "../stores/policyRules";
 import { usePolicyStore } from "../stores/policyStore";
 
 export type ControlPanelView =
   | "home"
+  | "history"
   | "insights"
   | "chat"
   | "personal-notes"
@@ -38,7 +48,8 @@ export function useControlPanelNavItems(): ControlPanelNavItem[] {
     ...(getCachedPlatform() === "win32"
       ? [{ id: "hands-free" as const, label: "Hands Free", icon: Headphones }]
       : []),
-    { id: "workspace", label: t("sidebar.workspace"), icon: Blocks },
+    ...(getCachedPlatform() === "win32" ? [{ id: "history" as const, label: "History", icon: History }] : []),
+    { id: "workspace", label: t("sidebar.workspace"), icon: Monitor },
     { id: "insights", label: t("sidebar.insights"), icon: BarChart3 },
     ...(agentAllowed
       ? [{ id: "chat" as const, label: t("sidebar.chat"), icon: MessageSquare }]

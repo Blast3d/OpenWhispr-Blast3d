@@ -25,6 +25,7 @@ const METHODS = [
   "clearGrokActivity",
   "openDashboard",
   "openWorkspaceDashboard",
+  "getMissionSummary",
   "getTeamMix",
   "listTeamMixRuns",
   "saveTeamMix",
@@ -253,6 +254,28 @@ function assertError(response, status, code) {
   assert.equal(response.json.error.code, code);
   assert.equal(typeof response.json.error.message, "string");
 }
+
+test("mission counts and worker details share the authenticated feed and accept one selector at most", async (t) => {
+  const { link, source } = await fixture(t);
+  const calls = [];
+  source.getMissionSummary = (...args) => {
+    calls.push(args);
+    return { working: 2 };
+  };
+  const call = (args, token) =>
+    request(link, {
+      method: "POST",
+      path: "/v1/call",
+      body: JSON.stringify({ method: "getMissionSummary", args }),
+      token,
+    });
+  const id = "a".repeat(32);
+  assertError(await call([], null), 401, "unauthorized");
+  assertError(await call([id, {}]), 400, "validation_error");
+  assert.deepEqual((await call([])).json.result, { working: 2 });
+  assert.deepEqual((await call([id])).json.result, { working: 2 });
+  assert.deepEqual(calls, [[], [id]]);
+});
 
 test("authenticated workspace dashboard calls forward one selector and reject extra launch input", async (t) => {
   const { link, source } = await fixture(t);

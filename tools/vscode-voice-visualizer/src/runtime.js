@@ -174,7 +174,9 @@ class Runtime {
 
   openControlPanel() {
     if (this.controlPanel) {
-      this.controlPanel.panel.reveal();
+      // Revealing in the active editor group could pull a floating tab off the other monitor.
+      const { panel } = this.controlPanel;
+      panel.reveal(panel.viewColumn);
       return;
     }
     const panel = this.vscode.window.createWebviewPanel(
@@ -182,6 +184,28 @@ class Runtime {
       { enableScripts: true, localResourceRoots: [] }
     );
     this.adoptControlPanel(panel);
+  }
+
+  async moveControlPanel(destination) {
+    // These VS Code commands act on the current selection. The manifest disables
+    // multi-selection. Recheck the active tab here in case focus changed meanwhile.
+    const panel = this.controlPanel?.panel;
+    const group = this.vscode.window.tabGroups.activeTabGroup;
+    const viewType = group.activeTab?.input?.viewType;
+    if (!panel?.active || !panel.visible || panel.viewColumn !== group.viewColumn ||
+        (viewType !== CONTROL_PANEL_VIEW_TYPE && viewType !== "mainThreadWebview-" + CONTROL_PANEL_VIEW_TYPE))
+      return;
+    // Restoring the entire auxiliary window would also move unrelated editors.
+    const command = destination === "float"
+      ? "workbench.action.moveEditorToNewWindow"
+      : "workbench.action.moveEditorToFirstGroup";
+    try {
+      await this.vscode.commands.executeCommand(command);
+    } catch {
+      void this.vscode.window.showWarningMessage(
+        "Could not move the OpenWhispr tab. Drag its title to another monitor or back into the main editor."
+      );
+    }
   }
 
   async openDockedWorkspace(id) {

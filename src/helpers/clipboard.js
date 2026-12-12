@@ -7,6 +7,7 @@ const os = require("os");
 const debugLogger = require("./debugLogger");
 const { getLinuxSessionInfo } = require("./linuxSession");
 const { buildDiscordOpenUrl } = require("./discordDesktop");
+const { readWindowHandle } = require("./windowsPasteTarget");
 const {
   QUESTION_ROUTE_TTL_MS,
   isCodexQuestionTarget,
@@ -1393,6 +1394,152 @@ class ClipboardManager {
 
   focusWindowsConfiguredCodexComposer(capturedWindow) {
     return this.focusWindowsConfiguredChatComposer(capturedWindow, "vscode-codex-chat");
+  }
+
+  async detectStartupForeground(ownWindowHandles = []) {
+    const binary = this.resolveWindowsFastPasteBinary();
+    if (!binary) return null;
+    const ownWindows = new Set(ownWindowHandles.map((buffer) => readWindowHandle(buffer).toString(16)));
+    const readForeground = async () => {
+      const output = await this._runWindowsLookup(
+        binary,
+        ["--detect-only"],
+        750,
+        "startup-foreground"
+      );
+      const hwnd = normalizeWindowsWindowHandle(output?.match(/^TARGET (\S+)/m)?.[1]);
+      const exeName = ownWindows.has(hwnd)
+        ? "openwhispr.exe"
+        : output?.match(/^EXE_NAME (.+)$/m)?.[1]?.trim().toLowerCase();
+      return hwnd && exeName ? { hwnd, exeName } : null;
+    };
+
+    let foreground = await readForeground();
+    for (let attempt = 0; attempt < 2 && foreground; attempt++) {
+      const { hwnd, exeName } = foreground;
+      const isEditor = VS_CODE_AUTO_SUBMIT_EXES.has(exeName);
+      if (!isEditor && !["antigravity.exe", "codex.exe", "cursor.exe"].includes(exeName))
+        return { exeName };
+
+      // Read the nearest owned webview of the focused element. Documents such
+      // as the inner Chromium root may be closer than the ownership marker.
+      const script = String.raw`
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$hwnd = [IntPtr]([Convert]::ToInt64('${hwnd}', 16))
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+if ($null -eq $root) { return }
+$focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+$node = $focused
+$walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+$document = $null
+$ownedDocument = $null
+$codexComposer = $null
+$extension = ''
+$inWindow = $false
+for ($depth = 0; $depth -lt 64 -and $null -ne $node; $depth++) {
+  if ($node.Equals($root)) { $inWindow = $true; break }
+  if ($null -eq $document -and $null -eq $codexComposer -and
+      $node.Current.ClassName -match '(?:^| )_ComposerLayoutBody_') {
+    $codexComposer = $node
+  }
+  if ($null -eq $ownedDocument -and $node.Current.ControlType -eq [System.Windows.Automation.ControlType]::Document) {
+    if ($null -eq $document) { $document = $node }
+    $pattern = $null
+    if ($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern) -and
+        $pattern.Current.Value -like 'vscode-webview://*') {
+      $ownedDocument = $node
+      if ($pattern.Current.Value -match '[?&]extensionId=([^&#]+)') {
+        $extension = [Uri]::UnescapeDataString($Matches[1]).ToLowerInvariant()
+      }
+    } elseif ($node.Current.AutomationId -eq 'active-frame') {
+      $ownedDocument = $node
+      switch -Exact ($node.Current.Name) {
+        'Codex' { $extension = 'openai.chatgpt' }
+        'Claude Code' { $extension = 'anthropic.claude-code' }
+        'Antigravity' { $extension = 'google.google-antigravity' }
+        'GitHub Copilot' { $extension = 'github.copilot-chat' }
+      }
+    }
+  }
+  $node = $walker.GetParent($node)
+}
+if (!$inWindow) { '{"focusChanged":true}'; return }
+
+$provider = $extension
+if (!$provider -and $null -eq $ownedDocument) {
+  $provider = switch ('${exeName}') {
+    'antigravity.exe' { 'google.google-antigravity' }
+    'codex.exe' { 'openai.chatgpt' }
+    'cursor.exe' { 'cursor' }
+  }
+}
+$modelPattern = switch ($provider) {
+  'openai.chatgpt' { '^GPT-[0-9][a-z0-9 ._+-]{0,64}$' }
+  'anthropic.claude-code' { '^(?:Claude )?(?:Opus|Sonnet|Haiku)(?: [a-z0-9.()-]+){0,8}$' }
+  { $_ -in 'google.google-antigravity', 'github.copilot-chat', 'cursor' } {
+    '^(?:Gemini [0-9]|Claude (?:Opus|Sonnet|Haiku)|GPT-[0-9]|Grok [0-9]|(?:Neon|Carbon)\b)[a-z0-9 ._+()-]{0,64}$'
+  }
+}
+$models = @()
+$modelScope = if ($provider -eq 'openai.chatgpt' -and $null -ne $codexComposer) { $codexComposer } else { $document }
+if ($modelPattern -and $null -ne $modelScope) {
+  $button = [System.Windows.Automation.PropertyCondition]::new(
+    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+    [System.Windows.Automation.ControlType]::Button)
+  $combo = [System.Windows.Automation.PropertyCondition]::new(
+    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+    [System.Windows.Automation.ControlType]::ComboBox)
+  $condition = [System.Windows.Automation.OrCondition]::new($button, $combo)
+  foreach ($element in $modelScope.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)) {
+    $properties = $element.Current
+    if ($properties.IsOffscreen -or !$properties.IsEnabled) { continue }
+    $label = ([string]$properties.Name).Trim()
+    if ($provider -eq 'anthropic.claude-code') {
+      if ($properties.ControlType -ne [System.Windows.Automation.ControlType]::ComboBox) { continue }
+      if ($label -match '(?:^|\. )Switch model \(([^()]+)\)$') { $label = $Matches[1] }
+    }
+    if ($label -notmatch $modelPattern) { continue }
+    if ($provider -eq 'openai.chatgpt' -and $properties.ClassName -notmatch '\bh-token-button-composer\b') { continue }
+    $expand = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expand)) {
+      $models += [pscustomobject]@{ label = $label; name = $properties.Name; element = $element }
+    }
+  }
+}
+$latest = [System.Windows.Automation.AutomationElement]::FocusedElement
+if ($null -eq $latest -or !$latest.Equals($focused)) { '{"focusChanged":true}'; return }
+if ($models.Count -eq 1 -and $models[0].element.Current.Name -cne $models[0].name) {
+  '{"focusChanged":true}'; return
+}
+[pscustomobject]@{
+  extension = $extension
+  # Windows PowerShell serializes a missing branch as an empty object.
+  model = if ($models.Count -eq 1) { $models[0].label } else { $null }
+} | ConvertTo-Json -Compress
+`;
+      const output = await this._runWindowsLookup(
+        "powershell.exe",
+        [...WINDOWS_POWERSHELL_ARGS, script],
+        1800,
+        "startup-editor"
+      );
+      let details;
+      try {
+        details = JSON.parse(output);
+      } catch {
+        // Accessibility may be unavailable. The foreground executable is still usable.
+      }
+      foreground = await readForeground();
+      if (foreground?.hwnd === hwnd && foreground.exeName === exeName && !details?.focusChanged) {
+        return {
+          exeName,
+          extension: isEditor ? details?.extension : undefined,
+          model: typeof details?.model === "string" ? details.model.trim() || undefined : undefined,
+        };
+      }
+    }
+    return foreground ? { exeName: foreground.exeName } : null;
   }
 
   _focusWindowsSingleExeTarget(exeName, lookupLabel) {

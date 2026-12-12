@@ -513,6 +513,24 @@ export const useAudioRecording = (toast, options = {}) => {
             }
           : null);
 
+      const mission = detectedCommand?.mission;
+      if (mission) {
+        if (handsFreePausedRef.current) return { discard: true, paused: true };
+        try {
+          if (mission.type === "navigate") {
+            if (!settings.responseReadbackEnabled || !settings.spokenFeedbackEnabled)
+              throw new Error("Readback is disabled");
+            await window.electronAPI.handsFreeAction(mission);
+          } else if (!(await window.electronAPI.missionCommand(mission))) {
+            throw new Error("Open the control panel first");
+          }
+        } catch {
+          await speakFeedback(mission.type === "navigate"
+            ? "No eligible agent reply. Check agent readback in Hands Free."
+            : "Open the control panel and try again.", settings, { backend: "piper-only" });
+        }
+        return { discard: true };
+      }
       if (command?.type === "incompleteCommand") {
         await speakFeedback(
           "I only heard part of that command. Please say the full command again.",
@@ -1148,7 +1166,7 @@ export const useAudioRecording = (toast, options = {}) => {
           queue: kind !== "completion",
           interrupt: kind === "completion",
           readbackVoiceProvider: getSettings().readbackVoiceProvider,
-          ...(kind === "completion" ? { backend: "piper-only" } : { speakerKind: kind }),
+          ...(kind === "completion" || kind === "mission" ? { backend: "piper-only" } : { speakerKind: kind }),
           ...(entry?.speakerRole === "helper"
             ? {
                 speakerRole: "helper",
@@ -1307,6 +1325,15 @@ export const useAudioRecording = (toast, options = {}) => {
       });
     },
     [scheduleAlwaysListeningRestart, speakTargetResponseText]
+  );
+
+  useEffect(
+    () =>
+      window.electronAPI?.onMissionCommand?.((action) => {
+        if (action.type === "speak" && action.id && !handsFreePausedRef.current)
+          speakPushedTargetResponse(action.id, "mission", {});
+      }),
+    [speakPushedTargetResponse]
   );
 
   const startHandsFreeAutoStop = useCallback(() => {

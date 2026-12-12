@@ -1,0 +1,36 @@
+/* Scope the panel theme to the shared renderer and its portaled settings dialog. */
+.ow-panel,
+.ow-preferences {
+  --color-foreground: #192d40;
+  --color-muted-foreground: #526679;
+  --color-surface-window: #edf3f6;
+  --color-surface-1: #f6f9fb;
+  --color-border: #d7e2e8;
+  --color-ring: #09736e;
+  --ow-accent: #076f69;
+  --ow-tint: #d6eeeb;
+  --ow-nav-width: 192px;
+  color: var(--color-foreground);
+}
+.dark :is(.ow-panel, .ow-preferences) {
+  --color-background: #111d2a;
+  --color-foreground: #edf4fb;
+  --color-muted-foreground: #aec0d0;
+  --color-surface-window: #0b1521;
+  --color-surface-0: #0e1926;
+  --color-surface-1: #152435;
+  --color-surface-2: #192b3d;
+  --color-surface-3: #20364a;
+  --color-surface-raised: #243c4f;
+  --color-card: #192a3b;
+  --color-border: #314559;
+  --color-border-subtle: #2a4053;
+  --color-ring: #75e2d3;
+  --ow-accent: #78e2d4;
+  --ow-tint: #143e42;
+  color-scheme: dark;
+}
+.ow-context {
+  max-height: 42vh;
+  scrollbar-width: thin;
+}

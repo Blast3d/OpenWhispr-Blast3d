@@ -2,7 +2,7 @@
   "name": "openwhispr-voice-visualizer",
   "displayName": "OpenWhispr Voice Visualizer",
   "description": "Use the OpenWhispr control panel and voice visualizer side by side in VS Code.",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "publisher": "local-openwhispr",
   "license": "MIT",
   "private": true,
@@ -36,6 +36,20 @@
         "category": "OpenWhispr"
       },
       {
+        "command": "openwhispr.voiceVisualizer.floatControlPanel",
+        "title": "Float Control Panel in New Window",
+        "category": "OpenWhispr",
+        "icon": "$(link-external)",
+        "enablement": "activeWebviewPanelId == openwhispr.controlPanel && !multipleEditorsSelectedInGroup && !isAuxiliaryWindow"
+      },
+      {
+        "command": "openwhispr.voiceVisualizer.dockControlPanel",
+        "title": "Dock Control Panel in Main Window",
+        "category": "OpenWhispr",
+        "icon": "$(screen-normal)",
+        "enablement": "activeWebviewPanelId == openwhispr.controlPanel && !multipleEditorsSelectedInGroup && isAuxiliaryWindow"
+      },
+      {
         "command": "openwhispr.voiceVisualizer.openVR",
         "title": "Open VR",
         "category": "OpenWhispr"
@@ -66,6 +80,20 @@
         "category": "OpenWhispr"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "openwhispr.voiceVisualizer.floatControlPanel",
+          "when": "activeWebviewPanelId == openwhispr.controlPanel && !isAuxiliaryWindow",
+          "group": "navigation@1"
+        },
+        {
+          "command": "openwhispr.voiceVisualizer.dockControlPanel",
+          "when": "activeWebviewPanelId == openwhispr.controlPanel && isAuxiliaryWindow",
+          "group": "navigation@1"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {

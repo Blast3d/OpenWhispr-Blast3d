@@ -23,6 +23,12 @@ import type { CalendarAvailabilityRequest, CalendarAvailabilityResult } from "./
 
 export type LocalTranscriptionProvider = "whisper" | "nvidia" | "cohere";
 
+export interface StartupContext {
+  projectName: string;
+  focusLabel?: string;
+  focusSource: "current" | "before-launch" | "unavailable";
+}
+
 export interface TargetResponsePayload {
   text: string;
   sessionId?: string;
@@ -1141,6 +1147,13 @@ declare global {
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
       takeWorkspaceSelection: () => Promise<string | null>;
       openVscodeWorkspaceDashboard: (id: "tasks" | "brain" | "orchestrator") => Promise<boolean>;
+      missionSnapshot: (options: {
+        run?: string;
+        search?: string;
+        patterns?: boolean;
+      }) => Promise<import("../components/mission/model").Snapshot>;
+      missionCommand: (action: { type: string; id: string }) => Promise<boolean>;
+      onMissionCommand: (callback: (action: { type: string; id: string }) => void) => () => void;
       onWorkspaceSelected: (callback: () => void) => () => void;
       setWorkspaceView: (request: {id: string; bounds: number[]; hidden?: boolean; theme?: "light" | "dark"} | null) => Promise<boolean>;
       openReadbackVisualizer?: () => Promise<{ success: boolean }>;
@@ -1194,6 +1207,16 @@ declare global {
         kind?: string;
         spoken?: string;
       }>;
+      resolveStartupGreeting?: () => Promise<
+        | (StartupContext & {
+            text: string;
+            speakerKind?: string;
+            harness?: string;
+            agent?: string;
+            model?: string;
+          })
+        | null
+      >;
       captureResponseReadbackBaseline?: () => Promise<{
         success: boolean;
         kind?: "codex" | "discord";

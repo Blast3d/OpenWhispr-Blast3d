@@ -791,6 +791,7 @@ function runPowerShellSpeech(
     let timer;
     let playbackStarted = false;
     let playbackNotified = false;
+    let playbackDurationMs = 0;
     const usesWavePlayer = label === "piper" || label === "openai";
     const playbackId = usesWavePlayer ? ++playbackSequence : null;
     const playbackGeneration = speechQueueGeneration;
@@ -840,6 +841,7 @@ function runPowerShellSpeech(
         playbackStarted = true;
         const durationMs = Number(ready[1]);
         if (Number.isSafeInteger(durationMs) && durationMs >= 0 && durationMs <= MAX_PLAYBACK_MS) {
+          playbackDurationMs = durationMs;
           if (followWaveDuration) armTimeout(durationMs + PLAYBACK_GRACE_MS, "playback");
           notifySpeechPlayback({
             type: "ready",
@@ -873,7 +875,14 @@ function runPowerShellSpeech(
         /(?:^|\n)OPENWHISPR_PIPER_PLAYING\r?\n/.test(stdout)
       ) {
         playbackNotified = true;
-        notifySpeechPlayback({ type: "playing", id: playbackId, startedAt: Date.now() });
+        const startedAt = Date.now();
+        speaker.onReadbackProgress?.({
+          offset: speaker.readbackOffset,
+          length: message.length,
+          durationMs: playbackDurationMs,
+          startedAt,
+        });
+        notifySpeechPlayback({ type: "playing", id: playbackId, startedAt });
       }
     });
 
@@ -1011,7 +1020,7 @@ async function speakWithOpenAI(message, options, timeoutMs, generation) {
     volume: clampNumber(options.volume, 0, 100, 85),
     parentPid: clampNumber(options.parentPid, 1, 2147483647, process.pid),
   });
-  return runPowerShellSpeech(script, message, timeoutMs, "openai", wavPath);
+  return runPowerShellSpeech(script, message, timeoutMs, "openai", wavPath, "main", options);
 }
 
 async function speakTextNow(text, options = {}) {
@@ -1049,8 +1058,11 @@ async function speakTextNow(text, options = {}) {
     },
     "clipboard"
   );
+  let offset = 0;
   for (const chunk of chunks) {
     if (generation !== speechQueueGeneration) return { success: true, skipped: true };
+    const readbackOffset = message.indexOf(chunk, offset);
+    const chunkOptions = { ...options, readbackOffset };
     const estimatedSpeechMs = Math.max(DEFAULT_TIMEOUT_MS, Math.ceil(chunk.length / 10) * 1000);
     const hasTimeout = options.timeoutMs != null && Number.isFinite(Number(options.timeoutMs));
     const timeoutMs = hasTimeout
@@ -1060,16 +1072,18 @@ async function speakTextNow(text, options = {}) {
         : undefined;
     let result;
     if (backend === "openai") {
-      result = await speakWithOpenAI(chunk, options, timeoutMs, generation);
+      result = await speakWithOpenAI(chunk, chunkOptions, timeoutMs, generation);
       if (generation !== speechQueueGeneration) return { success: true, skipped: true };
       if (!result) backend = "piper-only";
     }
     result ??=
       backend === "sapi"
         ? await speakWithSapi(chunk, options, timeoutMs)
-        : await speakWithPiper(chunk, options, timeoutMs);
+        : await speakWithPiper(chunk, chunkOptions, timeoutMs);
     if (generation !== speechQueueGeneration) return { success: true, skipped: true };
     if (!result.success || result.skipped) return result;
+    offset = readbackOffset + chunk.length;
+    options.onReadbackProgress?.({ offset });
     usedBackends.add(result.backend);
   }
   return { success: true, backend: [...usedBackends].join("+") };

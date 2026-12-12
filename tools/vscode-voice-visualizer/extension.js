@@ -13,6 +13,12 @@ function activate(context) {
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.openControlPanel", () => {
       runtime.openControlPanel();
     }),
+    vscode.commands.registerCommand("openwhispr.voiceVisualizer.floatControlPanel", () =>
+      runtime.moveControlPanel("float")
+    ),
+    vscode.commands.registerCommand("openwhispr.voiceVisualizer.dockControlPanel", () =>
+      runtime.moveControlPanel("dock")
+    ),
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.open", () => runtime.openPanel()),
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.openVR", () => runtime.openVR()),
     vscode.commands.registerCommand("openwhispr.voiceVisualizer.openToSide", () =>

@@ -47,6 +47,7 @@ function harness(bridge) {
       "visualizerWorkspace",
       "dashboardsWorkspace",
       "dashboardStatus",
+      "dashboardContext",
     ].map((id) => [id, element(id)])
   );
   const buttons = [
@@ -67,6 +68,8 @@ function harness(bridge) {
   );
   const window = { openWhisprVisualizer: bridge, addEventListener() {} };
   const root = element("root");
+  const timers = new Map();
+  let nextTimer = 0;
   vm.runInNewContext(
     fs.readFileSync(
       path.join(__dirname, "../../ui/readback-avatar/dashboard-tabs.js"),
@@ -74,8 +77,14 @@ function harness(bridge) {
     ),
     {
       window,
+      setTimeout(callback, ms) {
+        timers.set(++nextTimer, { callback, ms });
+        return nextTimer;
+      },
+      clearTimeout(id) { timers.delete(id); },
       document: {
         documentElement: root,
+        addEventListener() {},
         getElementById: (id) => elements[id],
         querySelectorAll: () => buttons,
       },
@@ -84,11 +93,50 @@ function harness(bridge) {
   return {
     window,
     root,
+    timers,
     elements,
     buttons,
     button: (id) => buttons.find((button) => button.id === id),
   };
 }
+
+test("dashboard totals update only in view, survive launches and ignore stale responses", async () => {
+  const pending = [];
+  const h = harness({
+    getMissionSummary: () => new Promise((resolve) => pending.push(resolve)),
+    openWorkspaceDashboard: async () => ({ success: true }),
+    openDashboard: async () => ({ success: true }),
+  });
+  const label = (id) => h.button(id).querySelector(".dashboard-action").textContent;
+  const tab = h.elements.dashboardsTab;
+  assert.equal(pending.length, 0);
+  tab.click();
+  tab.click();
+  tab.click();
+  pending.pop()({ run: "Sample run", working: 3, review: 0, blocked: 1, questions: 1, memories: 0, lowest: { remaining: 47.5, name: "Sample" } });
+  await flush();
+  assert.equal(label("brain"), "0 memories");
+  assert.equal(label("orchestrator"), "3 working");
+  assert.equal(label("openwhispr"), "1 question");
+  assert.match(h.elements.dashboardContext.textContent, /Sample run/);
+  assert.match(label("usage"), /47.5%/);
+  assert.match(h.button("tasks").title, /1 held/);
+  pending.pop()({ working: 11 });
+  await flush();
+  await h.button("orchestrator").click();
+  assert.equal(label("orchestrator"), "3 working");
+  assert.equal(h.timers.size, 1);
+  const poll = [...h.timers.values()][0];
+  h.timers.clear();
+  assert.equal(poll.ms, 10000);
+  poll.callback();
+  pending.pop()(null);
+  await flush();
+  assert.equal(label("brain"), "Data unavailable");
+  assert.equal(h.button("brain").disabled, false);
+  tab.click();
+  assert.equal(h.timers.size, 0);
+});
 
 test("dashboard shortcuts open over the running blob and the Dashboards button toggles them closed", () => {
   const h = harness({ openDashboard() {}, openWorkspaceDashboard() {} });

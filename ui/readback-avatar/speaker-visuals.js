@@ -179,7 +179,7 @@
           helper=showHelper(id,name);
         } else if(active&&!helper.dispatch?.active)showHelper(id,name);
         if(helper.dispatch?.active===active&&helper.dispatch.status===job.status&&helper.dispatch.updatedAt===job.updatedAt)continue;
-        helper.dispatch={provider,active,status:job.status,updatedAt:job.updatedAt,
+        helper.dispatch={provider,active,status:job.status,startedAt:job.startedAt,updatedAt:job.updatedAt,
           pulseAt:job.restored||!Number.isFinite(observedSince)?-Infinity:now};
         if(!active&&helper!==activeHelper)helper.state.end();
       }

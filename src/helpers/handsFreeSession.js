@@ -1,6 +1,8 @@
+const { isAstraModel } = require("./astraModels");
 const { EventEmitter } = require("node:events");
 const { randomUUID } = require("node:crypto");
 const { HELPER_READBACK_KINDS, boundReadbackText } = require("./readbackText");
+const { ReadbackBookmark } = require("./readbackNavigation");
 
 const RESPONSE_CHANNELS = {
   "codex-response-ready": "codex",
@@ -49,9 +51,7 @@ function readbackSpeakerModel(kind, payload) {
     return undefined;
   }
   const { speakerModel } = payload;
-  return speakerModel === "gpt-6-astra" || speakerModel === "gpt-6.2-astra"
-    ? speakerModel
-    : undefined;
+  return isAstraModel(speakerModel) ? speakerModel : undefined;
 }
 
 class HandsFreeSession extends EventEmitter {
@@ -61,6 +61,7 @@ class HandsFreeSession extends EventEmitter {
     this.conversations = new Map();
     this.selectedConversation = "all";
     this.readingRef = null;
+    this.bookmarks = new WeakMap();
     this.processing = { stage: "idle", timings: {}, lastTimings: {} };
     this.version = 0;
     this.maxActive = maxActive;
@@ -82,8 +83,12 @@ class HandsFreeSession extends EventEmitter {
   }
 
   snapshot() {
+    const bookmark = this.navigationTarget();
     return structuredClone({
       version: this.version,
+      ...(bookmark
+        ? { navigation: { ...this.readingRef, resume: bookmark.cursor < bookmark.body.length } }
+        : {}),
       items: this.items,
       conversations: [...this.conversations.values()],
       selectedConversation: this.selectedConversation,
@@ -212,6 +217,17 @@ class HandsFreeSession extends EventEmitter {
         return null;
       }
     }
+    // Only replies received live can acquire a playback bookmark. An archive
+    // import, contact, question or remote delivery must never become a target.
+    if (
+      kind !== "discord" &&
+      sessionId !== "unidentified" &&
+      !item.remoteDelivery &&
+      !item.recovered &&
+      !payload.questionPrompt &&
+      (payload.responseType === undefined || payload.responseType === "final") &&
+      item.responseType === "final"
+    ) this.bookmarks.set(item, null);
     this.items.push(item);
     this.changed();
     return { ...item };
@@ -225,7 +241,8 @@ class HandsFreeSession extends EventEmitter {
   // speech, so the latest such reply, if its text matches, is the one playing.
   readingSpeaker(text) {
     const item = this.readingRef && this.find(this.readingRef);
-    if (item?.status !== "reading" || item.text !== text) return null;
+    if (item?.status !== "reading" || (this.bookmarks.get(item)?.text ?? item.text) !== text)
+      return null;
     const speakerModel = readbackSpeakerModel(item.kind, item);
     return {
       kind: item.kind,
@@ -254,7 +271,11 @@ class HandsFreeSession extends EventEmitter {
     )
       return;
     item.status = status;
-    if (status === "reading") this.readingRef = { id: item.id, attempt: item.attempt };
+    if (status === "reading") {
+      this.readingRef = { id: item.id, attempt: item.attempt };
+      if (this.bookmarks.get(item) === null)
+        this.bookmarks.set(item, new ReadbackBookmark(item.text));
+    } else this.bookmarks.get(item)?.pause(status === "read");
     if (["read", "skipped"].includes(status)) this.releaseSaved(item);
     this.changed();
   }
@@ -263,6 +284,7 @@ class HandsFreeSession extends EventEmitter {
     const item = this.items.find((entry) => entry.id === id);
     if (!item) throw new Error("Message is no longer in this session.");
     const ref = { ...item };
+    this.bookmarks.get(item)?.pause(false);
     item.status = "skipped";
     this.releaseSaved(item);
     this.changed();
@@ -274,6 +296,7 @@ class HandsFreeSession extends EventEmitter {
       // A restored renderer must be able to load durable replies from the start.
       this.archiveCursor = null;
       this.archiveDamagedCount = 0;
+      this.readingRef = null;
     }
     for (const item of this.items.filter(active)) {
       if (preserveSaved && item.archiveKey) {
@@ -284,7 +307,36 @@ class HandsFreeSession extends EventEmitter {
     this.changed();
   }
 
-  replay(id) {
+  progressListener(ref) {
+    const item = this.find(ref);
+    const bookmark = this.bookmarks.get(item);
+    if (!bookmark) return undefined;
+    return (event) => {
+      if (this.readingRef === ref && item.status === "reading" && item.attempt === ref.attempt)
+        bookmark.progress(event);
+    };
+  }
+
+  navigationTarget() {
+    const item = this.find(this.readingRef);
+    if (
+      !item ||
+      !["read", "skipped", "error", "pending"].includes(item.status) ||
+      (this.selectedConversation !== "all" && item.conversationId !== this.selectedConversation)
+    ) return null;
+    const bookmark = this.bookmarks.get(item);
+    return bookmark?.body ? bookmark : null;
+  }
+
+  navigate(mode, source = this.readingRef) {
+    const bookmark = this.navigationTarget();
+    if (!bookmark || !source || source.id !== this.readingRef.id ||
+        source.attempt !== this.readingRef.attempt)
+      throw new Error("Interrupt the current agent reply or replay it first.");
+    return this.replay(source.id, bookmark.navigate(mode));
+  }
+
+  replay(id, bookmark = null) {
     const item = this.items.find((entry) => entry.id === id);
     if (!item) throw new Error("Message is no longer in this session.");
     if (["queued", "reading"].includes(item.status))
@@ -299,9 +351,11 @@ class HandsFreeSession extends EventEmitter {
       throw new Error("Select this conversation before replaying.");
     item.attempt++;
     item.status = "pending";
+    if (this.bookmarks.has(item)) this.bookmarks.set(item, bookmark);
     this.changed();
-    this.emit("dispatch", { ...item });
-    return { ...item };
+    const request = { ...item, text: bookmark?.text ?? item.text };
+    this.emit("dispatch", request);
+    return { ...request };
   }
 
   releaseSaved(item) {

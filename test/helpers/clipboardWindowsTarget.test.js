@@ -31,6 +31,102 @@ test("routing retains the captured editor even when another Code window is first
   assert.equal(await manager.resolveWindowsConfiguredAutoSubmitTargetWindow("0xc003"), "C003");
 });
 
+test("startup observes the foreground and probes editor ownership without restoring a window", async () => {
+  const manager = createManager();
+  manager.resolveWindowsFastPasteBinary = () => "helper.exe";
+  const lookups = [];
+  manager._runWindowsLookup = async (command, args) => {
+    lookups.push({ command, args });
+    return command === "helper.exe"
+      ? "TARGET 000A001\r\nEXE_NAME Code.exe\r\n"
+      : '{"extension":"openai.chatgpt","model":"GPT-6.2 Sol Ultra"}\r\n';
+  };
+  assert.deepEqual(await manager.detectStartupForeground(), {
+    exeName: "code.exe",
+    extension: "openai.chatgpt",
+    model: "GPT-6.2 Sol Ultra",
+  });
+  assert.deepEqual(lookups[0].args, ["--detect-only"]);
+  assert.equal(lookups[1].command, "powershell.exe");
+  assert.deepEqual(lookups[2].args, ["--detect-only"]);
+  const script = lookups[1].args.at(-1);
+  assert.match(script, /ToInt64\('a001'/);
+  assert.match(script, /\$node\.Equals\(\$root\)/);
+  assert.doesNotMatch(script, /SetFocus|SetForegroundWindow|SendKeys/);
+});
+
+test("the Windows focus probe emits null for zero or multiple model controls", async (t) => {
+  if (process.platform !== "win32") return t.skip("requires Windows PowerShell");
+  const manager = createManager();
+  manager.resolveWindowsFastPasteBinary = () => "helper.exe";
+  let probe;
+  manager._runWindowsLookup = async (command, args) => {
+    if (command === "helper.exe") return "TARGET A001\r\nEXE_NAME Code.exe\r\n";
+    probe = args.at(-1);
+    return '{"extension":"openai.chatgpt","model":{}}';
+  };
+  const result = await manager.detectStartupForeground();
+  const encode = probe.slice(probe.lastIndexOf("[pscustomobject]@{"));
+  const script = [
+    "$ProgressPreference = 'SilentlyContinue'",
+    "$extension = 'openai.chatgpt'",
+    "$model = [pscustomobject]@{ label = 'GPT-6.3 Astra Ultra' }",
+    "$models = @()", encode,
+    "$models = @($model)", encode,
+    "$models = @($model,$model)", encode,
+  ].join("\n");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const output = childProcess.execFileSync("powershell.exe", [
+    "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded,
+  ], { encoding: "utf8", windowsHide: true });
+  assert.deepEqual(output.trim().split(/\r?\n/).map((row) => JSON.parse(row).model),
+    [null, "GPT-6.3 Astra Ultra", null]);
+  assert.equal(result.model, undefined);
+  assert.equal(result.extension, "openai.chatgpt");
+});
+
+test("startup discards editor details when the foreground switches to Discord during lookup", async () => {
+  const manager = createManager();
+  manager.resolveWindowsFastPasteBinary = () => "helper.exe";
+  const results = [
+    "TARGET A001\r\nEXE_NAME Code.exe\r\n",
+    '{"extension":"openai.chatgpt","model":"GPT-6.2 Sol Ultra"}',
+    "TARGET B002\r\nEXE_NAME Discord.exe\r\n",
+  ];
+  manager._runWindowsLookup = async () => results.shift();
+  assert.deepEqual(await manager.detectStartupForeground(), { exeName: "discord.exe" });
+  assert.equal(results.length, 0);
+});
+
+test("startup retries focus changes within the same editor window", async () => {
+  const manager = createManager();
+  manager.resolveWindowsFastPasteBinary = () => "helper.exe";
+  const editorResults = [
+    '{"focusChanged":true}',
+    '{"extension":"anthropic.claude-code","model":"Opus 5.5"}',
+  ];
+  manager._runWindowsLookup = async (command) =>
+    command === "helper.exe"
+      ? "TARGET A001\r\nEXE_NAME Code.exe\r\n"
+      : editorResults.shift();
+  assert.deepEqual(await manager.detectStartupForeground(), {
+    exeName: "code.exe",
+    extension: "anthropic.claude-code",
+    model: "Opus 5.5",
+  });
+  assert.equal(editorResults.length, 0);
+});
+
+test("startup identifies OpenWhispr windows by handle even under Electron development", async () => {
+  const manager = createManager();
+  manager.resolveWindowsFastPasteBinary = () => "helper.exe";
+  manager._runWindowsLookup = async () => "TARGET A001\r\nEXE_NAME Electron.exe\r\n";
+  const ownWindow = Buffer.alloc(8);
+  ownWindow.writeBigUInt64LE(0xa001n);
+  assert.deepEqual(await manager.detectStartupForeground([ownWindow]), { exeName: "openwhispr.exe" });
+  assert.deepEqual(await manager.detectStartupForeground([]), { exeName: "electron.exe" });
+});
+
 test("Notepad readiness verifies both the foreground window and executable without pasting", async () => {
   const manager = createManager();
   manager.pasteQueue = Promise.resolve();

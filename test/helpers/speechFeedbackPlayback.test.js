@@ -118,8 +118,10 @@ test("OpenAI readback delivers its WAV to the selected output and publishes play
   });
   const events = [];
   h.speech.onSpeechPlayback((event) => events.push(event));
+  const progress = [];
   const pending = h.speech.speakText("Cloud readback.", {
     ...openAIOptions,
+    onReadbackProgress: (value) => progress.push(value),
     speakerKind: "claude-code",
     piperOutputDevice: "Operator's headset",
   });
@@ -143,10 +145,42 @@ test("OpenAI readback delivers its WAV to the selected output and publishes play
   assert.equal(events[0].durationMs, 5000);
   assert.equal(events[0].text, "Cloud readback.");
   assert.equal(events[1].id, events[0].id);
+  assert.equal(progress[0].startedAt, events[1].startedAt);
+  assert.equal(progress[0].durationMs, 5000);
+  assert.equal(progress[0].length, "Cloud readback.".length);
+  assert.equal(progress[0].offset, 0);
   child.finish();
   assert.equal((await pending).backend, "openai");
+  assert.equal(progress[1].offset, "Cloud readback.".length);
   assert.deepEqual(h.unlinked, [writes[0].file]);
   assert.equal(events.at(-1).type, "ended");
+});
+
+test("Piper reports actual chunk starts and leaves interrupted chunks unfinished", async () => {
+  const h = harness();
+  const progress = [];
+  const phrase = "Complete sentence. ";
+  const text = phrase.repeat(180).trim();
+  const pending = h.speech.speakText(text, {
+    queue: true, backend: "piper", onReadbackProgress: (value) => progress.push(value),
+  });
+  await flush();
+  const first = h.children[0];
+  first.stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_READY:10000\n"));
+  assert.equal(progress.length, 0);
+  first.stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_PLAYING\n"));
+  assert.equal(progress[0].durationMs, 10000);
+  first.finish();
+  await flush();
+  const second = h.children[1];
+  second.stdout.emit("data", Buffer.from("OPENWHISPR_PIPER_READY:2500\nOPENWHISPR_PIPER_PLAYING\n"));
+  assert.equal(progress[1].offset, first.text.length);
+  assert.equal(progress[2].offset, first.text.length + 1);
+  assert.equal(progress[2].length, second.text.length);
+  h.speech.stopSpeech();
+  second.finish();
+  assert.equal((await pending).skipped, true);
+  assert.equal(progress.length, 3);
 });
 
 test("missing credentials or failed OpenAI synthesis falls back once per readback", async () => {

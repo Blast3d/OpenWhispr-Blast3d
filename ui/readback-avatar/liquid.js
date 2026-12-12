@@ -10,7 +10,7 @@
   }
   $('toggleControls').addEventListener('click',()=>showControls($('controlsPanel').hidden));
   addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&!$('controlsPanel').hidden){showControls(false);$('toggleControls').focus();}
+    if(event.key==='Escape'&&$('workerDetail').hidden&&!$('controlsPanel').hidden){showControls(false);$('toggleControls').focus();}
   });
   let renderer;
   try {
@@ -313,6 +313,8 @@
 
   __DASHBOARD_ORBIT__
 
+  __WORKER_INSPECTOR__
+
   __ACTIVITY__
 
   __CONTROLS__
@@ -359,6 +361,7 @@
       if($('motion').checked)orbit.head.value=(orbit.head.value+dt*($('flow').value/100)*orbit.travel*(1.+uniforms.uNucleusPulse.value*.55))%(Math.PI*2);
     }
     speakerVisuals.update(dt);
+    workerInspector.update();
     dashboardOrbit.update(performance.now());
     if(speaking&&actx)subtitleFlight.update(actx.currentTime);
     activityConsole.update(performance.now()/1000);

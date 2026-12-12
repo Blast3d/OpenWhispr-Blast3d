@@ -340,6 +340,24 @@ test("workspace dashboard shortcuts accept only the visualizer main frame and ex
   assert.equal(h.handlers.has("readback-visualizer-workspace-dashboard"), false);
 });
 
+test("mission details only reach the visualizer main frame and close with the visualizer", async () => {
+  const h = harness();
+  await h.visualizer.open();
+  const win = h.visualizer.window;
+  const own = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  const handler = h.handlers.get("readback-visualizer-mission");
+  const calls = [];
+  h.visualizer.getMissionSummary = (...args) => calls.push(args);
+  for (const event of [{ sender: h.dashboard.webContents }, { ...own, senderFrame: {} }])
+    assert.equal(await handler(event), null);
+  const id = "a".repeat(32);
+  await handler(own);
+  await handler(own, id);
+  assert.deepEqual(calls, [[], [id]]);
+  h.app.emit("before-quit");
+  assert.equal(h.handlers.has("readback-visualizer-mission"), false);
+});
+
 test("team mix IPC accepts only the visualizer main frame with exact argument counts", async () => {
   const h = harness();
   await h.visualizer.open();

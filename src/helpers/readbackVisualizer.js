@@ -66,6 +66,10 @@ class ReadbackVisualizer {
       if (!this.isSender(event, this.window) || args.length !== 1) return { success: false };
       return this.openWorkspaceDashboard(args[0]);
     });
+    ipcMain.handle("readback-visualizer-mission", (event, ...args) => {
+      if (!this.isSender(event, this.window) || args.length > 1) return null;
+      return this.getMissionSummary(...args);
+    });
     ipcMain.handle("readback-visualizer-team-mix", (event, ...args) => {
       if (!this.isSender(event, this.window) || args.length > 1) return { success: false };
       return this.teamMix.get(args[0]);
@@ -117,6 +121,10 @@ class ReadbackVisualizer {
 
   openWorkspaceDashboard(id) {
     return this.dashboards.open(id);
+  }
+
+  getMissionSummary(...args) {
+    return require("./visualizerMission").getMissionSummary(...args);
   }
 
   isSender(event, window) {
@@ -344,6 +352,7 @@ class ReadbackVisualizer {
       "readback-visualizer-state",
       "readback-visualizer-dashboard",
       "readback-visualizer-workspace-dashboard",
+      "readback-visualizer-mission",
       "readback-visualizer-settings",
       "readback-visualizer-save-settings",
       "readback-visualizer-team-mix",

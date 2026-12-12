@@ -23,6 +23,18 @@ windows use two arcs; very short windows use a scrollable grid. Reduced motion
 skips the flying transition. In the app and VS Code, each shortcut keeps its
 destination inside the OpenWhispr control panel.
 
+Click an orbiting helper or choose **Workers** to inspect its assignment.
+Tab to a helper and press Enter, use **Previous** or **Next** and press
+Escape to return. This leaves readback and the selected conversation alone.
+Workers with a matching Orchestrator job can show the saved model, progress
+and elapsed time. Voice helpers without a matching task show only known details.
+
+While **Dashboards** is visible, shortcuts refresh every ten seconds. The
+heading names the run for working and review counts. The Memory count covers
+its project, OpenWhispr shows voice questions and Usage shows the lowest
+available saved allowance. Hover or focus a shortcut for more context.
+Unavailable readings leave the shortcut usable.
+
 A bright red nucleus and soft red halo glow inside the code during speech.
 Their size and brightness follow linear audio amplitude with a fast attack and
 release, making individual syllables flash and expand the glow. Peak brightness

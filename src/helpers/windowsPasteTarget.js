@@ -32,4 +32,4 @@ function isRestorablePasteTarget({ target, ownExeName, ownWindowHandles = [] }) 
   return ownWindowHandles.some((buffer) => readWindowHandle(buffer) === handle);
 }
 
-module.exports = { isRestorablePasteTarget, parseWindowHandle };
+module.exports = { isRestorablePasteTarget, parseWindowHandle, readWindowHandle };

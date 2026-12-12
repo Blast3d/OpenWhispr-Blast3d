@@ -49,6 +49,13 @@ import {
   useMeetingRecordingStore,
 } from "../stores/meetingRecordingStore";
 import WorkspacePanel from "./WorkspacePanel";
+import { useLiveFocus } from "./mission/useMission";
+import { useHomeController } from "./mission/useHomeController";
+import type { Actions } from "./mission/UniversalSearch";
+import "./mission/mission.css";
+const MissionHome = React.lazy(() => import("./mission/MissionHome"));
+const UniversalSearch = React.lazy(() => import("./mission/UniversalSearch"));
+import "./controlPanel.css";
 import ControlPanelSidebar from "./ControlPanelSidebar";
 import ControlPanelTopBar from "./ControlPanelTopBar";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
@@ -152,6 +159,33 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   }, []);
   const [activeView, setActiveView] = useState<ControlPanelView>("home");
   const handsFree = useHandsFreeState();
+  const missionEnabled = getCachedPlatform() === "win32" && !!window.electronAPI?.missionSnapshot;
+  const home = useHomeController(missionEnabled, activeView, setActiveView);
+  const { focus, mismatch } = useLiveFocus(missionEnabled, handsFree.state);
+  const setMissionQuery = home.setQuery;
+  const openSearch = useCallback(
+    () => (missionEnabled ? setMissionQuery("") : setShowSearch(true)),
+    [missionEnabled, setMissionQuery]
+  );
+  const homeActions: Actions = {
+    open: home.open,
+    view: setActiveView,
+    settings: (id) => {
+      setSettingsSection(id);
+      setShowSettings(true);
+    },
+    classic: () => setShowSearch(true),
+    workspace: (id) => {
+      setWorkspace((prev) => ({ id, revision: prev.revision + 1 }));
+      setActiveView("workspace");
+    },
+    note: (item) => {
+      if (item.space_id != null) navigateToContainer(item.space_id, item.folder_id ?? null);
+      else setActiveFolderId(item.folder_id ?? null);
+      setActiveNoteId(item.id);
+      setActiveView("personal-notes");
+    },
+  };
   const [handsFreeVisited, setHandsFreeVisited] = useState(false);
   useEffect(() => {
     if (activeView === "hands-free") setHandsFreeVisited(true);
@@ -311,7 +345,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       const mod = platform === "darwin" ? e.metaKey : e.ctrlKey;
       if (mod && e.key === "k") {
         e.preventDefault();
-        setShowSearch(true);
+        openSearch();
       } else if (mod && e.key === ",") {
         e.preventDefault();
         setShowSettings(true);
@@ -319,7 +353,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [openSearch]);
 
   useEffect(() => {
     if (updateStatus.updateDownloaded && !isDownloading) {
@@ -876,7 +910,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   };
 
   return (
-    <div className="h-screen bg-surface-window flex flex-col">
+    <div className="h-screen bg-surface-window flex flex-col ow-panel">
       <MeetingRecordingMount />
       <MeetingRecordingPill
         activeView={activeView}
@@ -966,6 +1000,16 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
 
       {/* Always mounted so the palette chunk is warm and Radix can play its exit animation. */}
       <Suspense fallback={null}>
+        {home.query !== null && (
+          <UniversalSearch
+            key={home.query}
+            query={home.query}
+            nav={navItems}
+            actions={homeActions}
+            run={home.mission.run}
+            close={() => home.setQuery(null)}
+          />
+        )}
         <CommandSearch
           open={showSearch}
           onOpenChange={setShowSearch}
@@ -981,7 +1025,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
             setActiveView("personal-notes");
           }}
           onTranscriptSelect={() => {
-            setActiveView("home");
+            setActiveView(missionEnabled ? "history" : "home");
           }}
         />
       </Suspense>
@@ -1051,7 +1095,8 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
               onToggleSidebar={toggleSidebar}
               onToggleMouseEnter={sidebarCollapsed ? showSidebarPeek : undefined}
               onToggleMouseLeave={sidebarCollapsed ? leaveSidebarToggle : undefined}
-              onOpenSearch={() => setShowSearch(true)}
+              searchLabel={missionEnabled ? "Search workspace" : undefined}
+              onOpenSearch={openSearch}
               isSidePanelLayout={isSidePanelLayout}
               onExitSidePanel={handleExitSidePanel}
               actions={
@@ -1061,10 +1106,41 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                 />
               }
             />
-            {getCachedPlatform() === "win32" && !isMeetingMode && (
-              <HandsFreeStatusStrip state={handsFree.state} />
-            )}
-            <div className="scrollbar-hidden flex-1 overflow-y-auto">
+            <div className="ow-context shrink-0 overflow-y-auto">
+              {missionEnabled && !isMeetingMode && (
+                <div className="mc-context">
+                  <span>Project <b>{home.mission.snapshot.run?.project || "—"}</b></span>
+                  <span title={focus?.model || focus?.harness}>Focus <b>{focus?.focusLabel || "Unverified"}</b></span>
+                  <span>Run lead <b>{home.mission.snapshot.run?.lead || "—"}</b></span>
+                  {mismatch && <strong role="status">Focus differs from send target</strong>}
+                </div>
+              )}
+              {getCachedPlatform() === "win32" && !isMeetingMode && (
+                <HandsFreeStatusStrip state={handsFree.state} />
+              )}
+            </div>
+            <div className="ow-scroll min-h-0 flex-1 overflow-y-auto">
+              {missionEnabled && home.notice && (
+                <div role="status" className="mc-warn">
+                  <button type="button" className="float-right" onClick={() => home.setNotice("")}>
+                    Dismiss
+                  </button>
+                  {home.notice}
+                </div>
+              )}
+              {activeView === "home" && missionEnabled && (
+                <Suspense fallback={<p>Loading Mission Control…</p>}>
+                  <MissionHome
+                    mission={home.mission}
+                    section={home.section}
+                    actions={homeActions}
+                    search={openSearch}
+                    voice={handsFree.state}
+                    play={home.play}
+                    layout={home.layout}
+                  />
+                </Suspense>
+              )}
               {activeView === "workspace" && <WorkspacePanel key={workspace.revision} id={workspace.id} />}
               {(activeView === "hands-free" || handsFreeVisited) && (
                 <div hidden={activeView !== "hands-free"}>
@@ -1189,7 +1265,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                     </div>
                   </div>
                 )}
-              {activeView === "home" && (
+              {(activeView === "history" || (!missionEnabled && activeView === "home")) && (
                 <HistoryView
                   history={history}
                   isLoading={isLoading}

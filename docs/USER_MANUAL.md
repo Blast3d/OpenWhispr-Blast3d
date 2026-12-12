@@ -12,6 +12,71 @@ This manual includes the dashboard and long-session safeguards committed in
 An upstream OpenWhispr installer does not necessarily contain this fork's features.
 For the original-versus-fork comparison, see [Collaborator features](../COLLABORATOR_FEATURES.md).
 
+## Mission Control on Home
+
+Start OpenWhispr. In VS Code run **OpenWhispr: Open Control Panel** and open
+**Home**. To keep it on a second monitor, select only the Control Panel tab,
+click **Float Control Panel in New Window** in its title bar and drag the
+window to the other display. Snap or maximize it there. Use **Dock Control
+Panel in Main Window** to return it. Keep the desktop panel minimized or in
+the tray and use **Fill pane** so Home adapts to the floating window.
+Both windows use the same running session. [More about the extension](../tools/vscode-voice-visualizer/README.md#keep-home-on-a-second-monitor).
+
+Choose a run at the top. **Latest run** follows new activity. Opening Workshop
+pins the current run to keep a new run from replacing a proposal in progress.
+You can switch back to **Latest run** after leaving Workshop. The active
+project, run lead, detected foreground app and voice target are separate.
+Check the target before dictating if the panel warns about a mismatch.
+
+- **Overview** shows workers, pending questions, project status, allowance
+  and Brain records. Select a worker to inspect it. Use **Edit layout** to
+  rearrange, resize, dock or hide panels and save a named layout. Click a
+  dashboard shortcut for details. Use the search button or Ctrl+K inside the
+  panel to find tasks, memories, notes, transcripts, settings and pages.
+- **Workshop** lets you add proposals, score effort and risk, vote, and
+  arrange a simple mockup. Review the displayed prompt and Chat destination
+  before requesting an AI idea. It includes the topic, project and existing
+  idea titles. To compare another provider, change Chat settings and reopen
+  Workshop. Choose a winner, edit the brief and acceptance criteria, confirm
+  your review and select **Create task draft**. Drafts stay local to the
+  project. Copy a brief into a worker request when ready to assign work.
+- **Routines** saves a named sequence of up to eight available steps. For
+  example, choose a run, apply a saved layout, check allowance and read
+  blockers. The last navigation step determines which page opens. Try the
+  routine with its play button before calling it by voice.
+- **Briefing** shows recent changes and unresolved issues. **Mark caught up**
+  sets a separate starting point for each run. **Read aloud** uses local
+  speech when spoken feedback is available.
+- **Memory** plays back a timeline. A newer source timestamp suggests a
+  review. It cannot establish whether the advice has changed. **Compare
+  locally** looks for recurring topics across approved OpenWhispr and
+  Orchestrator records. It does not save new links. Compare results for
+  tasks with and without supplied memories as observations, not proof that
+  memory caused a difference.
+- **Team** shows project scorecards and a what-if forecast. Enter proposed
+  work weights to see the projected distribution. Saved team targets stay
+  unchanged. Missing cost or correction data stays unknown.
+- **Map** shows recorded task dependencies. Add local annotations to explain
+  missing relationships. These annotations leave the scheduler unchanged.
+
+### Voice commands for Home
+
+Keep the control panel open and Hands Free listening. Use the full command.
+
+| Say | Result |
+| --- | --- |
+| `command open mission control` or `command open workshop` | Open the corresponding Home tab. |
+| `command search workspace routing` | Search for “routing”. |
+| `command run routine coding session` | Run your saved “Coding session” sequence. |
+| `command what did I miss` | Open and read the briefing for the selected run. |
+| `command give me the short version` | Read the opening two sentences, up to 60 words. |
+| `command go back two sentences` | Rewind from the estimated speech position. |
+| `command skip the code` | Replay the response without recognized Markdown code. |
+| `command continue where you stopped` | Resume near the last estimated sentence. |
+
+The last four commands require an eligible agent response and enabled
+readback and spoken feedback. The position is estimated from playback timing.
+
 ## Orchestrator workspace
 
 Open **Workspace** in the control-panel sidebar. **Orchestrator** shows runs, **Tasks** opens the review inbox, and **Memory** opens project-scoped Brain search and review. **Reports** contains Usage, Contributions, Experiments and System map. **Tools** contains Skill packs, Jev and Team mix. The visualizer dashboard shortcuts open the same screens inside the control panel.

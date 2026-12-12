@@ -13,6 +13,20 @@ reach its edges. Choose **Fit entire panel** for an overview or **Actual size**
 for native-scale controls. Native file pickers and operating-system
 permission prompts appear on the desktop. Closing the tab stops its frame updates.
 
+### Keep Home on a second monitor
+
+1. Run **OpenWhispr: Open Control Panel** and select **Home**.
+2. Select only the Control Panel tab. Click **Float Control Panel in New Window**
+   on the editor title bar. Drag the resulting VS Code window onto your second
+   monitor and maximize or snap it there.
+3. To bring it back, click **Dock Control Panel in Main Window** on the floating
+   tab. This moves the tab into the first editor group. You can also drag it
+   into any group.
+
+The floating window follows the same OpenWhispr session. Opening the panel again
+reveals it in its current group. Keep the desktop panel minimized or in the tray
+and select **Fill pane** to let Home adapt to the other monitor.
+
 Press **Open VR** in the visualizer to open the VR world in Edge, then choose
 **Enter VR** there. The Command Palette also has **OpenWhispr: Open VR**. The
 shortcut reuses a running VR host when available and works independently of the
@@ -43,7 +57,7 @@ bridge with a `postMessage` bridge.
 ```powershell
 cd tools\vscode-voice-visualizer
 npm run package                     # copies the built page into media/page and builds dist\*.vsix
-code --install-extension dist\openwhispr-voice-visualizer-0.2.4.vsix
+code --install-extension dist\openwhispr-voice-visualizer-0.2.5.vsix
 ```
 
 Use `cursor --install-extension` for Cursor. Reload the window afterwards. To uninstall:
@@ -55,6 +69,8 @@ Use `cursor --install-extension` for Cursor. Reload the window afterwards. To un
 | --- | --- |
 | **OpenWhispr: Open Voice Visualizer** | Opens (or reveals) the tab in the group set by `viewColumn` |
 | **OpenWhispr: Open Control Panel** | Opens or reveals the live OpenWhispr control panel beside the visualizer |
+| **OpenWhispr: Float Control Panel in New Window** | Moves the selected Control Panel tab into a separate VS Code window |
+| **OpenWhispr: Dock Control Panel in Main Window** | Returns the selected floating tab to the main window |
 | **OpenWhispr: Open VR** | Opens the VR world in Edge; choose Enter VR in that page |
 | **OpenWhispr: Open Voice Visualizer to the Side** | Opens it beside the current editor |
 | **OpenWhispr: Show Voice Visualizer in the Side Bar** | Turns on the side-bar view and focuses it |

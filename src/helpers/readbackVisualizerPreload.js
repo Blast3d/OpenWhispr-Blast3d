@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld("openWhisprVisualizer", {
   },
   openWorkspaceDashboard: (...args) =>
     ipcRenderer.invoke("readback-visualizer-workspace-dashboard", ...args),
+  getMissionSummary: (...args) => ipcRenderer.invoke("readback-visualizer-mission", ...args),
   getTeamMix: (runId) => ipcRenderer.invoke("readback-visualizer-team-mix", runId),
   listTeamMixRuns: () => ipcRenderer.invoke("readback-visualizer-team-mix-runs"),
   saveTeamMix: (patch) => ipcRenderer.invoke("readback-visualizer-team-mix-save", patch),

@@ -435,9 +435,34 @@ function classifySpokenCommand(commandText) {
   return null;
 }
 
+function identifyMissionCommand(text) {
+  const command = text.toLowerCase().replace(/[.,:!?]/g, " ").replace(/\s+/g, " ").trim();
+  const nav = {
+    "command give me the short version": "short",
+    "command short version": "short",
+    "command go back two sentences": "back",
+    "command go back 2 sentences": "back",
+    "command skip the code": "skip-code",
+    "command skip code": "skip-code",
+    "command continue where you stopped": "continue",
+    "command continue readback": "continue",
+  };
+  if (Object.hasOwn(nav, command)) return { type: "navigate", id: nav[command] };
+  if (command === "command what did i miss" || command === "command catch me up")
+    return { type: "brief", id: "" };
+  if (command === "command open mission control" || command === "command open workshop")
+    return { type: "open", id: command.endsWith("workshop") ? "Workshop" : "Overview" };
+  const match = /^command (search workspace|run routine)(?: (.*))?$/.exec(command);
+  if (match) return { type: match[1] === "run routine" ? "routine" : "search", id: match[2] || "" };
+  return null;
+}
+
 function resolveSpokenTranscriptCommand(text, settings = {}) {
   const source = String(text || "").trim();
   if (!source) return null;
+
+  const mission = identifyMissionCommand(source);
+  if (mission) return { type: "mission", mission, commandText: source, body: "", prefixed: true };
 
   // Wait for the complete utterance so "command open task manager" cannot
   // navigate away while the speaker is still dictating.

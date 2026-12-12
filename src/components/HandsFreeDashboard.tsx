@@ -329,6 +329,7 @@ export default function HandsFreeDashboard({
   const commands = useSettingsStore((settings) => settings.handsFreeSpokenCommands);
   const feedback = useSettingsStore((settings) => settings.spokenFeedbackEnabled);
   const agents = useSettingsStore((settings) => settings.responseReadbackEnabled);
+  const agentReadback = commands && feedback && agents;
   const discord = useSettingsStore((settings) => settings.discordReadbackEnabled);
   const readbackVoiceProvider = useSettingsStore((settings) => settings.readbackVoiceProvider);
   const setReadbackVoiceProvider = useSettingsStore((settings) => settings.setReadbackVoiceProvider);
@@ -513,6 +514,31 @@ export default function HandsFreeDashboard({
                   >
                     Replay
                   </Button>
+                  {state.navigation?.id === item.id &&
+                    state.navigation.attempt === item.attempt &&
+                    [
+                      ["continue", "Continue", "Resume at the estimated sentence"],
+                      ["back", "Back two sentences", "Go back two sentences"],
+                      ["short", "Short version", "Read the first two sentences, up to 60 words"],
+                      ["skip-code", "Skip code", "Read the reply without marked code"],
+                    ].map(([id, label, title]) => (
+                      <Button
+                        key={id}
+                        size="sm"
+                        variant="outline-flat"
+                        title={title}
+                        disabled={busy || !agentReadback || (id === "continue" && !state.navigation?.resume)}
+                        onClick={() =>
+                          void act({
+                            type: "navigate",
+                            id,
+                            source: { id: item.id, attempt: item.attempt },
+                          })
+                        }
+                      >
+                        {label}
+                      </Button>
+                    ))}
                   <Button
                     size="sm"
                     variant="outline-flat"

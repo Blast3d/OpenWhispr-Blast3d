@@ -67,6 +67,7 @@ test("dashboard renders exact contact, measured zero, queue controls and source 
     React.createElement(Dashboard, {
       state: {
         ...state,
+        navigation: { id: "1", attempt: 1, resume: true },
         items: [{
           ...state.items[0],
           speakerRole: "helper", speakerName: "Echo", helperSessionId: "worker-private-id",
@@ -78,6 +79,10 @@ test("dashboard renders exact contact, measured zero, queue controls and source 
   );
   assert.match(helperPage, /Echo · helper · codex/);
   assert.match(helperPage, /session-a/);
+  for (const control of ["Continue", "Back two sentences", "Short version", "Skip code"]) {
+    assert.ok(helperPage.includes(">" + control + "<"));
+    assert.ok(!page.includes(">" + control + "<"));
+  }
   assert.doesNotMatch(helperPage, /worker-private-id/);
   assert.doesNotMatch(page, /· helper ·/);
 });
