@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const { extractFunctionSource } = require("./harness/functionSource");
 
 const source = fs.readFileSync(require.resolve("../../src/hooks/useAudioRecording"), "utf8");
-const catalogue = fs.readFileSync(require.resolve("../../ui/readback-avatar/voice-commands"), "utf8");
+const { voiceCommandSections } = require("../../src/helpers/voiceCommandCatalog.js");
 const settings = { handsFreeSpokenCommands: true, spokenCommandPrefixRequired: true };
 
 async function harness() {
@@ -13,7 +13,10 @@ async function harness() {
   const paused = { current: false };
   const electronAPI = {
     setVisualizerCommands: async packet => { calls.push(["list", packet.show]); return true; },
-    setCompletionMode: async mode => calls.push(["notification", mode]),
+    setCompletionMode: async mode => {
+      calls.push(["notification", mode]);
+      return { settings: { mode } };
+    },
     pasteText: async (text, options) => {
       calls.push(["route", text, options.spokenCommandOnly]);
       return { success: true, contactSelected: true };
@@ -73,9 +76,8 @@ test("Clanker selects an approved contact without returning text to send", async
 
 test("every local phrase is actionable and retiring the old prefix also protects optional routing", async () => {
   const h = await harness();
-  const sections = vm.runInNewContext("(" + extractFunctionSource(catalogue, "sections") + ")(null)");
+  const sections = voiceCommandSections(null);
   for (const [heading, , rows] of sections) {
-    if (heading === "Spotify via MCP") continue;
     for (const [phrase] of rows) {
       assert.match(phrase, /\bClanker\b/);
       const old = phrase.replace("Clanker", "Command");

@@ -1,29 +1,19 @@
 # Assets Directory
 
-This directory contains app icons and other assets for OpenWhispr.
-
 ## Required Icons
 
-For proper app packaging, you'll need the following icon files:
-
-- `icon.icns` - macOS icon (1024x1024 recommended)
-- `icon.ico` - Windows icon (256x256 recommended)
-- `icon.png` - Linux icon (512x512 recommended)
+Package all three platform icons.
 
 ## Icon Specifications
 
-- **macOS (.icns)**: 1024x1024 pixels, PNG format converted to ICNS
-- **Windows (.ico)**: 256x256 pixels, PNG format converted to ICO
-- **Linux (.png)**: 512x512 pixels, PNG format
+- macOS — `icon.icns` (1024×1024)
+- Windows — `icon.ico` (256×256)
+- Linux — `icon.png` (512×512)
 
 ## Creating Icons
 
-You can create these icons using:
-
-- Online converters like https://convertio.co/
-- Design tools like Figma, Sketch, or Photoshop
-- Command line tools like ImageMagick
+Design PNGs in Figma, Sketch or Photoshop. Convert with ImageMagick or [Convertio](https://convertio.co/).
 
 ## Placeholder
 
-Until you add your own icons, the app will use system default icons during development.
+Development falls back to system icons.

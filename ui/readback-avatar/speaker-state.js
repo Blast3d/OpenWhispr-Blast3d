@@ -3,15 +3,18 @@
     let progress=0,present=false,workerId='',initialized=false,lastClock=0;
     let idleUntil=null,recallStartedAt=null,recallProgress=0,recallDeferred=false;
     function now() {const value=clock();if(Number.isFinite(value))lastClock=Math.max(lastClock,value);return lastClock;}
-    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
+    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return Math.min(1,t*t*t*(10+t*(6*t-15)));};
     const division={growth:0,stretch:0,waist:0,neck:0};
     function pose() {
       state.split=smooth(progress);
       state.progress=progress;
-      division.growth=smooth(progress/.68);
-      division.stretch=Math.sin(Math.PI*state.split);
-      division.waist=.28*smooth(progress/.32)*(1-smooth((progress-.43)/.48));
-      division.neck=reducedMotion?0:smooth(progress/.12)*(1-smooth((progress-.88)/.08));
+      // Every channel runs off one clock so renewal can reverse a merge in place.
+      division.growth=smooth(progress/.76);
+      division.depth=1-.5*smooth((progress-.22)/.78);
+      division.stretch=smooth(progress/.5)*(1-smooth((progress-.5)/.36));
+      division.recoil=smooth((progress-.71)/.14)*(1-smooth((progress-.85)/.15));
+      division.waist=smooth(progress/.34)*(1-smooth((progress-.47)/.39));
+      division.neck=reducedMotion?0:smooth(progress/.18)*(1-smooth((progress-.74)/.2));
     }
     function choosePalette(mainColor) {
       const choices=paletteOptions.filter(p=>p.color!==mainColor);

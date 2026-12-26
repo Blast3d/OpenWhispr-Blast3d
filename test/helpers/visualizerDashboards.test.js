@@ -128,7 +128,7 @@ test("dashboard totals update only in view, survive launches and ignore stale re
   assert.match(h.button("usage").attributes.get("aria-label"), /Claude Opus/);
   await h.button("usage").click();
   assert.equal(label("usage"), "Claude Opus\n47.5% left · saved");
-  assert.match(h.button("tasks").title, /1 held/);
+  assert.match(h.button("tasks").title, /1 issue/);
   pending.pop()({ working: 11 });
   await flush();
   await h.button("orchestrator").click();

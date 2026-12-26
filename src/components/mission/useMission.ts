@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { empty, type Snapshot } from "./model";
 import type { HandsFreeState } from "../../types/handsFree";
+
+export function usePanelActivity() {
+  const [mode, setMode] = useState<"desktop" | "mirror" | "hidden">("desktop");
+  useEffect(() => window.electronAPI?.onPanelActivity?.(setMode), []);
+  return mode;
+}
+
 export function useMission(enabled: boolean, pinProject = false) {
   const [run, setRun] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot>(empty);
@@ -65,6 +72,7 @@ const channels: Record<string, string> = {
   relay: "chatgpt",
 };
 export function useLiveFocus(enabled: boolean, state: HandsFreeState | null) {
+  const hidden = usePanelActivity() === "hidden";
   const [focus, setFocus] = useState<{
     focusLabel?: string;
     focusSource: string;
@@ -73,7 +81,7 @@ export function useLiveFocus(enabled: boolean, state: HandsFreeState | null) {
     model?: string;
   } | null>(null);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || hidden) return;
     let cancelled = false;
     let timer: number;
     async function poll() {
@@ -90,7 +98,7 @@ export function useLiveFocus(enabled: boolean, state: HandsFreeState | null) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, state?.target?.kind]);
+  }, [enabled, hidden, state?.target?.kind]);
   const destination = channels[state?.target.kind || ""];
   const channel = focus?.speakerKind || focus?.focusLabel?.toLowerCase();
   return {

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMission } from "./useMission";
-import type { Section } from "./model";
+import { views, type ControlSection, type Section, type MissionIntent } from "./model";
 import { normalize, routines, describe, destinations, applyLayout } from "./routineLogic";
 import type { ControlPanelView } from "../controlPanelNav";
 
@@ -10,15 +10,37 @@ export function useHomeController(
   go: (v: ControlPanelView) => void
 ) {
   const [section, setSection] = useState<Section>("Overview");
-  const mission = useMission(enabled, section === "Workshop");
+  const [controls, setControls] = useState<ControlSection>("conversation");
+  const mission = useMission(
+    enabled,
+    view === "home" &&
+      ["Workshop", "Run controls", "Workflows", "Goals", "Prompts"].includes(section)
+  );
+  const [intent, setIntent] = useState<MissionIntent>();
+  const sequence = useRef(0);
   const [query, setQuery] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [layout, setLayout] = useState(0);
   const playing = useRef(false);
-  const open = (id: Section) => {
-    setSection(id);
-    go("home");
+  const open = useCallback(
+    (id: Section, target: ControlSection = "conversation") => {
+      setIntent(undefined);
+      if (id === "Run controls") setControls(target);
+      setSection(id);
+      go("home");
+    },
+    [go]
+  );
+  const launch = (page: Section, type: string, name: string) => {
+    open(page);
+    const run = mission.snapshot.run?.id;
+    if (run) setIntent({ type, name, seq: ++sequence.current, run });
+    else setNotice("Select a project run first, then try again.");
   };
+  useEffect(() => {
+    if (view !== "home" || (intent && intent.run !== mission.snapshot.run?.id))
+      setIntent(undefined);
+  }, [view, intent, mission.snapshot.run?.id]);
   const handle = useRef<(x: { type: string; id: string }) => void>(() => {});
   const play = async (list: string[]) => {
     if (playing.current) return;
@@ -64,7 +86,11 @@ export function useHomeController(
     setQuery(null);
     if (type === "search") setQuery(id);
     if (type === "brief") void play(["Show briefing", "Read briefing"]);
-    if (type === "open") open(id === "Workshop" ? "Workshop" : "Overview");
+    if (type === "open") open(views.find((name) => name === id) ?? "Overview");
+    if (type === "goals") launch("Goals", type, id);
+    if (type === "workflow") launch("Workflows", type, id);
+    if (["pin", "draft", "focusPin", "reviewPin", "sendPin"].includes(type))
+      launch("Prompts", type, id);
     if (type === "routine") {
       const found = routines().filter((t) => normalize(t.name) === id);
       if (found.length === 1) void play(found[0].steps);
@@ -80,5 +106,18 @@ export function useHomeController(
   useEffect(() => {
     if (view !== "home") setNotice("");
   }, [view]);
-  return { mission, section, open, query, setQuery, play, notice, setNotice, layout };
+  return {
+    mission,
+    section,
+    controls,
+    open,
+    query,
+    setQuery,
+    play,
+    notice,
+    setNotice,
+    layout,
+    intent,
+    launch,
+  };
 }

@@ -48,5 +48,54 @@ test("profile check UI presents both checks and explains that activation is sepa
   const html = renderToStaticMarkup(React.createElement(View));
   assert.match(html, /Check Home microphone/);
   assert.match(html, /Check Away microphone/);
+  assert.match(html, /Check Away calls/);
   assert.match(html, /Use Home or Away above to activate a profile/);
+});
+
+test("Away check distinguishes saved options, local routing and phone verification", async (t) => {
+  installBrowserGlobals(t);
+  const vite = await createRendererServer(t);
+  const { AwayCallReadiness } = await vite.ssrLoadModule("/components/AudioProfileMatchCheck.tsx");
+  const check = {
+    mode: "call",
+    trigger: "project",
+    away: true,
+    canSpeak: true,
+    voice: true,
+    contact: true,
+    sender: "verified",
+    audio: "ready",
+  };
+  const render = (overrides) =>
+    renderToStaticMarkup(
+      React.createElement(AwayCallReadiness, { check: { ...check, ...overrides } })
+    );
+  const ready = render({});
+  assert.match(ready, /Missed calls go to your Discord DM/);
+  assert.match(ready, /Answer and say “Hello\.”/);
+  assert.match(ready, /hangs up its own call/);
+  assert.match(ready, /B1 is on and unmuted/);
+  assert.match(ready, /account and open DM verified/);
+  assert.match(ready, /A test call confirms/);
+  assert.doesNotMatch(ready, /Activate Away/);
+  const blocked = render({
+    mode: "off",
+    away: false,
+    canSpeak: false,
+    voice: false,
+    audio: "return_off",
+    sender: "unverified",
+  });
+  for (const warning of [
+    /Calls are off/,
+    /Activate Away/,
+    /Resume listening/,
+    /Turn on B1/,
+    /Check the local Piper/,
+    /signed-in Discord/,
+  ])
+    assert.match(blocked, warning);
+  assert.match(render({ mode: "message" }), /Message only/);
+  assert.match(render({ contact: false }), /approved Discord contact/);
+  assert.match(render({ audio: "unknown" }), /manually/);
 });

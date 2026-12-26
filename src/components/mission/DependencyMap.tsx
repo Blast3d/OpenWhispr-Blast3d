@@ -1,4 +1,5 @@
 import * as React from "react";
+import { taskOrder, taskRank } from "./taskStatus";
 
 type Task = {
   id: string;
@@ -20,7 +21,6 @@ const W = 168,
   MAX_NODES = 60,
   MAX_EDGES = 240,
   MAX_LIST = 200;
-const RANK = ["failed", "blocked", "working", "review", "queued", "done"];
 
 const fmtElapsed = (s: number | null) => {
   if (s == null || !Number.isFinite(s)) return "unknown";
@@ -157,14 +157,10 @@ export default function DependencyMap({ tasks, run }: { tasks: Task[]; run: stri
   const marker = "mcdm-arrow-" + React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
 
   const layout = React.useMemo(() => {
-    const rank = (t: Task) => {
-      const r = RANK.indexOf(t.status);
-      return r < 0 ? RANK.length : r;
-    };
     const sorted = [...a.ids].sort(
       (x, y) =>
         a.col.get(x)! - a.col.get(y)! ||
-        rank(a.byId.get(x)!) - rank(a.byId.get(y)!) ||
+        taskRank(a.byId.get(x)!.status) - taskRank(a.byId.get(y)!.status) ||
         x.localeCompare(y)
     );
     const shown = sorted.slice(0, MAX_NODES),
@@ -257,7 +253,7 @@ export default function DependencyMap({ tasks, run }: { tasks: Task[]; run: stri
           if (el) refs.current.set(id, el);
           else refs.current.delete(id);
         }}
-        className={`mcdm-node s-${RANK.includes(t.status) ? t.status : "other"}${sel && !related.has(id) ? " dim" : ""}`}
+        className={`mcdm-node s-${taskOrder.includes(t.status) ? t.status : "other"}${sel && !related.has(id) ? " dim" : ""}`}
         style={style}
         aria-pressed={sel === id}
         onClick={() => setSel(sel === id ? null : id)}
@@ -417,7 +413,7 @@ export default function DependencyMap({ tasks, run }: { tasks: Task[]; run: stri
                 <dd>{selTask.worker || "unknown"}</dd>
                 <dt>Model</dt>
                 <dd>{selTask.model || "unknown"}</dd>
-                <dt>Elapsed</dt>
+                <dt>{selTask.status === "stale" ? "Last known elapsed" : "Elapsed"}</dt>
                 <dd>{fmtElapsed(selTask.elapsed)}</dd>
                 <dt>Progress</dt>
                 <dd>{selTask.progress || "none reported"}</dd>
@@ -524,6 +520,7 @@ const CSS = `
 .mcdm-node:focus-visible,.mcdm-btn:focus-visible,.mcdm select:focus-visible{outline:2px solid var(--mc-accent);outline-offset:2px}
 .mcdm-node[aria-pressed=true]{box-shadow:0 0 0 2px var(--mc-accent)}.mcdm-node.dim{opacity:.45}
 .s-working{border-left-color:var(--mc-accent)!important}.s-failed{border-left-color:#d64545!important}.s-blocked{border-left-color:#d68a1f!important;border-left-style:double!important}
+.s-stale{border-left-color:var(--mc-muted)!important;border-left-style:dashed!important}.s-timeout{border-left-color:#e37735!important}.s-rejected{border-left-color:#a27bd9!important}
 .s-review{border-left-color:color-mix(in srgb,var(--mc-accent) 55%,var(--mc-fg))!important}.s-done{border-left-color:var(--mc-muted)!important;opacity:.8}
 .mcdm-t,.mcdm-m,.mcdm-h{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mcdm-t{font-weight:600}
 .mcdm-m,.mcdm-h{font-size:11px;color:var(--mc-muted)}.mcdm-h{color:var(--mc-accent)}

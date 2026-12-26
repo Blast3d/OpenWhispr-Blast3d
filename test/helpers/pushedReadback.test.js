@@ -66,6 +66,8 @@ function harness(initialState = {}, overrides = {}) {
     responseReadbackWaitingRef: { current: false },
     responseReadbackQueueRef: { current: null },
     completionConversationRef: { current: false },
+    ringingCallRef: { current: null },
+    automaticCaptureRef: { current: true },
     createPriorityReadbackQueue,
     responseReadbackDrainingRef: { current: false },
     activeReadbackRef: { current: null },
@@ -172,6 +174,7 @@ function withRealRearm(h) {
   const sleep = h.context.setTimeout;
   Object.assign(h.context, {
     alwaysListeningRestartTimerRef: { current: null },
+    ringingCallRef: { current: null },
     alwaysListeningRestartGenerationRef: { current: 0 },
     ALWAYS_LISTENING_RESTART_DELAY_MS: 900,
     READBACK_INTERRUPT_REARM_DELAY_MS: 150,
@@ -482,6 +485,48 @@ test("question readback stays available when ordinary final-answer readback is d
   await flush();
   assert.deepEqual(h.spoken, [h.entry.text]);
   assert.deepEqual(h.focused, [h.entry.id]);
+});
+
+test("Away reads a DM question once without preparing or focusing the desktop answer field", async () => {
+  const h = questionHarness();
+  let receive;
+  h.context.window.electronAPI.onCodexResponseReady = (callback) => {
+    receive = callback;
+  };
+  const start = source.indexOf("    const disposeCodexReadback =");
+  const end = source.indexOf("    const disposeCursorReadback =", start);
+  vm.runInNewContext(source.slice(start, end), h.context);
+  Object.assign(h.settings, { audioProfile: "away", responseReadbackEnabled: false });
+  const copy = {
+    ...h.entry, awayReadback: true, remoteDelivery: true, questionCount: 2,
+    text: "Question 1 of 2. Where? Choice 1. Home. Choice 2. Office. Question 2 of 2. When?",
+  };
+  receive(copy);
+  await flush();
+  assert.deepEqual(h.spoken, [copy.text]);
+  assert.deepEqual(h.focused, []);
+  assert.ok(!h.events.includes("prepare"));
+  receive({ ...copy, recovered: true });
+  receive({ ...copy, responseType: "final" });
+  h.settings.questionReadbackEnabled = false;
+  receive(copy);
+  h.settings.questionReadbackEnabled = true;
+  h.settings.audioProfile = "home";
+  receive(copy);
+  await flush();
+  assert.deepEqual(h.spoken, [copy.text]);
+
+  Object.assign(h.settings, { audioProfile: "away", responseReadbackEnabled: true });
+  receive({
+    id: "short",
+    attempt: 1,
+    kind: "codex",
+    text: "All set.",
+    responseType: "final",
+    awayReadback: true,
+  });
+  await flush();
+  assert.deepEqual(h.spoken, [copy.text, "All set."]);
 });
 
 test("the Codex push subscriber admits questions independently and suppresses recovered or remote deliveries", async () => {

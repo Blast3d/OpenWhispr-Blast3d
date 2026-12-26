@@ -151,14 +151,26 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
   assert.equal(ideas.options.queue, true);
   activeSpeech({ success: true });
 
+  const mic = globalThis.__completionPriorityAudio;
+  const oldStarts = mic.starts;
+  listeners.CompletionConversation({ id: "pickup", active: true, ringing: true });
+  listeners.CompletionConversation({ id: "pickup", active: true, listeningForHello: true });
+  await React.act(async () => waitFor(() => mic.starts > oldStarts));
+  assert.equal(mic.state.isRecording, true, "the phone microphone must open for hello");
+  assert.equal(speech.length, 0, "a visible peer must stay silent");
+  mic.state.isRecording = false;
+  listeners.CompletionConversation({ id: "pickup", active: false });
+  const pickupStarts = mic.starts;
+
   listeners.HandsFreeReadbackReady({ id: "first", text: "Ordinary long answer", kind: "codex" });
   listeners.HandsFreeReadbackReady({ id: "second", text: "Next answer", kind: "codex" });
   await waitFor(() => speech.length === 1);
   listeners.CompletionConversation({ id: "call", active: true });
-  listeners.CompletionSpeech({ id: "greeting", text: "Hey, are you busy?", phase: "greeting" });
+  const intro = "Hey Jake, it's Clanker. Your project's done. Should I read the update?";
+  listeners.CompletionSpeech({ id: "greeting", text: intro, phase: "greeting" });
   await waitFor(() => speech.length === 2);
   assert.equal(stops, 1);
-  assert.equal(speech[1].text, "Hey, are you busy?");
+  assert.equal(speech[1].text, intro);
   assert.equal(speech[1].options.queue, false);
   assert.equal(speech[1].options.interrupt, true);
   assert.equal(speech[1].options.backend, "piper-only");
@@ -171,7 +183,7 @@ test("actual renderer interrupts ordinary playback, greets, reopens reply captur
     outcomes.some(([id, status]) => id === "first" && status === "skipped"),
     false
   );
-  await React.act(async () => waitFor(() => globalThis.__completionPriorityAudio.starts > 0));
+  await React.act(async () => waitFor(() => mic.starts > pickupStarts));
   assert.equal(
     speech.length,
     2,

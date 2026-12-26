@@ -1,4 +1,6 @@
 import * as React from "react";
+import { brainstorm, ideaChat, type IdeaChat } from "./ideas";
+import { PICKS, WORKERS, readPoll, votersFor, type WorkshopPoll } from "./workshopVotes";
 
 type Level = 1 | 2 | 3 | 4 | 5;
 type Kind = "heading" | "text" | "button" | "field";
@@ -20,6 +22,7 @@ type Brief = { ideaId: string; text: string; criteria: string; reviewed: boolean
 type Form = { author: string; title: string; proposal: string };
 type State = {
   ideas: Idea[];
+  poll?: WorkshopPoll;
   selected: string | null;
   form: Form;
   topic: string;
@@ -29,8 +32,8 @@ type State = {
 };
 type Props = {
   project: string;
-  ask: (prompt: string) => Promise<string>;
-  model: string;
+  goal: (text: string) => void;
+  prompt: (text: string) => void;
   handoff: (brief: string) => Promise<void>;
 };
 
@@ -50,9 +53,10 @@ const lvl = (n: unknown): Level => {
   return (v >= 1 && v <= 5 ? v : 3) as Level;
 };
 const str = (v: unknown, max = 20000) => (typeof v === "string" ? v.slice(0, max) : "");
-const score = (i: Idea) => i.impact * 2 - i.effort - i.risk + (i.voted ? 1 : 0);
-const verdict = (i: Idea) =>
-  score(i) >= 4 ? "Strong candidate" : score(i) >= 1 ? "Worth exploring" : "Needs rethinking";
+const votes = (i: Idea, poll?: WorkshopPoll) => votersFor(poll, i.id).length + Number(i.voted);
+const score = (i: Idea, poll?: WorkshopPoll) => i.impact * 2 - i.effort - i.risk + votes(i, poll);
+const verdict = (points: number) =>
+  points >= 4 ? "Strong candidate" : points >= 1 ? "Worth exploring" : "Needs rethinking";
 
 function load(key: string): State {
   try {
@@ -87,6 +91,7 @@ function load(key: string): State {
     const b = d?.brief;
     return {
       ideas,
+      poll: readPoll(d?.poll, ideas),
       selected: ideas.some((i) => i.id === d?.selected) ? d.selected : null,
       form: {
         author: str(d?.form?.author, 200),
@@ -150,11 +155,15 @@ function LevelSelect({
   );
 }
 
-export default function Workshop({ project, ask, model, handoff }: Props) {
+export default function Workshop({ project, goal, prompt: prepare, handoff }: Props) {
   const key = `idea-workshop:v1:${project}`;
   const id = React.useId();
   const [s, setS] = React.useState<State>(() => load(key));
   const [confirming, setConfirming] = React.useState(false);
+  const [chat, setChat] = React.useState<IdeaChat>();
+  const [setup, setSetup] = React.useState("Checking Chat settings…");
+  const recipient = chat?.recipients.find((m) => m.id === chat.selectedId);
+  const model = recipient?.label;
   const [aiStatus, setAiStatus] = React.useState<"idle" | "pending" | "error" | "stale">("idle");
   const [aiError, setAiError] = React.useState("");
   const [sending, setSending] = React.useState(false);
@@ -167,7 +176,20 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
 
   React.useEffect(() => {
     mounted.current = true;
+    let cancelled = false;
+    ideaChat().then(
+      (value) => {
+        if (!cancelled) setChat(value);
+      },
+      (error) => {
+        if (!cancelled)
+          setSetup(
+            error instanceof Error ? error.message : "Check Chat settings and reopen Workshop."
+          );
+      }
+    );
     return () => {
+      cancelled = true;
       mounted.current = false;
     };
   }, []);
@@ -240,14 +262,14 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
   }
 
   async function approveAsk() {
-    if (busyAsk.current || !s.topic.trim()) return;
+    if (busyAsk.current || !s.topic.trim() || !chat || !recipient) return;
     busyAsk.current = true;
     const mine = ++seq.current;
     setConfirming(false);
     setAiStatus("pending");
     setAiError("");
     try {
-      const out = await ask(prompt);
+      const out = await brainstorm(prompt, recipient, chat.route);
       if (!mounted.current || mine !== seq.current) return;
       if (prompt !== currentPrompt.current) {
         setAiStatus("stale");
@@ -306,11 +328,15 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
 
   function removeIdea(i: Idea) {
     if (!window.confirm(`Delete "${i.title}"?`)) return;
-    setS((p) => ({
-      ...p,
-      ideas: p.ideas.filter((x) => x.id !== i.id),
-      selected: p.selected === i.id ? null : p.selected,
-    }));
+    setS((p) => {
+      const ideas = p.ideas.filter((x) => x.id !== i.id);
+      return {
+        ...p,
+        ideas,
+        poll: readPoll(p.poll, ideas),
+        selected: p.selected === i.id ? null : p.selected,
+      };
+    });
   }
 
   const criteria = (s.brief?.criteria ?? "")
@@ -396,10 +422,35 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
 
         <div className="iw-card">
           <h3>Ask AI for an idea</h3>
-          <p className="iw-muted">
-            Uses your Chat model. Change models in Settings and reopen Workshop for another
-            perspective.
-          </p>
+          {chat?.local ? (
+            <label className="iw-field">
+              Workshop model
+              <select
+                aria-label="Workshop model"
+                value={recipient?.id ?? ""}
+                disabled={aiStatus === "pending"}
+                onChange={(e) => {
+                  setChat({ ...chat, selectedId: e.target.value });
+                  setConfirming(false);
+                  setAiStatus("idle");
+                }}
+              >
+                <option value="" disabled>
+                  Choose an installed model
+                </option>
+                {chat.recipients.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <small className="iw-muted">Runs on this PC. Your Chat settings stay the same.</small>
+            </label>
+          ) : (
+            <p role="status" className="iw-muted">
+              {chat ? `Uses ${model}. To switch, change Chat settings and reopen Workshop.` : setup}
+            </p>
+          )}
           <label className="iw-field">
             What should the idea address?
             <textarea
@@ -413,7 +464,7 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
           {!confirming && (
             <button
               type="button"
-              disabled={!s.topic.trim() || aiStatus === "pending"}
+              disabled={!recipient || !s.topic.trim() || aiStatus === "pending"}
               onClick={() => setConfirming(true)}
             >
               Review request…
@@ -425,8 +476,9 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
                 <strong>Recipient model:</strong> {model}
               </p>
               <p>
-                <strong>{model}</strong> may incur charges under your provider plan. The request
-                contains {prompt.length} characters plus a fixed brainstorming instruction.
+                {chat?.local ? "Runs on this PC." : "Your provider may charge for this request."}{" "}
+                The request contains {prompt.length} characters plus a fixed brainstorming
+                instruction.
               </p>
               <p>
                 <strong>Review the text that will be shared</strong>
@@ -471,11 +523,30 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
 
         <fieldset className="iw-card iw-list">
           <legend>Ideas ({s.ideas.length})</legend>
+          {s.poll && (
+            <div className="iw-ballots" aria-label="Worker votes">
+              <strong>
+                Worker votes · {Object.values(s.poll.workers).flat().length} of{" "}
+                {WORKERS.length * PICKS}
+              </strong>
+              <span className="iw-muted">Two different ideas per worker</span>
+              <div className="iw-row">
+                {WORKERS.map((name) => (
+                  <span key={name}>
+                    {name} {s.poll?.workers[name]?.length ?? 0}/{PICKS}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {s.ideas.length > 1 && (
             <button
               type="button"
               onClick={() =>
-                setS((p) => ({ ...p, ideas: [...p.ideas].sort((a, b) => score(b) - score(a)) }))
+                setS((p) => ({
+                  ...p,
+                  ideas: [...p.ideas].sort((a, b) => score(b, p.poll) - score(a, p.poll)),
+                }))
               }
             >
               Sort by score
@@ -498,8 +569,15 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
                     <strong>{i.title}</strong>
                     <br />
                     <span className="iw-muted">
-                      {i.author} · {i.source === "ai" ? "AI" : "Human"} · score {score(i)}
+                      {i.author} · {i.source === "ai" ? "AI" : "Human"} · score {score(i, s.poll)}
                     </span>
+                    {s.poll && (
+                      <span className="iw-voters">
+                        {votes(i, s.poll)} {votes(i, s.poll) === 1 ? "vote" : "votes"}
+                        {votes(i, s.poll) > 0 && " · "}
+                        {[...(i.voted ? ["You"] : []), ...votersFor(s.poll, i.id)].join(", ")}
+                      </span>
+                    )}
                   </span>
                 </label>
                 <div className="iw-row">
@@ -549,6 +627,12 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
             <>
               <h3>{sel.title}</h3>
               <p className="iw-pre">{sel.proposal}</p>
+              <div className="iw-row">
+                <button type="button" onClick={() => goal(sel.title)}>Track as goal</button>
+                <button type="button" onClick={() => prepare(sel.title + "\n\n" + sel.proposal)}>
+                  Prepare prompt
+                </button>
+              </div>
               <div className="iw-levels">
                 <LevelSelect
                   label="Impact"
@@ -576,8 +660,9 @@ export default function Workshop({ project, ask, model, handoff }: Props) {
                 />
               </label>
               <p>
-                <strong>Feasibility:</strong> {verdict(sel)} (score {score(sel)} = 2×impact − effort
-                − risk + vote)
+                <strong>Feasibility:</strong> {verdict(score(sel, s.poll))} (score{" "}
+                {score(sel, s.poll)} = 2×impact − effort − risk + {votes(sel, s.poll)}{" "}
+                {votes(sel, s.poll) === 1 ? "vote" : "votes"})
               </p>
               <h4>Mockup</h4>
               {sel.blocks.map((b, n) => (
@@ -754,6 +839,9 @@ const CSS = `
 .iw-grow{flex:1 1 120px}
 .iw-muted{color:var(--mc-muted,inherit);font-size:.9em}
 .iw-warn{color:var(--mc-accent,inherit);font-weight:600}
+.iw-ballots{display:grid;gap:4px;overflow-wrap:anywhere}
+.iw-ballots .iw-row,.iw-voters{font-size:.88em}
+.iw-voters{display:block;margin-top:4px;overflow-wrap:anywhere}
 .iw-pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:inherit}
 .iw-confirm{border:1px dashed var(--mc-accent,#8888);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
 .iw-confirm p{margin:0}

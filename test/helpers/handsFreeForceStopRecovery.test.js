@@ -38,6 +38,8 @@ function buildCompletionHarness(overrides = {}) {
   };
   const context = {
     alwaysListeningOutputInFlightRef: { current: false },
+    callCaptureIdRef: { current: overrides.capturedFor ?? null },
+    activeCallIdRef: { current: overrides.activeCall ?? null },
     forceStoppedRef: { current: !!overrides.forceStopped },
     pushForceStoppedRef: { current: !!overrides.forceStopped },
     dismissDictationError: () => {},
@@ -76,6 +78,7 @@ function buildCompletionHarness(overrides = {}) {
     },
     window: {
       electronAPI: {
+        answerCompletionAvailability: overrides.answerCompletionAvailability,
         hideDictationPreview: () => {},
         completeDictationPreview: (payload) => calls.completePreview.push(payload),
         reportHandsFreePipeline: () => {},
@@ -115,6 +118,10 @@ function buildStartHarness({ canStart, forceStopped = false, pauseMediaOnDictati
   const context = {
     appServicesShuttingDownRef: { current: false },
     handsFreePausedRef: { current: false },
+    automaticCaptureRef: { current: false },
+    ringingCallRef: { current: null },
+    activeCallIdRef: { current: null },
+    callCaptureIdRef: { current: null },
     startLockRef: { current: false },
     stopRequestedDuringStartRef: { current: false },
     forceStoppedRef: { current: forceStopped },
@@ -265,6 +272,26 @@ test("a clipboard bridge response reporting failure is not described as a copy s
     errorToast.description,
     "hooks.audioRecording.pushForceStopped.descriptionClipboardFailed"
   );
+});
+
+test("a delayed phone reply cannot escape to paste or answer the next call", async () => {
+  for (const activeCall of [null, "new", "original"]) {
+    const answers = [];
+    const { fn, calls } = buildCompletionHarness({
+      settings: { autoPasteEnabled: true },
+      capturedFor: "original",
+      activeCall,
+      answerCompletionAvailability: async (text) => {
+        answers.push(text);
+        return { consumed: false };
+      },
+    });
+    await fn({ success: true, text: "Hello", rawText: "Hello", source: "local" });
+    assert.deepEqual(answers, activeCall === "original" ? ["Hello"] : []);
+    assert.deepEqual(calls.safePaste, []);
+    assert.deepEqual(calls.saveTranscription, []);
+    assert.deepEqual(calls.clipboardWrites, []);
+  }
 });
 
 test("a normal (non-forced) transcription still delivers via safePaste and saves history exactly once", async () => {

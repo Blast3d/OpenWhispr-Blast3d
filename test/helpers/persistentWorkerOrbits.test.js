@@ -10,9 +10,9 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const pair=2*limits.helperRadius+limits.gap;
 // Repeatable stand-in for orbit clocks that have drifted apart: each worker pauses whenever it speaks.
 const driftedClocks=seed=>{let state=seed>>>0;return()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296*4000;};};
-const renderedRadius=(h,helper)=>bound({morph:h.uniforms.uMorph.value,
+const renderedRadius=(h,helper)=>Math.min(helper.uniforms.uBodyLimit.value+.12*h.uniforms.uSize.value,bound({morph:h.uniforms.uMorph.value,
   response:Number(h.controls.response.value)/100,spikes:h.uniforms.uSpikes.value,
-  size:h.uniforms.uSize.value})*helper.root.scale.x;
+  size:h.uniforms.uSize.value}))*Math.max(...helper.root.scale.toArray());
 
 test('settled lanes maintain analytic separation for any mix of orbit clocks, controls and 32 workers',()=>{
   for(const radius of [1.7,3,8,16]) {
@@ -75,8 +75,9 @@ test('workers circle the main body in three dimensions, neighboring lanes in opp
       const values=samples.map(p=>p[axis]);
       assert.ok(Math.max(...values)-Math.min(...values)>.6,`worker ${index} visibly changes ${axis} within twelve seconds`);
     }
-    const circuit=turned(index,0,10);
-    assert.ok(Math.abs(circuit)>=2*Math.PI,`worker ${index} flies a full circuit of the main body within ten seconds`);
+    const circuit=turned(index,0,20);
+    assert.ok(Math.abs(circuit)>=2*Math.PI,`worker ${index} completes a slower circuit within twenty seconds`);
+    assert.ok(Math.abs(turned(index,0,8))<2*Math.PI,'avoid racing through an orbit');
     for(let t=0;t<60;t+=.5)assert.ok(turned(index,t,t+.5)*circuit>0,`worker ${index} keeps flying forward along its lane`);
   }
   for(const [a,b] of [[0,1],[0,2],[1,3],[0,4]])
@@ -130,11 +131,13 @@ test('lane reach bounds every flying position across the rocking, for framing th
   }
 });
 
-function harness(reduced=false) {
+function harness(reduced=false,immersive=false) {
   let now=0;
   const scene=new THREE.Scene(),rig=new THREE.Group(),geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute([1,0,0,0,1,0,0,0,1],3));
   const uniforms=Object.fromEntries(['uPulse','uFlow','uSpark','uSpikeEnergy','uNucleusPulse','uMorph','uSpikes','uSize','uModelScale','uCameraScale'].map(key=>[key,{value:0}]));
+  uniforms.uBodyLimit={value:0};uniforms.uAtlas={value:null};
+  uniforms.uTime={value:0};uniforms.uBend={value:new THREE.Vector3()};
   uniforms.uMorph.value=uniforms.uSpikes.value=uniforms.uSize.value=1;
   uniforms.uColor={value:new THREE.Color('#42ed98')};uniforms.uHighlight={value:new THREE.Color('#c6ffe0')};
   const material=()=>new THREE.ShaderMaterial({uniforms});
@@ -143,10 +146,15 @@ function harness(reduced=false) {
   rig.add(glyphs,glow,mask,skin,orbits);scene.add(rig,nucleus);
   const camera=new THREE.PerspectiveCamera(32,1.7,.1,40);camera.position.z=7.5;
   const controls={motion:{checked:true},response:{value:'100'},activityPanel:{hidden:true},claudeActivityPanel:{hidden:true}};
-  const api=new Function('THREE','scene','rig','nucleus','geometry','uniforms','glyphs','glow','mask','skin','orbits','palettes','reduced','camera','$','innerWidth','FRAG','performance','restingCameraDistance',
-    `${orbitSource}\n${read('speaker-state.js')}\n${read('speaker-visuals.js')}\nreturn speakerVisuals;`)(THREE,scene,rig,nucleus,geometry,uniforms,glyphs,glow,mask,skin,orbits,
-    [{color:'#42ed98',highlight:'#c6ffe0'},{color:'#6ab5ff',highlight:'#e5f5ff'},{color:'#ab78ff',highlight:'#eadcff'}],reduced,camera,id=>controls[id],1200,'uniform vec3 uColor,uHighlight; vec3 color=mix(uColor,uHighlight,vHeat);',{now:()=>now},7.5);
-  const step=(seconds,speechDistance=7.5)=>{now+=seconds*1000;camera.position.z=speechDistance;api.update();};
+  for(const key of ['flow','workerSpeed','workerFlow','workerSize','workerLiquid'])controls[key]={value:'100'};
+  const api=new Function('THREE','scene','rig','nucleus','geometry','uniforms','glyphs','glow','mask','skin','orbits','palettes','reduced','camera','$','innerWidth','FRAG','performance','restingCameraDistance','renderer',
+    `const drag={pitch:0,yaw:0};\n${orbitSource}\n${read('speaker-state.js')}\n${read('worker-physics.js')}\n${read('code-streams.js')}\n${read('speaker-visuals.js')}\nreturn speakerVisuals;`)(THREE,scene,rig,nucleus,geometry,uniforms,glyphs,glow,mask,skin,orbits,
+    [{color:'#42ed98',highlight:'#c6ffe0'},{color:'#6ab5ff',highlight:'#e5f5ff'},{color:'#ab78ff',highlight:'#eadcff'}],reduced,camera,id=>controls[id],1200,'uniform vec3 uColor,uHighlight; vec3 color=mix(uColor,uHighlight,vHeat);',{now:()=>now},7.5,{xr:{isPresenting:immersive}});
+  const step=(seconds,speechDistance=7.5)=>{
+    now+=seconds*1000;
+    if(controls.motion.checked&&!reduced)uniforms.uTime.value+=seconds;
+    camera.position.z=speechDistance;api.update();
+  };
   return {api,step,scene,uniforms,controls,camera,geometry};
 }
 
@@ -244,6 +252,117 @@ test('legacy packets share one stable unknown worker across different utterances
   assert.equal(h.api.helper.root.visible,true);
 });
 
+test('worker clocks glide through speed changes without jumping at 30, 60 and 120 fps',()=>{
+  const advance=new Function(orbitSource+';return advanceWorkerClock')();
+  const endpoints=[30,60,120].map(fps=>{
+    const clock={time:30,rate:.7};
+    assert.equal(advance(clock,1.8,0),0);
+    assert.deepEqual(clock,{time:30,rate:.7});
+    for(const speed of [1.8,.15,1]){
+      for(let i=0;i<fps;i++){
+        const before=clock.time;
+        assert.ok(advance(clock,speed,1/fps)>0);
+        assert.ok(clock.time>before&&clock.time-before<=1.801/fps);
+      }
+    }
+    return clock;
+  });
+  for(const c of endpoints){
+    assert.ok(Math.abs(c.time-endpoints[0].time)<1e-9);
+    assert.ok(Math.abs(c.rate-endpoints[0].rate)<1e-9);
+  }
+});
+
+test('worker profiles have independent moving lobes, orientations and rates, even during speech',()=>{
+  const h=harness();
+  for(let i=0;i<4;i++)h.api.begin('helper','clip',2,{id:'worker'+i});
+  h.step(.02);
+  const bodies=h.api.helpers;
+  const start=bodies.map(b=>b.uniforms.uTime.value);
+  const bends=bodies.map(b=>b.uniforms.uBend.value.clone());
+  for(let i=0;i<90;i++)h.step(1/60);
+  const shifts=bodies.map((b,i)=>b.uniforms.uTime.value-start[i]);
+  for(const [i,b] of bodies.entries()){
+    assert.ok(b.uniforms.uBend.value.distanceTo(bends[i])>.03);
+    for(let j=0;j<i;j++){
+      assert.ok(Math.abs(shifts[i]-shifts[j])>.01);
+      assert.ok(b.rig.quaternion.angleTo(bodies[j].rig.quaternion)>.05);
+      assert.ok(b.uniforms.uBend.value.distanceTo(bodies[j].uniforms.uBend.value)>.03);
+    }
+  }
+  assert.equal(h.api.active.orbitClock,0);
+  assert.equal(h.uniforms.uBend.value.length(),0);
+  const time=bodies[0].uniforms.uTime.value;
+  const orientation=bodies[0].rig.quaternion.clone();
+  h.api.main.rig.rotation.set(.5,.2,.3);
+  h.controls.motion.checked=false;h.step(3);
+  assert.equal(bodies[0].uniforms.uTime.value,time);
+  assert.deepEqual(bodies[0].rig.quaternion.toArray(),orientation.toArray());
+});
+
+test('the preview is isolated and worker-only size and liquid updates are immediate',()=>{
+  const h=harness(),sample=h.api.createSample();
+  h.camera.aspect=2;h.camera.updateProjectionMatrix(); // room for both sizes without edge compression
+  h.step(.01);h.api.prepareSample(sample);
+  assert.equal(h.api.helpers.length,0);assert.equal(h.api.active,h.api.main);
+  assert.equal(h.api.streams.pending,false);
+  assert.equal(h.api.streams.layer,undefined);
+  const radius=sample.root.scale.x;
+  h.api.begin('helper','clip',2,{id:'real'});h.step(.01);
+  const real=h.api.active,realSize=real.root.scale.z;
+  h.controls.workerSize.value='60';h.controls.workerLiquid.value='145';
+  h.step(0);h.api.prepareSample(sample);
+  assert.equal(sample.root.scale.x,.6*radius);
+  assert.ok(Math.abs(real.root.scale.z/realSize-.6)<1e-7);
+  for(const b of [real,sample])assert.equal(b.uniforms.uMorph.value,1.45);
+  assert.equal(h.uniforms.uMorph.value,1);
+  assert.equal(h.api.helpers.length,1);assert.equal(h.api.active,real);
+  assert.notEqual(sample.uniforms.uBend.value,real.uniforms.uBend.value);
+});
+
+test('four workers keep a slow pace and rounded turns through projected contacts',()=>{
+  const h=harness();
+  for(let i=0;i<4;i++)h.api.begin('helper','clip-'+i,2,{id:'steady-'+i});
+  h.api.end();
+  const previous=[];
+  let speed=0,peak=0,samples=0;
+  for(let i=0;i<42*60;i++){
+    h.step(1/60);
+    for(const b of h.api.helpers) {
+      const p=b.root.position.clone().project(h.camera).multiply(new THREE.Vector3(480,300,0));
+      const last=previous[b.index],v=last?p.clone().sub(last.p).multiplyScalar(60):null;
+      if(i>120){
+        speed+=v.length();samples++;
+        peak=Math.max(peak,v.distanceTo(last.v)*60);
+      }
+      previous[b.index]={p,v};
+    }
+  }
+  assert.ok(speed/samples>35&&speed/samples<100,'visible movement at a relaxed pace');
+  assert.ok(peak<1300,'no sharp contact reversals, peak pixels per second squared '+peak);
+});
+
+test('changing orbit speed and flow independently never repositions or rewinds a worker',()=>{
+  const slow=harness(),fast=harness();
+  for(const h of [slow,fast]){
+    h.api.begin('helper','clip',2,{id:'live'});h.api.end();
+    for(let i=0;i<300;i++)h.step(1/60);
+  }
+  const a=slow.api.helper,b=fast.api.helper,p=a.root.position.clone(),time=a.uniforms.uTime.value;
+  slow.controls.workerSpeed.value='15';
+  fast.controls.workerFlow.value='20';
+  slow.step(0);
+  assert.ok(p.distanceTo(a.root.position)<1e-9);
+  assert.equal(a.uniforms.uTime.value,time);
+  for(let i=0;i<120;i++){slow.step(1/60);fast.step(1/60);}
+  assert.ok(b.orbitClock-a.orbitClock>1.5);
+  assert.ok(a.uniforms.uTime.value-b.uniforms.uTime.value>1);
+  assert.equal(fast.uniforms.uTime.value,slow.uniforms.uTime.value);
+  const pausedClock=a.orbitClock;
+  slow.step(12);
+  assert.ok(a.orbitClock-pausedClock<.02,'a suspended frame cannot launch a helper across the window');
+});
+
 test('worker spawn keeps the main camera and glyph scale fixed',()=>{
   const h=harness();
   h.uniforms.uCameraScale.value=1;
@@ -295,12 +414,16 @@ test('main speech no longer shakes the workers around it',()=>{
   }
 });
 
-test('flying workers keep a steady size on screen and glide without kinks',()=>{
+test('flying workers keep a steady framing and glide without kinks underneath contact motion',()=>{
   const h=harness();h.controls.activityPanel.hidden=false;h.uniforms.uCameraScale.value=1;
   for(let i=0;i<4;i++)h.api.begin('helper','clip-'+i,2,{id:'glide-'+i});
   h.api.end();for(let i=0;i<300;i++)h.step(1/60);
   const scale=h.api.helpers[0].uniforms.uCameraScale.value;
-  const place=helper=>{const point=helper.root.position.clone().project(h.camera);point.z=0;return point;};
+  const place=helper=>{
+    const p=helper.root.position.clone(),c=helper.contact;
+    if(c){p.x-=c.shiftX/c.zoom;p.y-=c.shiftY/c.zoom;}
+    p.project(h.camera);p.z=0;return p;
+  };
   let previous=h.api.helpers.map(place),sharpest=0;const velocity=h.api.helpers.map(()=>null);
   for(let frame=0;frame<2400;frame++) {
     h.step(1/60);
@@ -312,6 +435,149 @@ test('flying workers keep a steady size on screen and glide without kinks',()=>{
     });
   }
   assert.ok(sharpest<3,'on-screen velocity changes gradually, measured '+sharpest.toFixed(2));
+});
+
+test('a settled helper is five times its former linear size where space permits',()=>{
+  const h=harness();h.api.begin('helper','clip',2,{id:'a'});h.step(.1);
+  const helper=h.api.helper;
+  const fit=(helper.root.position.z-h.camera.position.z/2)/
+    position(0,0,1,bound({response:0,spikeEnergy:0})*1.1).z;
+  const previous=fit*Math.min(.45,limits.helperRadius/bound());
+  assert.ok(Math.abs(helper.root.scale.z/previous-5)<.01);
+});
+
+test('soft hits squash along contact, rebound and damp out at different frame rates',()=>{
+  const step=new Function(read('worker-physics.js')+';return stepCellContacts;')();
+  for(const rate of [30,60,120]) {
+    const body=()=>({root:new THREE.Group(),state:{progress:1}});
+    const main=body(),a=body(),b=body();
+    const tick=(gap,moving=true)=>{
+      main.root.position.set(0,-6,0);main.root.scale.setScalar(1);
+      a.root.position.set(-gap/2,0,0);b.root.position.set(gap/2,0,0);
+      a.root.scale.setScalar(.5);b.root.scale.setScalar(.5);
+      step(main,[a,b],null,7.5,1/rate,moving);
+    };
+    for(let i=0;i<rate/10;i++)tick(.93);
+    assert.ok(a.contact.x<-.025&&a.contact.x>-.3);
+    assert.equal(b.contact.x,-a.contact.x);
+    assert.ok(a.root.scale.x<.5&&a.root.scale.y>.5);
+    assert.ok(Math.abs(a.root.scale.x*a.root.scale.y-.25)<1e-9);
+    let bounced=false,jiggled=false;
+    for(let i=0;i<rate*2;i++){
+      tick(2);bounced||=a.contact.x>0;jiggled||=a.contact.jiggle<0;
+    }
+    assert.ok(bounced&&jiggled);
+    assert.ok(Math.abs(a.contact.x)<.001&&Math.abs(a.contact.jiggle)<.001);
+    a.state.progress=.5;tick(.92);
+    assert.equal(Math.abs(a.contact.shiftX),0,'a returning cell can pass through');
+    tick(.92,false);assert.equal(a.contact,null);
+  }
+});
+
+test('division starts inside the lead, never inverts the waist, and closes on recall',()=>{
+  const h=harness();h.api.begin('helper','clip',0,{id:'a'});h.step(.01);
+  const worker=h.api.helper,neck=h.api.neck.uniforms;
+  assert.ok(worker.root.position.length()<.01);
+  let open=0;
+  for(let i=0;i<110;i++){
+    h.step(.01);
+    if(h.api.neck.root.visible){
+      const span=neck.uEnd.value.clone().sub(neck.uStart.value);
+      assert.ok(span.dot(worker.root.position)>0);
+      open++;
+    }
+  }
+  assert.ok(open>65);assert.equal(h.api.neck.root.visible,false);
+  h.api.end();h.step(60);h.step(.55);assert.equal(h.api.neck.root.visible,true);
+  h.step(.54);assert.ok(worker.root.position.length()<.01);
+  h.step(.02);assert.ok(!worker.root.visible&&!h.api.neck.root.visible);
+});
+
+test('desktop code uses alternating subtitle flights with a live landing point and no GL layer',()=>{
+  const h=harness(),streams=h.api.streams,main=h.api.main;
+  const worker={id:'b'.repeat(32),provider:'codex',updatedAt:'2026-12-12T00:00:00Z'};
+  const send=status=>h.api.syncWorkers('codex','Codex',[{worker:{...worker,status}}],0);
+  send('in_progress');h.step(1.2);
+  const target=h.api.helper,launches=[],landings=[];
+  const subtitles={
+    duration:.48,
+    destination(char,to){return {to,initial:to.root.position.clone()};},
+    makeFlight(char,to,start,end,from,code) {
+      assert.ok(code);assert.ok(Math.abs(end-start-.48)<1e-9);
+      launches.push([from,to.to]);
+      return {char,to,start,end};
+    },
+    follow(flight,receiver) {
+      assert.equal(receiver,flight.to.to);
+      flight.point=receiver.root.position.clone();
+    },
+    drawFlight(ctx,flight,time,size,accent){
+      assert.equal(size,24);
+      assert.ok(flight.point.equals(flight.to.to.root.position));
+      assert.match(accent,/^#[a-f0-9]{6}$/);
+      if(time>=flight.end)landings.push(flight);
+    },
+  };
+  let frames=0;
+  for(let i=0;i<180;i++){
+    h.step(1/60);
+    if(streams.draw({},subtitles,24))frames++;
+  }
+  assert.equal(streams.layer,undefined);
+  assert.ok(frames>90&&frames<165,'intermittent pulses');
+  assert.ok(launches.some(([from,to])=>from===main&&to===target));
+  assert.ok(launches.some(([from,to])=>from===target&&to===main));
+  assert.ok(landings.some(f=>f.to.to===target&&f.to.initial.distanceTo(f.point)>.001));
+  h.controls.motion.checked=false;h.step(.02);assert.equal(streams.pending,false);
+  h.controls.motion.checked=true;h.step(.02);assert.equal(streams.pending,true);
+  send('finished');h.step(.02);assert.equal(streams.pending,false);
+  h.api.begin('helper','clip',2,{id:'speaking'});h.step(.02);assert.equal(streams.pending,true);
+  h.api.reset();assert.equal(streams.pending,false);
+  const quiet=harness(true);
+  quiet.api.begin('helper','clip',2,{id:'speaker'});quiet.step(1);
+  assert.equal(quiet.api.streams.pending,false);
+});
+
+test('immersive VR retains intermittent spatial glyphs and terminal snapshots stop them',()=>{
+  const worker={id:'a'.repeat(32),provider:'claude',status:'in_progress',updatedAt:'2026-12-12T00:00:00Z'};
+  for(const reduced of [false,true]){
+    const h=harness(reduced,true);
+    const send=status=>h.api.syncWorkers('claude','Claude',[{worker:{...worker,status}}],0);
+    send('in_progress');h.step(1.2);
+    const layer=h.api.streams.layer;
+    let frames=0,rests=0;const positions=new Set();
+    for(let i=0;i<180;i++) {
+      h.step(1/30);
+      if(layer?.visible){
+        frames++;assert.ok(layer.geometry.drawRange.count>0);
+        positions.add(layer.geometry.attributes.position.getX(0));
+        h.api.depthPass(true);assert.ok(!layer.visible);
+        h.api.depthPass(false);assert.ok(layer.visible);
+      }else rests++;
+    }
+    if(reduced)assert.equal(frames,0);
+    else assert.ok(frames>100&&rests>5&&positions.size>80);
+    send('finished');send('in_progress');h.step(.1);
+    assert.ok(!h.api.helper.dispatch.active&&!layer?.visible);
+    h.api.reset();if(layer)assert.equal(layer.geometry.drawRange.count,0);
+  }
+});
+
+test('worker links carry only successful live results to their own active synthesis',()=>{
+  const links=new Function(read('code-streams.js')+';return communicationLinks;')();
+  const h=harness(),base={teamId:'f'.repeat(32),startedAt:'2026-12-12T00:00:00Z'};
+  for(const [index,teamRole] of ['child','synthesis'].entries()){
+    const provider=index?'claude':'grok';
+    const worker={...base,id:String(index).repeat(32),provider,teamRole,status:index?'in_progress':'finished'};
+    h.api.syncWorkers(provider,provider,[{worker}],0);h.step(2);
+  }
+  const [child,parent]=h.api.helpers;
+  const peers=()=>links(h.api.main,h.api.helpers,null).filter(l=>l.oneWay);
+  const [link]=peers();assert.equal(link.from,child);assert.equal(link.to,parent);
+  for(const change of [{teamId:'0'.repeat(32)},{restored:true},{status:'failed'},{startedAt:'2026-12-13T00:00:00Z'}]){
+    const orig=child.dispatch;child.dispatch={...orig,...change};assert.equal(peers().length,0);child.dispatch=orig;
+  }
+  parent.dispatch.active=false;assert.equal(peers().length,0);
 });
 
 test('worker emergence never changes camera distance',()=>{
@@ -521,5 +787,9 @@ test('deformation bounds contain sampled approved surface and needle geometry at
       uniforms.uTime.value=time;
       for(let i=0;i<count;i++)for(const weights of [new THREE.Vector3(1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(.2,.3,.5)])assert.ok(sample(i,weights).length()<=bound(controls)+1e-6);
     }
+    uniforms.uBodyLimit={value:1.65};
+    uniforms.uBend={value:new THREE.Vector3(.36,-.31,.26)};
+    uniforms.uMorph.value*=1.6;
+    for(let i=0;i<count;i++)assert.ok(sample(i).length()<=1.650001);
   }
 });

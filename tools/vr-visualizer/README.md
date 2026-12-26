@@ -1,117 +1,35 @@
 # OpenWhispr VR browser host
 
-This separate PCVR entry uses the generated Three.js VR world and the same
-OpenWhispr scene, shader and readback source as the desktop visualizer. It does
-not embed a desktop window or stream a video of the desktop view.
-
-Start the normal OpenWhispr development app, then run from the repository root:
+Start the OpenWhispr development app. From the repository root run
 
 ```powershell
 npm.cmd run vr:edge
 ```
 
-The command builds the VR page, starts a loopback-only host on an available
-port, and directly opens external Microsoft Edge through its fixed executable.
-[Open VR in Edge.cmd](<Open VR in Edge.cmd>) runs the same command. Use
-`npm.cmd run vr` to print a private launch link for manual Chrome/Edge opening
-within five minutes.
-The page exchanges that one-time link for a local pairing, removes the fragment,
-then opens `/world`. A valid saved pairing can be refreshed or reopened in the
-same browser without another link. The launcher checks a saved pairing before
-trying to spend a bootstrap link again.
-Enter VR from the world's explicit button when the browser/runtime supports it.
-The earlier world appearance/recenter/pointer checks do not verify the latest
-launch, panel and readback changes in the user's headset.
+[Open VR in Edge.cmd](<Open VR in Edge.cmd>) also runs `npm.cmd run vr:edge`, which builds the WebXR scene, starts a loopback host on a free port and opens external Edge. For manual Chrome/Edge launch use `npm.cmd run vr`.
 
-The latest reported launch opened VS Code's embedded browser. Use external Edge
-for the headset. Embedded viewers and contexts without immersive VR support are
-gated before pairing and offer **Open in Microsoft Edge** with the original full
-address. A different browser profile still needs fresh pairing; `/world` alone
-does not carry credentials. Earlier captures with other browser labels remain
-historical evidence, not confirmation of this corrected launch route.
+- `--edge` bypasses default and embedded browsers on Windows. `--open` chooses the Windows default. Pick at most one.
+- `--quiet` prints port and launch-file path only.
+- `--no-build` uses existing page and binaries.
 
-Options:
+Keep the full link private. Ignored `output/vr-visualizer/<instance>/` restricts access to the Windows account (POSIX directory 0700, file 0600). Pair once within five minutes. VS Code’s embedded browser or unsupported contexts offer **Open in Microsoft Edge** before pairing.
 
-- `--no-build`: use the already generated VR page.
-- `--quiet`: print the host port and private launch-file location without the URL.
-- `--edge`: open the private link in external Microsoft Edge on Windows, bypassing
-  the system default/embedded browser. This is what `npm.cmd run vr:edge` uses.
-- `--open`: explicitly open the launch URL in the Windows default browser.
-  Choose `--edge` or `--open`, not both. Without either flag launch is manual.
-  A VR session is never started automatically.
-
-Launch information is written beneath ignored `output/vr-visualizer/<instance>/`.
-The new directory is restricted to the current Windows account (or mode 0700 on
-POSIX); the file uses mode 0600. The link is private and expires after five minutes.
-After host shutdown or session expiry, run the launcher again for a fresh link.
-The five-minute limit applies to creating a pairing; an already valid saved
-pairing can reopen its original address after that limit.
-Stop the host with Ctrl+C. Recording starts only when you select **Record VR**.
-No second audible Piper stream, headset runtime switch, driver modification or
-LAN listener is introduced.
+Valid saved pairing in that browser profile and origin takes priority even after link expiry. Pairing removes the fragment before opening `/world`. That path carries no credentials. Relaunch for expired sessions, new profiles or stopped hosts. Select **Enter VR** explicitly. Ctrl+C stops the host. No driver change, runtime switch or duplicate Piper playback.
 
 ## Record video with sound
 
-Select **Record VR** in the spatial menu or on the PC companion page. The button
-changes to **Stop recording**, with a red recording indicator and elapsed time.
-The recording includes the SteamVR left-eye view, all application playback audio
-(including OpenWhispr), and the Windows default recording microphone. Your
-microphone's Windows mute and routing still apply. Select **Stop recording** to
-save an H.264/AAC MP4 under `output/vr-recordings/`; the UI shows its filename.
-Leaving VR or closing the page stops the capture. A disconnected page has a
-15-second heartbeat grace period. Each recording has a 30-minute maximum.
+Select **Record VR** in VR or on PC. A red indicator and timer show capture. **Stop recording** saves the named H.264/AAC MP4 in `output/vr-recordings/`. VR exit, page closure, 15-second heartbeat loss or 30 minutes ends capture.
 
-The normal Windows launcher builds the native helpers when their source changes,
-using the installed Visual Studio C++ Build Tools. For a manual rebuild, run
-`npm.cmd run vr:recorder:build`. `--no-build` uses the current generated page and
-binaries. Missing tools, unavailable microphone/headset or failed audio capture
-produce an error rather than a silently video-only recording. Recording uses a
-separate process-loopback instance; meeting capture settings stay independent.
+Capture the SteamVR left eye, application playback including OpenWhispr, and default Windows mic. Mute and routing persist. Separate process loopback preserves meeting settings. Missing tools, mic, headset or audio capture raise errors. Windows Visual Studio C++ Build Tools rebuild changed helpers. Force with `npm.cmd run vr:recorder:build`.
 
-`createHost({pageDir, linkFile, client})` in `host.cjs` exposes `start()`, `stop()`
-and `getLaunchInfo()` for development and HTTP fixtures. `start()` returns private
-launch data; callers should print only the port/path when logging. An instance
-is single-lifecycle: create a new host after stopping it.
+**Host contract.** In `host.cjs`, `createHost({pageDir, linkFile, client})` exposes `start()`, `getLaunchInfo()`, `stop()`. Log port/path only. Recreate after stopping. Reuse VS Code feed sequencing and bounded discovery/HTTP reads.
 
-The Node host reuses the VS Code feed lifecycle and sequence remapping, with
-bounded discovery/HTTP reads. The desktop app's bearer remains server-side.
-Protocol v2 uses a separate session token and proof in bounded origin-scoped
-localStorage. Every private request supplies both fixed headers with
-`credentials: 'omit'`; cookies are neither required nor accepted as authentication.
-Both values are browser-readable, so they are not independent factors and do not
-retain the former HttpOnly credential separation. The desktop app's bearer is
-never stored there. The server still enforces its 30-minute idle and eight-hour
-absolute limits, and logout invalidates the pairing. Another host instance does
-not accept an old pairing.
-All APIs enforce exact Host, same-origin request context and session checks.
-Only fixed existing visualizer methods and assets are exposed. The existing
-desktop link continues to reject browser Origin headers and has no CORS change.
-Mutations are sent once and are never blindly replayed by this host or bridge.
-Existing visualizer controls retain their own current-intent reconnect behavior.
+Protocol v2 sends both fixed headers with `credentials: 'omit'`. Browser-readable token and proof share bounded origin-scoped localStorage. These are not independent factors. Cookies cannot authenticate. Pairing expires after 30 idle minutes or eight hours total and never transfers to another host instance. Logout invalidates pairing. Check exact Host, origin and session. Fixed methods/assets only. Desktop bearer stays server-side. Desktop link rejects Origin with unchanged CORS. Send mutations once. Controls retain current-intent reconnect.
 
-The world has four menu pages: visualizer controls, dashboards, World and panels,
-and Play and browser. Close keeps a Menu handle for reopening, with a companion toggle beside
-Enter VR. World and panels exposes code-rain on/off/density, independent read-only
-Codex/Claude history and a clickable Project explorer. Hide all panels leaves
-the reopen handle. Explorer listings/UTF-8 reads are workspace-confined, exclude
-named credential/generated/dependency/state paths, and cap files at 256 KiB.
-See [VR development](../../docs/VR_DEVELOPMENT.md) for controls and source limits.
-
-Play and browser provides a live Firefox panel with grip movement/resizing and
-Dock/Undock, plus a fixed-plane Space Invaders mode controlled by right-hand
-movement and trigger. Firefox capture is bounded to 1280 pixels wide and eight
-requests per second. It operates only on the verified Firefox HWND/PID; closing
-the surface releases capture without closing Firefox. Actual background input
-and HMD performance remain experimental acceptance checks.
-
-Checks:
+See [VR development](../../docs/VR_DEVELOPMENT.md) for menu, workers, dashboards, rain, history and gameplay. Workspace explorer allows UTF-8 ≤256 KiB, excluding credentials, generated, dependencies and state. Firefox targets verified HWND/PID only, ≤1280 px and eight requests/second. Hiding stops capture without closing Firefox.
 
 ```powershell
 node --test test/helpers/vrVisualizerHost.test.js
 ```
 
-These are HTTP/source fixtures, not browser automation or proof of headset
-rendering. They do not launch a browser or enter VR.
-The integrated focused check recorded 94 passes, zero failures and one environment
-skip. A separate real Chromium run observed playing voice state and a 99-character
-caption; actual user Edge/headset readback remains unverified.
+HTTP/source fixtures never launch VR. Earlier integrated checks passed 94, skipped one. Isolated Chromium showed playing and 99 caption characters. Verify Edge/headset readback, input, panels and performance live.

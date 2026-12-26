@@ -5,6 +5,7 @@ const {
   availabilityReply,
   messageParts,
   GREETING,
+  PROJECT_GREETING,
 } = require("../../src/helpers/completionNotifications");
 
 const contact = {
@@ -32,6 +33,8 @@ function fixture(options = {}) {
     callPollMs: options.callPollMs ?? 50,
     callCheckTimeoutMs: options.callCheckTimeoutMs ?? 100,
     prepareGreeting: options.prepareGreeting,
+    onConversation: options.onConversation,
+    checkAudio: options.checkAudio,
     discardGreeting: options.discardGreeting,
     transport: {
       endCall: options.endCall,
@@ -131,13 +134,13 @@ test("greeting audio remains bounded and persistence failure does not throw", ()
   assert.equal(f.service.noteGreetingAudio(), false);
 });
 
-test("answered call greets first, waits, then reads; never invokes hangup", async () => {
+test("an unowned call greets first, waits, then reads and never invokes hangup", async () => {
   const f = fixture();
   f.service.submit(event());
   await until(() => f.service.reply);
   assert.deepEqual(f.speech, [GREETING]);
   assert.equal(f.messages.length, 0);
-  assert.deepEqual(f.service.acceptTranscript("No, I’m not busy."), {
+  assert.deepEqual(f.service.acceptTranscript("Yes, please."), {
     consumed: true,
     understood: true,
   });
@@ -319,7 +322,7 @@ test("missing call verification and a hung observation both fail closed", async 
   }
 });
 
-for (const answer of ["Yes", "I'm busy", "Message me"]) {
+for (const answer of ["No", "I'm busy", "Message me", "Not now", "No, thanks"]) {
   test(`busy answer ${answer} sends full original text and leaves call alone`, async () => {
     const f = fixture();
     const text = "**Finished**\n\n- Link: https://example.test/result\n```js\nconst n = 1;\n```";
@@ -332,6 +335,124 @@ for (const answer of ["Yes", "I'm busy", "Message me"]) {
     assert.equal(f.service.records[0].status, "messaged");
   });
 }
+
+test("only a project completion announces a finished project, without reading its name", async () => {
+  for (const automatic of [false, true]) {
+    const prepared = [];
+    const f = fixture({ prepareGreeting: (text) => prepared.push(text) });
+    f.service.configure({ mode: "call", trigger: "project" });
+    f.service.submit(event(), { automatic });
+    await until(() => f.service.reply);
+    const intro = automatic ? GREETING : PROJECT_GREETING;
+    assert.deepEqual(prepared, [intro]);
+    assert.deepEqual(f.speech, [intro]);
+    assert.equal(/project/i.test(intro), !automatic);
+    assert.match(intro, /Should I read (it|the update)\?$/);
+    assert.doesNotMatch(intro, /Test project|The work is finished|busy/i);
+    f.service.acceptTranscript("no");
+    await f.service.running;
+    assert.equal(f.messages.length, 1);
+    assert.deepEqual(f.speech, [intro]);
+  }
+});
+
+test("the positive question takes a whole, unambiguous reply", () => {
+  const cases = new Map([
+    ["read", ["yes", "Yes, please!", "Yep", "sure", "yeah, read it", "Go ahead.", "I’m free",
+      "I'm not busy", "I am available", "read it", "Please read the update", "read the result"]],
+    ["message", ["no", "No, thank you", "Nope", "not now", "I’m busy", "Yes, I'm busy",
+      "Just message me", "text me", "send it", "send me a message", "No, text me instead."]],
+    [null, ["hello?", "y.e.s", "no read it", "no go ahead", "yes...no", "yes?", "Yes, but later",
+      "yesterday", "Don't read it", "I'm not not busy", "read it later", "he said yes", "not sure",
+      "Could you read this?", "yes, delete that", "no I'm not busy", "yes please thanks",
+      "Hey Jake, should I read the update?", {}, null, "a".repeat(100000)]],
+  ]);
+  for (const [expected, inputs] of cases) {
+    for (const input of inputs) assert.equal(availabilityReply(input), expected, String(input).slice(0, 64));
+  }
+});
+
+for (const outcome of ["read", "refuse", "lost", "reject", "abort", "replaced"]) {
+  test(`fast answer during the post-greeting check: ${outcome}`, async () => {
+    const greeting = Promise.withResolvers();
+    const checking = Promise.withResolvers();
+    const verification = Promise.withResolvers();
+    const connected = { status: "answered", token: "connection" };
+    let checks = 0;
+    const f = fixture({
+      callPollMs: 60000,
+      callCheckTimeoutMs: 2000,
+      speak: (_text, { phase }) => phase === "greeting" ? greeting.promise : true,
+      verifyCall: () => {
+        if (++checks !== 2) return connected;
+        checking.resolve();
+        return verification.promise;
+      },
+    });
+    f.service.submit(event());
+    await until(() => f.speech.length);
+    assert.deepEqual(f.service.acceptTranscript("yes"), { consumed: true, understood: false });
+    greeting.resolve(true);
+    await checking.promise;
+    const first = f.service.acceptTranscript(outcome === "refuse" ? "message me" : "read it");
+    const second = f.service.acceptTranscript(outcome === "refuse" ? "yes" : "no");
+    assert.deepEqual(f.speech, [GREETING]);
+    assert.equal(checks, 2);
+    if (outcome === "abort") f.service.configure({ mode: "message" });
+    if (outcome === "reject") verification.reject(new Error("lost"));
+    else verification.resolve(outcome === "lost" ? {status: "idle"} :
+      outcome === "replaced" ? {...connected, token: "other"} : connected);
+    await f.service.running;
+    assert.deepEqual(first, { consumed: true, understood: true });
+    assert.deepEqual(second, { consumed: true, understood: false });
+    assert.equal(f.service.reply, null);
+    assert.equal(f.messages.length, outcome === "read" ? 0 : 1);
+    assert.deepEqual(f.speech, outcome === "read" ? [GREETING, event().text] : [GREETING]);
+    assert.equal(f.calls.length, 1);
+    if (outcome === "read") assert.equal(checks, 4, "confirm, availability, result and complete");
+  });
+}
+
+for (const reason of ["return_off", "input_muted", "return_muted", "mixer_stopped", "voice_missing"]) {
+  test(`a confirmed silent route (${reason}) skips dialing and uses one verified message`, async () => {
+    const f = fixture({ checkAudio: async () => reason, answerTimeoutMs: 10 });
+    f.service.submit(event());
+    await f.service.running;
+    const record = f.service.status().deliveries[0];
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.speech.length, 0);
+    assert.equal(f.messages.length, 1);
+    assert.equal(record.callStatus, "unavailable");
+    assert.equal(record.callReason, reason);
+    assert.equal(record.receiptVerified, true);
+    assert.equal(record.status, "messaged");
+    assert.equal(f.service.retryCall({ id: event().id }).accepted, false);
+  });
+}
+
+test("a settings change during audio inspection cannot start a call or send", async () => {
+  const started = Promise.withResolvers();
+  const audio = Promise.withResolvers();
+  const f = fixture({ checkAudio: () => { started.resolve(); return audio.promise; } });
+  f.service.submit(event());
+  await started.promise;
+  f.service.configure({ mode: "off" });
+  audio.resolve("ready");
+  await f.service.running;
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.messages.length, 0);
+  assert.equal(f.service.records[0].status, "held");
+});
+
+test("a missing optional mixer check cannot falsely diagnose a disabled return", async () => {
+  const f = fixture({ checkAudio: async () => "unknown" });
+  f.service.submit(event());
+  await until(() => f.service.reply);
+  f.service.acceptTranscript("read it");
+  await f.service.running;
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.service.records[0].status, "spoken");
+});
 
 test("Busy mode and questions send without a call or speech", async () => {
   const f = fixture({ mode: "message" });
@@ -354,6 +475,46 @@ for (const status of ["unanswered", "declined", "unavailable"]) {
     assert.equal(f.messages.length, 1);
   });
 }
+
+test("a missed project call releases the mic and sends one verified Discord update even on replay", async () => {
+  const activity = [];
+  const project = event("project:missed:final", "The complete final update.");
+  const f = fixture({
+    onConversation: (state) => activity.push(state),
+    call: async (_contact, { onObservation }) => {
+      onObservation({ status: "idle", started: true });
+      assert.equal(activity.length, 1);
+      onObservation({ status: "ringing" });
+      onObservation({ status: "ringing" });
+      onObservation({ status: "idle" });
+      return { status: "unanswered", attempt: { started: true, ringingObserved: true } };
+    },
+    send: async (destination, text) => {
+      assert.equal(activity.at(-1).active, false);
+      assert.equal(destination.channelId, contact.channelId);
+      assert.ok(text.endsWith(project.text));
+      return { success: true, receiptVerified: true };
+    },
+  });
+  f.service.configure({ mode: "call", trigger: "project", contactAlias: "self" });
+  f.service.submit(project);
+  await f.service.running;
+  assert.deepEqual(activity, [
+    { id: project.id, active: true, ringing: true },
+    { id: project.id, active: false },
+  ]);
+  assert.equal(f.service.submit(project).duplicate, true);
+  const restored = fixture({ saved: f.saved() });
+  assert.equal(restored.service.submit(project).duplicate, true);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.messages.length, 1);
+  assert.equal(f.speech.length, 0);
+  assert.equal(restored.messages.length + restored.calls.length, 0);
+  const delivery = restored.service.status().deliveries[0];
+  assert.equal(delivery.callStatus, "unanswered");
+  assert.equal(delivery.messageStatus, "verified");
+  assert.equal(delivery.status, "messaged");
+});
 
 test("status retains safe call diagnostics independently of message fallback", async () => {
   const f = fixture({
@@ -761,6 +922,22 @@ test("submission between drain loop exit and finalizer runs without a third subm
     f.service.records.map((record) => record.status),
     ["messaged", "messaged"]
   );
+});
+
+test("long Discord question lists break between groups and preserve every option", () => {
+  const items = ["First", "Second", "Third"].map((s) =>
+    s + " prompt?\nChoice 1. Red\nChoice 2. Green\nChoice 3. Blue"
+  );
+  const text = items.join("\n\n");
+  const parts = messageParts({ type: "question", text }, 114);
+  assert.equal(parts.length, 3);
+  const bodies = parts.map((part) => part.slice(part.indexOf("\n") + 1));
+  assert.deepEqual(bodies.map((part) => part.trim()), items);
+  assert.equal(bodies.join(""), text);
+  const long = "Question 1 of 1. Where?\nChoice 1. " + "🧭".repeat(2200) + "\nChoice 2. Home";
+  const split = messageParts({ type: "question", text: long });
+  assert.ok(split.every((part) => part.length <= 1800 && !/[\uD800-\uDBFF]$/.test(part)));
+  assert.equal(split.map((part) => part.slice(part.indexOf("\n") + 1)).join(""), long);
 });
 
 test("message chunking preserves full Unicode and rejects non-progressing sizes", () => {

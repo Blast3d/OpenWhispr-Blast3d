@@ -213,10 +213,11 @@ class FeedClient extends EventEmitter {
   }
 
   // One request per connection: loopback is cheap and a restarted app cannot leave a stale socket.
-  request(link, method, requestPath, { body, timeoutMs, binary = false } = {}) {
+  request(link, method, requestPath, { body, timeoutMs, binary = false, panelFrame } = {}) {
     return new Promise((resolve, reject) => {
       const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
       const headers = { Authorization: `Bearer ${link.token}` };
+      if (panelFrame) headers["X-Panel-Frame"] = panelFrame;
       if (payload) {
         headers["Content-Type"] = "application/json";
         headers["Content-Length"] = payload.length;

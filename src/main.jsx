@@ -11,7 +11,7 @@ import { ToastProvider } from "./components/ui/Toast.tsx";
 import { SettingsProvider } from "./hooks/useSettings";
 import { bindDocumentLanguage } from "./utils/i18nDocument";
 
-import i18n from "./i18n";
+import i18n, { i18nReady } from "./i18n";
 // Self-hosted so it works offline and makes no network call — the "opsz" build
 // carries Inter's optical-size axis, so large display text picks up the Inter
 // Display shaping automatically. Declaring the face is global; only the
@@ -21,27 +21,30 @@ import "@fontsource-variable/caveat";
 import "./brandFonts";
 import "./index.css";
 
-bindDocumentLanguage(i18n, document.documentElement, import.meta.hot);
+// Wait for the selected local language before painting the first window.
+void i18nReady.then(() => {
+  bindDocumentLanguage(i18n, document.documentElement, import.meta.hot);
 
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(
-  <React.StrictMode>
-    <ErrorBoundary>
-      <I18nextProvider i18n={i18n}>
-        <I18nDirectionProvider>
-          <SettingsProvider>
-            <ToastProvider>
-              <TinfoilModelSwitchToastListener />
-              <CleanupFailureToastListener />
-              <GpuPackMigrationToastListener />
-              <AppRouter />
-            </ToastProvider>
-          </SettingsProvider>
-        </I18nDirectionProvider>
-      </I18nextProvider>
-    </ErrorBoundary>
-  </React.StrictMode>
-);
+  const root = ReactDOM.createRoot(document.getElementById("root"));
+  root.render(
+    <React.StrictMode>
+      <ErrorBoundary>
+        <I18nextProvider i18n={i18n}>
+          <I18nDirectionProvider>
+            <SettingsProvider>
+              <ToastProvider>
+                <TinfoilModelSwitchToastListener />
+                <CleanupFailureToastListener />
+                <GpuPackMigrationToastListener />
+                <AppRouter />
+              </ToastProvider>
+            </SettingsProvider>
+          </I18nDirectionProvider>
+        </I18nextProvider>
+      </ErrorBoundary>
+    </React.StrictMode>
+  );
+});
 
 if (import.meta.hot) {
   import.meta.hot.accept();

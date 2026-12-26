@@ -67,7 +67,7 @@ class AgentActivity extends EventEmitter {
       : "";
     const key = `${sessionId}:${record.id}`;
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify([text, toolName, status]))
+      .update(JSON.stringify([text, toolName, status, worker?.teamId, worker?.teamRole]))
       .digest("hex");
     if (this.seen.get(key) === fingerprint) return false;
     this.seen.delete(key);

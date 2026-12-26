@@ -3,8 +3,16 @@ const { createCallGuard } = require("./completionCallGuard");
 
 const MODES = new Set(["off", "call", "message"]);
 const MAX_TEXT = 100000;
-const GREETING = "Hey, are you busy?";
+const GREETING = "Hey Jake, it's Clanker. Your answer is ready. Should I read it?";
+const PROJECT_GREETING = "Hey Jake, it's Clanker. Your project's done. Should I read the update?";
 const CALL_RETRY_WINDOW_MS = 10 * 60 * 1000;
+const SILENT_ROUTES = new Set([
+  "return_off",
+  "input_muted",
+  "return_muted",
+  "mixer_stopped",
+  "voice_missing",
+]);
 const MESSAGE_STATUSES = new Set([
   "verified",
   "draft_blocked",
@@ -37,24 +45,52 @@ const MESSAGE_STAGES = new Set([
   "verify_receipt",
 ]);
 
+// Both greetings ask the same positive question. Only a complete, unambiguous
+// reply can opt in to reading private text. Never search dictation for "yes".
+const AFFIRMATIONS = ["yes", "yeah", "yep", "sure"];
+const READ_PHRASES = [
+  "go ahead", "go ahead and read it", "read it", "read it out", "read the result",
+  "read the update", "i'm free", "i am free", "i'm available", "i am available",
+  "i'm not busy", "i am not busy",
+];
+const REFUSALS = ["no", "nope", "not now", "not right now", "i'm busy", "i am busy", "busy"];
+const MESSAGE_PHRASES = [
+  "text me", "text it to me", "send it", "send it to me", "send a message",
+  "send the message", "send me a message", "send me the message", "send me a text",
+  "message me", "message it to me",
+].flatMap((phrase) => [phrase, "just " + phrase, phrase + " instead"]);
+
+function replies(leads, phrases) {
+  return new Set([
+    ...leads,
+    ...phrases,
+    ...leads.flatMap((lead) => phrases.map((phrase) => lead + " " + phrase)),
+  ]);
+}
+const READ_REPLIES = replies(AFFIRMATIONS, READ_PHRASES);
+const MESSAGE_REPLIES = replies(REFUSALS, MESSAGE_PHRASES);
+
+// Pickup and consent are two separate turns. A greeting can never opt in
+// to reading the result. Ignore background sentences that mention "hello".
+function pickupHello(text) {
+  if (typeof text !== "string" || text.length > 96) return false;
+  const phrase = text.toLowerCase().replace(/[\s.,!?:…–—-]+/g, " ").trim();
+  return /^(?:hey )?hello(?: hello){0,2}(?: there| clanker| can you hear me| are you there)?$/.test(phrase);
+}
+
 function availabilityReply(text) {
-  const value = String(text || "")
+  if (typeof text !== "string" || text.length > 80) return null;
+  const phrase = text
     .toLowerCase()
-    .replace(/[.,!?'\u2018\u2019]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (
-    /^(yes|yeah|yep|yes im busy|im busy|i am busy|busy|message me|send (me )?(a |the )?message|text me)$/.test(
-      value
-    )
-  )
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\bim\b/g, "i'm")
+    .replace(/[\s.,!;:\u2026\u2013\u2014-]+/g, " ")
+    .trim()
+    .replace(/^please /, "")
+    .replace(/ (please|thanks|thank you)$/, "");
+  if (READ_REPLIES.has(phrase)) return "read";
+  if (MESSAGE_REPLIES.has(phrase) || /^(yes|no|nope) (i'm busy|i am busy|not now)$/.test(phrase))
     return "message";
-  if (
-    /^(no|nope|no im not busy|no go ahead|no read it|no im free|im not busy|i am not busy|not busy|im free|i am free|go ahead|go ahead and read it|read it|read the result|im available|i am available)$/.test(
-      value
-    )
-  )
-    return "read";
   return null;
 }
 
@@ -68,6 +104,17 @@ function messageParts(event, limit = 1800) {
   const parts = [];
   for (let offset = 0; offset < value.length;) {
     let end = Math.min(offset + bodyLimit, value.length);
+    if (event.type === "question" && end < value.length) {
+      // Keep each prompt with its choices if it fits in a Discord message.
+      // A very long question can instead break between choices or words.
+      const chunk = value.slice(offset, end);
+      const group = chunk.lastIndexOf("\n\n");
+      const line = chunk.lastIndexOf("\n");
+      const word = chunk.lastIndexOf(" ");
+      if (group > 0) end = offset + group + 2;
+      else if (line > 0) end = offset + line + 1;
+      else if (word > 0) end = offset + word + 1;
+    }
     if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) end--;
     parts.push(value.slice(offset, end));
     offset = end;
@@ -94,12 +141,14 @@ class CompletionNotifications {
     callCheckTimeoutMs = 5000,
     onConversation = () => {},
     onDeliveryAttention = () => {},
+    checkAudio = () => "unknown",
     // Optional: synthesize the fixed greeting while the phone rings. Prepared
     // speech never plays by itself; the gated greeting request consumes it.
     prepareGreeting = () => {},
     discardGreeting = () => {},
   }) {
     this.save = save;
+    this.checkAudio = checkAudio;
     this.prepareGreeting = prepareGreeting;
     this.discardGreeting = discardGreeting;
     this.resolveContact = resolveContact;
@@ -184,6 +233,7 @@ class CompletionNotifications {
             reason,
             callStatus,
             callReason,
+            callEndStatus,
             callTimeline,
             callAttempt,
             callCompletedAt,
@@ -200,6 +250,7 @@ class CompletionNotifications {
             reason,
             callStatus,
             callReason,
+            callEndStatus,
             callAttempt: callAttempt
               ? {
                   started: callAttempt.started === true,
@@ -421,7 +472,8 @@ class CompletionNotifications {
 
   acceptTranscript(text) {
     const phase = this.activeRecord?.status;
-    if (!this.reply && !["calling", "greeting", "speaking"].includes(phase))
+    if (this.finishingCall) return { consumed: true, understood: false };
+    if (!["calling", "greeting", "awaiting_availability", "speaking"].includes(phase))
       return { consumed: false };
     const command = String(text || "")
       .toLowerCase()
@@ -432,30 +484,42 @@ class CompletionNotifications {
       this.configure({ mode: command === "clanker notifications off" ? "off" : "message" });
       return { consumed: true, understood: true };
     }
+    if (phase === "calling" && this.pickup && pickupHello(text)) {
+      this.pickup.heard = true;
+      return { consumed: true, understood: true };
+    }
     const answer = availabilityReply(text);
-    if (answer && this.reply) this.reply(answer);
+    const understood = !!answer && !!this.reply && phase === "awaiting_availability";
+    if (understood) this.reply(answer);
     // During the availability question, even an unrecognized answer must never
     // be pasted into the selected coding agent or sent as a Discord message.
-    return { consumed: true, understood: !!answer && phase === "awaiting_availability" };
+    return { consumed: true, understood };
   }
 
-  waitForReply(signal) {
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (answer) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        signal.removeEventListener("abort", cancel);
-        this.reply = null;
-        resolve(answer);
-      };
-      const cancel = () => finish("message");
-      const timer = setTimeout(() => finish("message"), this.answerTimeoutMs);
-      this.reply = finish;
-      signal.addEventListener("abort", cancel, { once: true });
-      if (signal.aborted) cancel();
-    });
+  async waitForReply(signal, guard) {
+    // Playback has finished. Capture one quick reply while the fresh call check
+    // runs, but never act on it until that check succeeds. Leave the full answer
+    // window available if the desktop check is slow.
+    const { promise, resolve } = Promise.withResolvers();
+    const finish = (answer) => {
+      if (this.reply !== finish) return;
+      this.reply = null;
+      resolve(answer);
+    };
+    const cancel = () => finish("message");
+    let timer;
+    this.reply = finish;
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      if (signal.aborted || !(await guard.check("availability")) || signal.aborted)
+        return "message";
+      if (this.reply) timer = setTimeout(cancel, this.answerTimeoutMs);
+      return await promise;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+      cancel();
+    }
   }
 
   drain() {
@@ -501,25 +565,73 @@ class CompletionNotifications {
     this.active = controller;
     this.activeRecord = record;
     let conversationOpen = false;
+    let ringing = false;
+    let callAttempted = false;
+    let started = false;
+    const ownership = {};
     try {
       if (this.settings.mode === "off" || !this.context()?.away)
         return this.setState(record, "held", "notifications_inactive");
       this.contactFor(record);
       if (this.settings.mode === "call" && record.type === "result" && this.context()?.canSpeak) {
         try {
+          callAttempted = true;
+          delete record.callEndStatus;
           this.setState(record, "calling");
+          // Never announce a completed project for an ordinary final turn.
+          // Prepare and play the same fixed text even if settings change mid-call.
+          const greeting =
+            this.settings.trigger === "project" && !record.automatic ? PROJECT_GREETING : GREETING;
           try {
-            this.prepareGreeting(GREETING);
+            this.prepareGreeting(greeting);
           } catch {
             // The greeting is then synthesized when it is spoken.
           }
-          const call = await this.transport.call(this.contactFor(record), {
-            signal: controller.signal,
-            requireIdle: record.retryCallOnly === true,
-            onObservation: (state) => this.noteCallObservation(record, "answer_detection", state),
-            authorize: () =>
-              !controller.signal.aborted && this.deliveryAllowed(record, { call: true }),
-          });
+          // Check the return path before dialing, while the local voice warms up.
+          // Unknown hardware is not evidence that the user's route is silent.
+          const audio = await this.checkAudio();
+          const authorized = () =>
+            !controller.signal.aborted && this.deliveryAllowed(record, { call: true });
+          let call;
+          if (!authorized()) {
+            call = { status: "unavailable", reason: "authorization_revoked" };
+          } else if (SILENT_ROUTES.has(audio)) {
+            call = { status: "unavailable", reason: audio };
+          } else {
+            call = await this.transport.call(this.contactFor(record), {
+              signal: controller.signal,
+              ownership,
+              heardHello: () => this.pickup?.heard === true && authorized(),
+              requireIdle: record.retryCallOnly === true,
+              onObservation: (state) => {
+                started ||= state.started === true;
+                this.noteCallObservation(record, "answer_detection", state);
+                if (state.reason === "awaiting_hello" && authorized()) {
+                  if (!this.pickup) {
+                    this.pickup = { heard: false };
+                    ringing = true;
+                    this.onConversation({ id: record.id, active: true, listeningForHello: true });
+                  }
+                  return;
+                }
+                // Discord can briefly report idle just after it accepted the dial.
+                // Only hold passive listening here. Speaking still requires the
+                // answered connection and its independent, fresh confirmation.
+                if (
+                  !ringing &&
+                  (state.status === "ringing" ||
+                    (state.started === true && ["idle", "unknown"].includes(state.status))) &&
+                  authorized()
+                ) {
+                  ringing = true;
+                  this.onConversation({ id: record.id, active: true, ringing: true });
+                }
+              },
+              authorize: authorized,
+            });
+          }
+          started ||= call.attempt?.started === true;
+          this.pickup = null;
           // Keep bounded diagnostic codes, not contact details or desktop text.
           record.callStatus = ["answered", "unanswered", "unavailable"].includes(call.status)
             ? call.status
@@ -568,13 +680,13 @@ class CompletionNotifications {
                 this.onConversation({ id: record.id, active: true });
                 guard.start();
                 this.setState(record, "greeting");
-                const greeted = await this.speak(GREETING, {
+                const greeted = await this.speak(greeting, {
                   signal: controller.signal,
                   phase: "greeting",
                 });
-                if (greeted && !controller.signal.aborted && (await guard.check("availability"))) {
+                if (greeted === true && !controller.signal.aborted) {
                   this.setState(record, "awaiting_availability");
-                  const answer = await this.waitForReply(controller.signal);
+                  const answer = await this.waitForReply(controller.signal, guard);
                   if (
                     answer === "read" &&
                     !controller.signal.aborted &&
@@ -599,19 +711,17 @@ class CompletionNotifications {
               if (this.activeCall === guard) this.activeCall = null;
             }
           }
-          // Answered calls belong to the user. No disconnect occurs here,
-          // including busy replies, timeouts, speech failure or mode changes.
         } catch {
           // A call or speech failure still takes the full-text message route.
           // The contact and active policy are checked again before any send.
         } finally {
-          // Release the call's warm resources; the call itself stays connected.
-          for (const release of [() => this.discardGreeting(), () => this.transport.endCall?.()])
-            try {
-              release();
-            } catch {
-              /* best effort */
-            }
+          this.pickup = null;
+          this.finishingCall = started;
+          if (ringing && !conversationOpen && !this.transport.finishCall) {
+            this.onConversation({ id: record.id, active: false });
+            ringing = false;
+          }
+          try { this.discardGreeting(); } catch { /* best effort */ }
         }
       }
       if (this.stopped || this.settings.mode === "off" || !this.context()?.away)
@@ -679,7 +789,27 @@ class CompletionNotifications {
       }
       this.setState(record, "messaged");
     } finally {
-      if (conversationOpen) this.onConversation({ id: record.id, active: false });
+      // Run after playback completion or the DM attempt. Closing a call can
+      // never undo a confirmed receipt, trigger another message or redial.
+      if (started && this.transport.finishCall) {
+        record.callEndStatus = "unverified";
+        try {
+          const outcome = await this.transport.finishCall(this.contactFor(record), {
+            ownership,
+            authorize: () => this.activeRecord === record && this.deliveryAllowed(record),
+          });
+          if (["disconnected", "already_ended", "blocked"].includes(outcome))
+            record.callEndStatus = outcome;
+        } catch {
+          // Do not repeat a potentially successful disconnect.
+        }
+        try { this.persist(); } catch { /* delivery itself was already saved */ }
+      }
+      if (callAttempted) {
+        try { this.transport.endCall?.(); } catch { /* release only */ }
+      }
+      this.finishingCall = false;
+      if (conversationOpen || ringing) this.onConversation({ id: record.id, active: false });
       this.active = null;
       this.activeRecord = null;
     }
@@ -693,9 +823,11 @@ class CompletionNotifications {
 
 module.exports = {
   CompletionNotifications,
+  pickupHello,
   availabilityReply,
   messageParts,
   GREETING,
+  PROJECT_GREETING,
   MAX_TEXT,
   MESSAGE_STAGES,
 };

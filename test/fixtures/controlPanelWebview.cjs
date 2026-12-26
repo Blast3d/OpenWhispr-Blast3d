@@ -23,8 +23,10 @@ function webviewHtml(savedState) {
   // VS Code's base webview stylesheet constrains both axes of images. Its height
   // rule previously compressed the native frame and removed vertical scrolling.
   return html
-    .replace(/(<style nonce="[^"]+">)/,
-      "$1img{max-width:100%;max-height:100%}#stage::-webkit-scrollbar{width:15px;height:15px}")
+    .replace(
+      /(<style nonce="[^"]+">)/,
+      "$1img{max-width:100%;max-height:100%}#stage::-webkit-scrollbar{width:15px;height:15px}"
+    )
     .replace(script, stub + script);
 }
 
@@ -67,8 +69,12 @@ async function exercise(checkSize, data) {
   document.body.style.height = "623px";
   await paint();
   const viewport = viewports().at(-1);
-  if (viewport.width !== stage.offsetWidth || viewport.height !== stage.offsetHeight ||
-      viewport.mode !== "fill" || viewports().length !== beforeResize + 1) {
+  if (
+    viewport.width !== stage.offsetWidth ||
+    viewport.height !== stage.offsetHeight ||
+    viewport.mode !== "fill" ||
+    viewports().length !== beforeResize + 1
+  ) {
     throw new Error("Resize must report the new outer stage dimensions exactly once");
   }
   stage.scrollLeft = stage.scrollWidth;
@@ -80,12 +86,16 @@ async function exercise(checkSize, data) {
   const hit = window.testMessages.filter((m) => m.type === "input").at(-1).event;
   const painted = image.getBoundingClientRect();
   const centerX = stage.getBoundingClientRect().x + stage.clientWidth / 2;
-  const expectedX = (centerX - painted.x) * 3440 / painted.width;
+  const expectedX = ((centerX - painted.x) * 3440) / painted.width;
   if (Math.abs(hit.x - expectedX) > 2) throw new Error("Panned click coordinates shifted");
   await show("tall", 800, 2000);
   const tall = image.getBoundingClientRect();
-  if (stage.offsetWidth - stage.clientWidth !== 15 || stage.scrollWidth !== stage.clientWidth ||
-      Math.abs(tall.width - stage.clientWidth) > 1 || tall.height < stage.clientHeight) {
+  if (
+    stage.offsetWidth - stage.clientWidth !== 15 ||
+    stage.scrollWidth !== stage.clientWidth ||
+    Math.abs(tall.width - stage.clientWidth) > 1 ||
+    tall.height < stage.clientHeight
+  ) {
     throw new Error("Tall frame must fill the visible width with a single vertical scrollbar");
   }
   stage.scrollTop = stage.scrollHeight;
@@ -94,15 +104,23 @@ async function exercise(checkSize, data) {
   }
   await show("reflowed", viewport.width, viewport.height);
   const resized = image.getBoundingClientRect();
-  if (Math.abs(resized.width - viewport.width) > 1 || Math.abs(resized.height - viewport.height) > 1 ||
-      stage.scrollWidth !== stage.clientWidth || stage.scrollHeight !== stage.clientHeight ||
-      viewports().length !== beforeResize + 1) {
-    throw new Error("Matching frame must use the full viewport without scrollbars or resize feedback");
+  if (
+    Math.abs(resized.width - viewport.width) > 1 ||
+    Math.abs(resized.height - viewport.height) > 1 ||
+    stage.scrollWidth !== stage.clientWidth ||
+    stage.scrollHeight !== stage.clientHeight ||
+    viewports().length !== beforeResize + 1
+  ) {
+    throw new Error(
+      "Matching frame must use the full viewport without scrollbars or resize feedback"
+    );
   }
   const source = image.src;
-  window.dispatchEvent(new MessageEvent("message", {
-    data: { type: "status", keepFrame: true, message: "Reconnecting" },
-  }));
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "status", keepFrame: true, message: "Reconnecting" },
+    })
+  );
   const paused = !image.hidden && image.src === source && !status.hidden;
   const pausedCount = window.testMessages.length;
   hover();
@@ -124,7 +142,55 @@ async function exercise(checkSize, data) {
   await show("second");
   hover();
   await paint();
-  return { layout, first, paused, pausedInputIgnored, resumed, cleared, ignored, latest: window.testMessages.at(-1) };
+  const latest = window.testMessages.at(-1);
+  const canvas = document.getElementById("pixels");
+  const patch = (x, y, w, h, color) => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, w, h);
+    return { x, y, width: w, height: h, data: c.toDataURL().split(",")[1] };
+  };
+  const send = async (id, base, patches, expected = true) => {
+    const packet = {
+      type: "patches",
+      instance: "third",
+      width: viewport.width,
+      height: viewport.height,
+      id,
+      base,
+      pixelWidth: 36,
+      pixelHeight: 24,
+      patches,
+    };
+    window.dispatchEvent(new MessageEvent("message", { data: packet }));
+    for (let i = 0; i < 30; ++i) {
+      const ack = window.testMessages.find((m) => m.type === "painted" && m.id === id);
+      if (ack?.ok === expected) return;
+      await paint();
+    }
+    throw Error("missing or wrong acknowledgment for " + id);
+  };
+  await send("one", null, [patch(0, 0, 36, 24, "#112233")]);
+  await send("two", "one", [patch(30, 20, 6, 4, "#ddccbb")]);
+  await send("stale", "one", [patch(0, 0, 8, 8, "#000")], false);
+  await send("bad", "two", [patch(0, 0, 8, 8, "#000"), patch(35, 23, 2, 2, "#000")], false);
+  const rgb = (x, y) => Array.from(canvas.getContext("2d").getImageData(x, y, 1, 1).data).join();
+  if (
+    canvas.hidden ||
+    !image.hidden ||
+    rgb(0, 0) !== "17,34,51,255" ||
+    rgb(35, 23) !== "221,204,187,255"
+  )
+    throw Error("lossless patches changed pixels outside their bounds");
+  hover();
+  await paint();
+  const click = window.testMessages.filter((m) => m.type === "input").at(-1);
+  if (click.instance !== "third" || Math.abs(click.event.x - viewport.width / 2) > 1)
+    throw Error("canvas input must use the logical dimensions of the displayed frame");
+  return { layout, first, paused, pausedInputIgnored, resumed, cleared, ignored, latest };
 }
 
 app
@@ -155,8 +221,13 @@ app
     assert.ok(result.paused && result.pausedInputIgnored && result.resumed);
     assert.ok(result.cleared && result.ignored);
     assert.equal(result.latest.instance, "second");
-    await win.loadURL("data:text/html;charset=UTF-8," + encodeURIComponent(webviewHtml({ actualSize: true })));
-    assert.equal(await win.webContents.executeJavaScript("document.getElementById('sizing').value"), "actual");
+    await win.loadURL(
+      "data:text/html;charset=UTF-8," + encodeURIComponent(webviewHtml({ actualSize: true }))
+    );
+    assert.equal(
+      await win.webContents.executeJavaScript("document.getElementById('sizing').value"),
+      "actual"
+    );
     win.destroy();
     app.exit(0);
   })

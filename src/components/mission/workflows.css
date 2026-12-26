@@ -1,0 +1,68 @@
+.wf-field {
+  display: grid;
+  gap: 6px;
+}
+.wf-field textarea {
+  resize: vertical;
+}
+.wf-grow {
+  flex: 1 1 260px;
+  text-overflow: ellipsis;
+}
+.wf-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.wf-stats > div {
+  display: grid;
+  align-content: start;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--mc-surface);
+}
+.wf-stats > :first-child,
+.wf-step[aria-current] {
+  background: var(--mc-tint);
+  color: var(--mc-accent);
+}
+.wf-stats b {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.wf-current h3 {
+  font-size: 17px;
+  line-height: 1.35;
+}
+.wf-step {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 9px;
+  padding: 8px;
+  border-radius: 9px;
+}
+.wf-step > span {
+  display: grid;
+  place-content: center;
+  border: 1px solid var(--mc-line);
+  border-radius: 50%;
+  width: 25px;
+  height: 25px;
+  font-weight: 600;
+  background: var(--mc-card);
+}
+.wf-entry {
+  border-left: 2px solid var(--mc-line);
+  margin-top: 12px;
+  padding-left: 12px;
+}
+@container (max-width: 610px) {
+  .wf-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wf-stats > div {
+    padding: 7px;
+  }
+}

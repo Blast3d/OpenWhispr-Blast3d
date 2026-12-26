@@ -30,6 +30,7 @@ import {
 import { waitForVisualFrames } from "../utils/visualFrame";
 import { captureBudget, captureSafetyReason } from "../utils/captureSafety";
 import { createPriorityReadbackQueue } from "../utils/priorityReadbackQueue";
+import { createDesktopVoiceCapture } from "../helpers/desktopVoiceCapture";
 import {
   resolveSpokenTranscriptCommand,
   shouldStopForSpokenPreviewCommand,
@@ -96,6 +97,10 @@ export const useAudioRecording = (toast, options = {}) => {
   const responseReadbackWaitingRef = useRef(false);
   const responseReadbackQueueRef = useRef(null);
   const completionConversationRef = useRef(false);
+  const ringingCallRef = useRef(null);
+  const callCaptureIdRef = useRef(null);
+  const activeCallIdRef = useRef(null);
+  const automaticCaptureRef = useRef(false);
   const activeReadbackRef = useRef(null);
   const appServicesShuttingDownRef = useRef(false);
   const preparationGenerationRef = useRef(0);
@@ -415,18 +420,35 @@ export const useAudioRecording = (toast, options = {}) => {
     async (text, settings, rawText = text) => {
       if (!settings.handsFreeSpokenCommands) return { text };
 
-      const notificationCommand = String(rawText || "")
-        .toLowerCase()
-        .replace(/[.,:!?]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      const questionControl = notificationCommand.match(
-        /^clanker (start|stop) (questions|question focus)$/
-      );
-      if (questionControl) {
-        const enabled = questionControl[1] === "start";
+      // Cleanup may rewrite a target ("tod code" -> "to code"). Only raw
+      // recognition may select a command; cleanup can improve its message body.
+      const detectedCommand = resolveSpokenTranscriptCommand(rawText, settings);
+      const cleanedCommand =
+        text === rawText ? detectedCommand : resolveSpokenTranscriptCommand(text, settings);
+      const sameCommand =
+        detectedCommand?.type === cleanedCommand?.type &&
+        detectedCommand?.commandText === cleanedCommand?.commandText;
+      const pendingCommand = pendingSpokenCommandRef.current;
+      pendingSpokenCommandRef.current = null;
+      // Only the capture-bound raw final may authorize desktop actions.
+      if (detectedCommand?.type === "desktop" || pendingCommand?.type === "desktop") {
+        return { discard: true };
+      }
+      const command =
+        (detectedCommand && {
+          ...detectedCommand,
+          body: sameCommand ? cleanedCommand.body : detectedCommand.body,
+        }) ||
+        (pendingCommand
+          ? {
+              ...pendingCommand,
+              body: trimSpokenCommandBody(text),
+            }
+          : null);
+
+      if (command?.type === "questionControl") {
+        const { enabled, focusOnly } = command;
         const store = useSettingsStore.getState();
-        const focusOnly = questionControl[2] === "question focus";
         if (focusOnly) store.setAutoFocusQuestions(enabled);
         else store.setQuestionReadbackEnabled(enabled);
         await speakFeedback(
@@ -437,15 +459,11 @@ export const useAudioRecording = (toast, options = {}) => {
         );
         return { discard: true };
       }
-      const notificationMode = {
-        "clanker busy": "message",
-        "clanker message only": "message",
-        "clanker call when done": "call",
-        "clanker notifications off": "off",
-      }[notificationCommand];
-      if (notificationMode) {
+      if (command?.type === "notificationMode") {
+        const notificationMode = command.mode;
         try {
-          await window.electronAPI?.setCompletionMode?.(notificationMode);
+          const status = await window.electronAPI.setCompletionMode(notificationMode);
+          if (status?.settings?.mode !== notificationMode) throw new Error("Mode not confirmed");
           await speakFeedback(
             notificationMode === "message"
               ? "Busy mode. Results and questions will go to Discord."
@@ -462,28 +480,6 @@ export const useAudioRecording = (toast, options = {}) => {
         }
         return { discard: true };
       }
-
-      // Cleanup may rewrite a target ("tod code" -> "to code"). Only raw
-      // recognition may select a command; cleanup can improve its message body.
-      const detectedCommand = resolveSpokenTranscriptCommand(rawText, settings);
-      const cleanedCommand =
-        text === rawText ? detectedCommand : resolveSpokenTranscriptCommand(text, settings);
-      const sameCommand =
-        detectedCommand?.type === cleanedCommand?.type &&
-        detectedCommand?.commandText === cleanedCommand?.commandText;
-      const pendingCommand = pendingSpokenCommandRef.current;
-      pendingSpokenCommandRef.current = null;
-      const command =
-        (detectedCommand && {
-          ...detectedCommand,
-          body: sameCommand ? cleanedCommand.body : detectedCommand.body,
-        }) ||
-        (pendingCommand
-          ? {
-              ...pendingCommand,
-              body: trimSpokenCommandBody(text),
-            }
-          : null);
 
       const mission = detectedCommand?.mission;
       if (mission) {
@@ -520,7 +516,9 @@ export const useAudioRecording = (toast, options = {}) => {
           "clipboard"
         );
         await speakFeedback(
-          "I didn't catch that target. Please say the full command again.",
+          command.suggestion
+            ? "Did you mean Clanker " + command.suggestion + "? Please say it again."
+            : "I didn't catch that command. Please say the full command again.",
           settings
         );
         return { discard: true };
@@ -586,6 +584,17 @@ export const useAudioRecording = (toast, options = {}) => {
 
       if (!command) return { text };
 
+      if (command.type === "spotify") {
+        let message;
+        try {
+          message = await window.electronAPI.spotifyCommand(command.action);
+        } catch {
+          message = "Spotify control is unavailable. Check the Windows Spotify helper.";
+        }
+        await speakFeedback(message, settings, { backend: "piper-only" });
+        return { discard: true };
+      }
+
       if (detectedCommand?.type === "visualizerCommands") {
         const shown = await window.electronAPI?.setVisualizerCommands?.({
           show: detectedCommand.show,
@@ -600,7 +609,14 @@ export const useAudioRecording = (toast, options = {}) => {
       }
 
       if (command.type === "openWorkspaceDashboard") {
-        const label = { tasks: "Tasks", brain: "Memory", orchestrator: "Orchestrator" }[command.id];
+        const label = {
+          tasks: "Tasks",
+          brain: "Memory",
+          orchestrator: "Orchestrator",
+          "skills-video": "video skills",
+          "skills-modeling": "Blender skills",
+          "skills-engineering": "coding skills",
+        }[command.id];
         const requested = await window.electronAPI?.openVscodeWorkspaceDashboard?.(command.id)
           .catch(() => false);
         await speakFeedback(
@@ -682,7 +698,7 @@ export const useAudioRecording = (toast, options = {}) => {
       if (
         appServicesShuttingDownRef.current ||
         startLockRef.current ||
-        (automatic && handsFreePausedRef.current)
+        (automatic && (handsFreePausedRef.current || ringingCallRef.current))
       ) {
         return false;
       }
@@ -725,6 +741,9 @@ export const useAudioRecording = (toast, options = {}) => {
         }
 
         if (!canStartDictation(audioManagerRef.current.getState())) return false;
+        manager.desktopVoiceCapture?.begin(dictationSubmissionIdRef.current);
+        automaticCaptureRef.current = automatic;
+        callCaptureIdRef.current = automatic ? activeCallIdRef.current : null;
 
         forceStoppedRef.current = false;
 
@@ -857,6 +876,7 @@ export const useAudioRecording = (toast, options = {}) => {
           if (stopRequestedDuringStartRef.current && !recordingStarted) setIsStopping(false);
           stopRequestedDuringStartRef.current = false;
           if (!recordingStarted) {
+            manager?.desktopVoiceCapture?.cancel();
             setIsPreparing(false);
             setIsAssistantVoice(false);
             // Covers every exit above that never started a recording — the
@@ -927,12 +947,18 @@ export const useAudioRecording = (toast, options = {}) => {
   const scheduleAlwaysListeningRestart = useCallback(
     (reason = "idle", attempt = 0) => {
       clearAlwaysListeningRestart();
-      if (appServicesShuttingDownRef.current || handsFreePausedRef.current) return;
+      if (
+        appServicesShuttingDownRef.current ||
+        handsFreePausedRef.current ||
+        ringingCallRef.current
+      )
+        return;
       const settings = getSettings();
       if (!settings.alwaysListeningDictation || !settings.handsFreeSpokenCommands) return;
 
       const delayMs =
-        reason === "readback-interrupted" && attempt === 0
+        ["readback-interrupted", "completion-reply", "desktop-complete"].includes(reason) &&
+        attempt === 0
           ? READBACK_INTERRUPT_REARM_DELAY_MS
           : attempt === 0
             ? ALWAYS_LISTENING_RESTART_DELAY_MS
@@ -1021,6 +1047,7 @@ export const useAudioRecording = (toast, options = {}) => {
         if (entry?.id && !(await window.electronAPI?.canReadHandsFreeMessage?.(entry)))
           return "skipped";
         const settings = getSettings();
+        if (entry?.awayReadback && settings.audioProfile !== "away") return "pending";
         if (
           appServicesShuttingDownRef.current ||
           handsFreePausedRef.current ||
@@ -1046,12 +1073,14 @@ export const useAudioRecording = (toast, options = {}) => {
         const level = audioManagerRef.current?.getRecordingAudioLevel?.();
         if (
           settings.alwaysListeningDictation &&
+          (kind !== "completion" || automaticCaptureRef.current) &&
           autoStopIntervalRef.current &&
           !autoStopSpeechStartedRef.current &&
           !previewCommandTextRef.current &&
           !lastStartOptionsRef.current.voiceAgentRequested &&
           !lastStartOptionsRef.current.translationRequested &&
           Number.isFinite(level) &&
+          level >= 0 &&
           level < HANDS_FREE_AUTO_STOP_SPEECH_RMS &&
           state.isRecording &&
           !state.isProcessing &&
@@ -1127,8 +1156,7 @@ export const useAudioRecording = (toast, options = {}) => {
           }
         }
         if (
-          kind === "codex" &&
-          entry?.responseType === "question" &&
+          (entry?.awayReadback || (kind === "codex" && entry?.responseType === "question")) &&
           !(await window.electronAPI?.canReadHandsFreeMessage?.(entry))
         )
           return "skipped";
@@ -1313,7 +1341,11 @@ export const useAudioRecording = (toast, options = {}) => {
               !appServicesShuttingDownRef.current &&
               !handsFreePausedRef.current
             )
-              scheduleAlwaysListeningRestart("response-readback-complete");
+              scheduleAlwaysListeningRestart(
+                item?.entry?.completionPhase === "greeting" && completionConversationRef.current
+                  ? "completion-reply"
+                  : "response-readback-complete"
+              );
           },
         });
         responseReadbackQueueRef.current.setHeld(completionConversationRef.current);
@@ -1431,6 +1463,7 @@ export const useAudioRecording = (toast, options = {}) => {
         });
       }
       if (safetyReason) {
+        audioManagerRef.current?.desktopVoiceCapture?.cancel();
         clearHandsFreeAutoStop();
         clearAlwaysListeningRestart();
         void audioManagerRef.current?.pauseRecordingForSafety?.(safetyReason).catch((error) => {
@@ -1456,12 +1489,32 @@ export const useAudioRecording = (toast, options = {}) => {
       }
 
       if (!autoStopSpeechStartedRef.current) {
+        // Hand off only silent automatic captures. A still-open reply capture
+        // must not swallow the first ordinary dictation after the call ends.
+        const endedCall = callCaptureIdRef.current && callCaptureIdRef.current !== activeCallIdRef.current;
+        const yieldForCall =
+          (ringingCallRef.current || endedCall) &&
+          settings.audioProfile === "away" &&
+          settings.alwaysListeningDictation &&
+          automaticCaptureRef.current &&
+          !handsFreePausedRef.current &&
+          !previewCommandTextRef.current &&
+          !startLockRef.current &&
+          !stopLockRef.current &&
+          !state.isProcessing &&
+          !state.isStreamingStartInProgress &&
+          !state.isFinalizingStreaming &&
+          typeof state.isStreaming === "boolean" &&
+          Number.isFinite(level) &&
+          level >= 0 &&
+          level < HANDS_FREE_AUTO_STOP_SPEECH_RMS;
         // An always-listening capture that never hears speech is never stopped
         // by the logic below, so it would hold one MediaRecorder open for as
         // long as the user is away, accumulating silence - and if the OS killed
         // the track underneath it, nothing noticed. Recycle it: no speech means
         // nothing to lose, and the re-arm acquires a fresh mic stream.
         if (
+          yieldForCall ||
           shouldRecycleIdleCapture({
             recordingAgeMs: now - autoStopRecordingStartedAtRef.current,
             speechDetected: false,
@@ -1469,19 +1522,22 @@ export const useAudioRecording = (toast, options = {}) => {
         ) {
           idleRecyclePending = true;
           logger.info(
-            "Recycling idle always-listening capture",
+            yieldForCall
+              ? "Yielding silent capture for Away call"
+              : "Recycling idle always-listening capture",
             { idleMs: Math.round(ageMs) },
             "clipboard"
           );
           // The recording state change clears this poll and re-arms listening.
           // A failed or unsettled cancellation must leave the safety poll alive.
           const manager = audioManagerRef.current;
-          void Promise.resolve()
-            .then(() =>
-              state.isStreaming
-                ? manager?.cancelStreamingRecording?.()
-                : manager?.cancelRecording?.()
-            )
+          // Dispatch before yielding control, while the observed capture is
+          // still current. The existing single-flight flag guards later ticks.
+          const cancel = async () =>
+            state.isStreaming
+              ? manager?.cancelStreamingRecording?.()
+              : manager?.cancelRecording?.();
+          void cancel()
             .catch((error) => {
               logger.warn("Idle capture cancellation failed", { error: error?.message }, "audio");
             })
@@ -1494,14 +1550,19 @@ export const useAudioRecording = (toast, options = {}) => {
 
       const recordingAgeMs = now - autoStopRecordingStartedAtRef.current;
       const quietMs = now - autoStopLastVoiceAtRef.current;
+      // A short "hello" or "yes" can finish promptly. Never shorten the
+      // normal dictation window or stop an utterance while voice is active.
+      const callReply = settings.audioProfile === "away" && callCaptureIdRef.current;
+      const desktopQuietMs = audioManagerRef.current?.desktopVoiceCapture?.fastEndpoint(now);
       if (
-        recordingAgeMs < HANDS_FREE_AUTO_STOP_MIN_RECORDING_MS ||
-        quietMs < HANDS_FREE_AUTO_STOP_SILENCE_MS
+        recordingAgeMs < (callReply ? 450 : desktopQuietMs ? 900 : HANDS_FREE_AUTO_STOP_MIN_RECORDING_MS) ||
+        quietMs < (callReply ? 750 : (desktopQuietMs ?? HANDS_FREE_AUTO_STOP_SILENCE_MS))
       ) {
         return;
       }
 
       autoStopRequestedRef.current = true;
+      audioManagerRef.current?.desktopVoiceCapture?.markSpeechEnd(autoStopLastVoiceAtRef.current);
       clearHandsFreeAutoStop();
       logger.info(
         "Hands-free silence detected; stopping recording",
@@ -1518,6 +1579,37 @@ export const useAudioRecording = (toast, options = {}) => {
     let disposed = false;
     const isCurrentManager = () =>
       !disposed && !appServicesShuttingDownRef.current && audioManagerRef.current === manager;
+    const desktopAllowed = () => {
+      const settings = getSettings();
+      const policy = usePolicyStore.getState();
+      return (
+        isCurrentManager() &&
+        settings.handsFreeSpokenCommands &&
+        settings.audioProfile !== "away" &&
+        !callCaptureIdRef.current &&
+        !activeCallIdRef.current &&
+        !handsFreePausedRef.current &&
+        !forceStoppedRef.current &&
+        !lastStartOptionsRef.current.voiceAgentRequested &&
+        !lastStartOptionsRef.current.translationRequested &&
+        localStorage.getItem("onboardingCompleted") === "true" &&
+        isAgentAllowed(policy) &&
+        isScreenContextAllowed(policy)
+      );
+    };
+    manager.desktopVoiceCapture = createDesktopVoiceCapture({
+      commandsEnabled: () => !!getSettings().handsFreeSpokenCommands,
+      allowed: desktopAllowed,
+      send: async (request) => window.electronAPI.desktopVoice(request),
+    });
+
+    const previewStreamingDesktop = (partial = "") => {
+      if (!isCurrentManager() || !manager.getState()?.isRecording || autoStopRequestedRef.current)
+        return;
+      manager.desktopVoiceCapture.preview(
+        buildLiveTranscriptionPreview(manager.streamingFinalText, partial)
+      );
+    };
 
     // Resolve and pin the input device now, not on the first hotkey press, which
     // would otherwise wait on the device lookup before the mic can open.
@@ -1632,6 +1724,8 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       },
       onError: async (error) => {
+        // A paste failure belongs to an already completed dictation.
+        if (error?.title !== "Paste Error") manager.desktopVoiceCapture.cancel();
         setIsPreparing(false);
         setIsStopping(false);
         if (error?.code === "TRANSCRIPTION_CANCELLED" || error?.code === "REASON_CANCELLED") return;
@@ -1682,6 +1776,7 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       },
       onNoAudio: () => {
+        manager.desktopVoiceCapture.cancel();
         setIsPreparing(false);
         setIsStopping(false);
         if (handsFreePausedRef.current) {
@@ -1706,7 +1801,10 @@ export const useAudioRecording = (toast, options = {}) => {
           description: t("hooks.audioRecording.noAudio.description"),
         });
       },
+      // A streaming commit is still just one segment of the utterance.
+      onStreamingCommit: () => previewStreamingDesktop(),
       onPartialTranscript: (text) => {
+        previewStreamingDesktop(text);
         if (handsFreePausedRef.current) {
           setPartialTranscript("");
           return;
@@ -1737,7 +1835,9 @@ export const useAudioRecording = (toast, options = {}) => {
       onTranscriptionComplete: async (result) => {
         if (!isCurrentManager()) return;
         alwaysListeningOutputInFlightRef.current = true;
+        let desktopCompleted = false;
         let outputFailed = result.success === false;
+        if (!result.success) manager.desktopVoiceCapture?.cancel();
         window.electronAPI?.reportHandsFreePipeline?.({
           stage: "sending",
           timings: {
@@ -1751,6 +1851,7 @@ export const useAudioRecording = (toast, options = {}) => {
             const transcribedText = result.text?.trim();
 
             if (!transcribedText) {
+              manager.desktopVoiceCapture?.cancel();
               window.electronAPI?.hideDictationPreview?.();
               showDictationError({
                 title: t("hooks.audioRecording.noAudio.title"),
@@ -1805,6 +1906,7 @@ export const useAudioRecording = (toast, options = {}) => {
             // keys. Recovery must happen before those side effects run, whether or not
             // auto-paste is enabled, and before any spoken-command body is executed.
             if (forceStoppedRef.current) {
+              manager.desktopVoiceCapture?.cancel();
               forceStoppedRef.current = false;
               outputFailed = true;
               window.electronAPI?.hideDictationPreview?.();
@@ -1823,9 +1925,37 @@ export const useAudioRecording = (toast, options = {}) => {
               return;
             }
 
+            // Reserve this utterance before sending anything to the completion
+            // answer router or applying snippets. Never retry a failed action.
+            const desktop = manager.desktopVoiceCapture?.finish(result);
+            if (desktop) {
+              pendingSpokenCommandRef.current = null;
+              window.electronAPI?.hideDictationPreview?.();
+              const outcome = await desktop;
+              if (!isCurrentManager() || outcome.discard) return;
+              outputFailed = !outcome.ok;
+              desktopCompleted = !!outcome.ok;
+              if (!outcome.ok && outcome.message && desktopAllowed()) {
+                const settings = getSettings();
+                if (settings.spokenFeedbackEnabled) {
+                  await speakFeedback(outcome.message, settings, { backend: "piper-only" });
+                } else {
+                  toast({ title: outcome.message, variant: "default" });
+                }
+              }
+              return;
+            }
+
             // A safety-stopped capture must be preserved before a notification can
             // consume it or interpret it as permission to read/send a result.
             if (!result.assistantConversation && !result.selectionEdit?.sessionId) {
+              // A reply captured during a call stays there, even when a slow
+              // transcription completes after the timeout or the next dial.
+              const capturedFor = callCaptureIdRef.current;
+              if (capturedFor && activeCallIdRef.current !== capturedFor) {
+                window.electronAPI?.hideDictationPreview?.();
+                return;
+              }
               let availability;
               try {
                 availability = await window.electronAPI?.answerCompletionAvailability?.(
@@ -1852,7 +1982,7 @@ export const useAudioRecording = (toast, options = {}) => {
                 return;
               }
               if (!isCurrentManager()) return;
-              if (availability?.consumed) {
+              if (availability?.consumed || capturedFor) {
                 window.electronAPI?.hideDictationPreview?.();
                 return;
               }
@@ -2113,7 +2243,7 @@ export const useAudioRecording = (toast, options = {}) => {
             window.electronAPI?.reportHandsFreePipeline?.({
               stage: outputFailed ? "error" : "idle",
             });
-            scheduleAlwaysListeningRestart("output-complete");
+            scheduleAlwaysListeningRestart(desktopCompleted ? "desktop-complete" : "output-complete");
           }
         }
       },
@@ -2140,8 +2270,11 @@ export const useAudioRecording = (toast, options = {}) => {
     // re-sync overlay content protection when it does.
     const unsubscribePolicy = usePolicyStore.subscribe(() => {
       window.electronAPI.setScreenContextEnabled?.(getSettings().voiceAgentScreenContext);
+      if (!desktopAllowed()) manager.desktopVoiceCapture.cancel();
     });
     const unsubscribeAlwaysListening = useSettingsStore.subscribe((state, previousState) => {
+      if (!state.handsFreeSpokenCommands || state.audioProfile === "away")
+        manager.desktopVoiceCapture.cancel();
       const enabled = state.alwaysListeningDictation && state.handsFreeSpokenCommands;
       const wasEnabled =
         previousState.alwaysListeningDictation && previousState.handsFreeSpokenCommands;
@@ -2191,11 +2324,13 @@ export const useAudioRecording = (toast, options = {}) => {
       if (!settings.handsFreeSpokenCommands) return;
 
       const incoming = payload?.text?.trim?.() || "";
-      if (!incoming) return;
+      if (!incoming && payload.append) return;
       previewCommandTextRef.current = payload.append
         ? (previewCommandTextRef.current + " " + incoming).trim()
         : incoming;
 
+      audioManagerRef.current?.desktopVoiceCapture?.preview(previewCommandTextRef.current);
+      if (!incoming) return;
       const command = resolveSpokenTranscriptCommand(previewCommandTextRef.current, settings);
       if (
         !shouldStopForSpokenPreviewCommand(command, {
@@ -2303,6 +2438,7 @@ export const useAudioRecording = (toast, options = {}) => {
       // A short push release may overlap another input's capture. Preparation
       // cancellation must not discard a session that already began recording.
       if (state?.isRecording) return;
+      manager?.desktopVoiceCapture?.cancel();
       preparationGenerationRef.current += 1;
       setIsPreparing(false);
       if (startLockRef.current) {
@@ -2326,6 +2462,7 @@ export const useAudioRecording = (toast, options = {}) => {
       // Listed rather than negated: a future renderer-initiated stop would not
       // leave the keys down, and must not be swept in here.
       if (payload?.reason === "timeout" || payload?.reason === "reset") {
+        audioManagerRef.current?.desktopVoiceCapture?.cancel();
         forceStoppedRef.current = true;
         pushForceStoppedRef.current = true;
       }
@@ -2409,9 +2546,15 @@ export const useAudioRecording = (toast, options = {}) => {
       }
     );
     const disposeCodexReadback = window.electronAPI.onCodexResponseReady?.((payload) => {
-      if (appServicesShuttingDownRef.current || payload?.remoteDelivery || payload?.recovered)
-        return;
+      if (appServicesShuttingDownRef.current || payload?.recovered) return;
       const settings = getSettings();
+      // Keep remoteDelivery set so reading the written question cannot also
+      // focus or submit the desktop answer box on the user's behalf.
+      if (
+        payload?.remoteDelivery &&
+        !(payload.awayReadback && payload.responseType === "question" && settings.audioProfile === "away")
+      )
+        return;
       if (
         !settings.handsFreeSpokenCommands ||
         !settings.spokenFeedbackEnabled ||
@@ -2501,8 +2644,19 @@ export const useAudioRecording = (toast, options = {}) => {
     });
     const disposeCompletionConversation = window.electronAPI.onCompletionConversation?.(
       (payload) => {
+        if (activeCallIdRef.current && payload?.id !== activeCallIdRef.current && !payload?.active)
+          return;
+        const wasRinging = !!ringingCallRef.current;
+        activeCallIdRef.current = payload?.active ? payload.id : null;
+        ringingCallRef.current = payload?.active && payload.ringing ? payload.id : null;
+        if (ringingCallRef.current) clearAlwaysListeningRestart();
         completionConversationRef.current = payload?.active === true;
+        if (completionConversationRef.current) manager.desktopVoiceCapture.cancel();
         responseReadbackQueueRef.current?.setHeld(completionConversationRef.current);
+        if (payload?.listeningForHello && payload.active) {
+          scheduleAlwaysListeningRestart("completion-reply");
+        } else if (wasRinging && !completionConversationRef.current)
+          scheduleAlwaysListeningRestart("call-ended");
       }
     );
     const disposeCompletionCancel = window.electronAPI.onCompletionSpeechCancel?.((payload) => {
@@ -2532,6 +2686,7 @@ export const useAudioRecording = (toast, options = {}) => {
     });
 
     const disposeAppServicesShutdown = window.electronAPI.onAppServicesShutdown?.(() => {
+      manager.desktopVoiceCapture.cancel();
       appServicesShuttingDownRef.current = true;
       preparationGenerationRef.current += 1;
       // Shutdown is not a deliberate skip. Unread replies stay pending so a saved
@@ -2554,6 +2709,10 @@ export const useAudioRecording = (toast, options = {}) => {
     // Cleanup
     return () => {
       disposed = true;
+      manager.desktopVoiceCapture.cancel();
+      ringingCallRef.current = null;
+      activeCallIdRef.current = null;
+      callCaptureIdRef.current = null;
       alwaysListeningOutputInFlightRef.current = false;
       preparationGenerationRef.current += 1;
       startLockRef.current = false;
@@ -2624,6 +2783,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
   const cancelRecording = useCallback(async () => {
     if (audioManagerRef.current) {
+      audioManagerRef.current.desktopVoiceCapture?.cancel();
       preparationGenerationRef.current += 1;
       setIsPreparing(false);
       setIsStopping(false);
@@ -2645,6 +2805,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
   const cancelProcessing = useCallback(() => {
     if (audioManagerRef.current) {
+      audioManagerRef.current.desktopVoiceCapture?.cancel();
       return audioManagerRef.current.cancelProcessing();
     }
     return false;

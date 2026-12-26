@@ -429,8 +429,23 @@
         {
           "id": "gpt-6-astra",
           "name": "GPT-6 Astra",
-          "description": "OpenAI's most capable model for coding, computer use, and research, 1M context",
-          "descriptionKey": "models.descriptions.cloud.openai_gpt_6_astra",
+          "description": "Original GPT-6 Astra release",
+          "tokenParam": "max_completion_tokens",
+          "supportsTemperature": false,
+          "supportsVision": true
+        },
+        {
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "description": "Complex coding, visual design and research",
+          "tokenParam": "max_completion_tokens",
+          "supportsTemperature": false,
+          "supportsVision": true
+        },
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol",
+          "description": "Everyday coding and visual tasks",
           "tokenParam": "max_completion_tokens",
           "supportsTemperature": false,
           "supportsVision": true

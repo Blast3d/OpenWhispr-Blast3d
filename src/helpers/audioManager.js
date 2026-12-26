@@ -118,6 +118,7 @@ import { getDictionaryHintWords } from "../utils/snippets";
 import { normalizeAgentSelectionContext } from "../utils/agentSelectionContext";
 import { getAgentName } from "../utils/agentName";
 import { shouldDisplayDictationPreview } from "../utils/transcriptionPreview";
+import { isDesktopNearMiss, resolveDesktopCommand } from "./spokenCommands";
 import {
   buildSelectionEditSystemPrompt,
   buildSelectionEditUserPrompt,
@@ -195,6 +196,17 @@ function translationChainReachable(settings) {
   return resolveDictationTranslationInference(settings, {
     isCloudTranslation: isCloudTranslationMode(),
   }).reachable;
+}
+
+// Desktop actions are parsed exclusively from raw speech in useAudioRecording.
+// Don't make those commands wait for a cleanup model or send their labels to it.
+function isDesktopDictation(manager, text) {
+  return (
+    !manager.voiceAgentRequested &&
+    !manager.translationRequested &&
+    (resolveDesktopCommand(text) || isDesktopNearMiss(text)) &&
+    !!getSettings().handsFreeSpokenCommands
+  );
 }
 
 function resolveReasoningRoute(
@@ -1735,7 +1747,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       return;
     }
     // Non-commit sessions stop concurrently with the decode below.
-    const previewStop = this._streamingCommitActive ? await previewStopPromise : null;
+    const onlineCommit = this._streamingCommitActive;
+    const previewStop = onlineCommit ? await previewStopPromise : null;
     if (wasCancelled()) {
       this._settleProcessingPipeline(processingPipeline);
       return;
@@ -1749,7 +1762,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         durationSeconds,
         analyticsOccurredAt,
         ...(salvagedRecording ? { salvagedRecording: true } : {}),
-        ...(previewStop?.streamed ? { streamedText: previewStop.text } : {}),
+        // The local online recognizer commits its accumulated text on Done!,
+        // even when the last segment never received a separate final event.
+        // Recover a failed flush as dictation only, never as a desktop action.
+        ...(previewStop?.streamed && previewStop.text?.trim()
+          ? { streamedText: previewStop.text }
+          : onlineCommit
+            ? { unconfirmedTranscript: true }
+            : {}),
         ...(rawWav ? { rawWav } : {}),
       },
       processingPipeline
@@ -2149,6 +2169,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   async processAudio(audioBlob, metadata = {}, processingPipeline = null) {
     const pipeline = processingPipeline ?? this._startProcessingPipeline();
     if (processingPipeline && this._activeProcessingPipeline !== processingPipeline) return;
+    const desktopCaptureId = this.desktopVoiceCapture?.id;
     const wasCancelled = () => this._shouldAbandonProcessingPipeline(pipeline);
     const pipelineStart = performance.now();
     const settings = getSettings();
@@ -2260,6 +2281,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       result = {
         ...result,
+        ...(metadata.unconfirmedTranscript ? { unconfirmedTranscript: true } : {}),
+        ...(desktopCaptureId ? { desktopCaptureId } : {}),
         ...(metadata.analyticsOccurredAt
           ? { analyticsOccurredAt: metadata.analyticsOccurredAt }
           : {}),
@@ -3225,6 +3248,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       return normalizedText;
     }
     if (wasCancelled()) return normalizedText;
+    if (isDesktopDictation(this, normalizedText)) return normalizedText;
 
     logger.logReasoning("TRANSCRIPTION_RECEIVED", {
       source,
@@ -3520,7 +3544,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       "transcription"
     );
 
-    return result;
+    return { text: result, unconfirmedTranscript: finalText === null };
   }
 
   async processWithOpenWhisprCloud(audioBlob, metadata = {}, wasCancelled = neverCancelled) {
@@ -3579,7 +3603,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       throw dictionaryEchoError();
     }
     let processedText = result.text;
-    if (processedText) {
+    if (processedText && !isDesktopDictation(this, processedText)) {
       const reasoningStart = performance.now();
       const agentName = getAgentName();
       const screenContext = this.voiceAgentRequested ? await this.consumeScreenContext() : null;
@@ -3817,7 +3841,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
         const source =
-          !this.pendingCleanupFailure && (await this.isReasoningAvailable())
+          !isDesktopDictation(this, proxyText) &&
+          !this.pendingCleanupFailure &&
+          (await this.isReasoningAvailable())
             ? `${providerName}-reasoned`
             : providerName;
         return { success: true, text, rawText: proxyText, source, timings };
@@ -3879,6 +3905,21 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         formData.append("prompt", dictionaryPrompt);
       }
       const keywords = usesKeywords ? dictionaryKeywords(dictionary) : [];
+      // The headset repeatedly produced Clicker, Clinker and Flanker. Bias
+      // the spelling at recognition time without suggesting an action or
+      // changing the user's dictionary, model or provider.
+      if (
+        usesKeywords &&
+        provider === "openai" &&
+        this.desktopVoiceCapture?.id &&
+        apiSettings.handsFreeSpokenCommands &&
+        apiSettings.audioProfile === "home" &&
+        !this.voiceAgentRequested &&
+        !this.translationRequested &&
+        !keywords.some((word) => word.toLowerCase() === "clanker")
+      ) {
+        keywords.push("Clanker");
+      }
       for (const keyword of keywords) {
         formData.append("keywords[]", keyword);
       }
@@ -3971,13 +4012,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       if (shouldStream && contentType.includes("text/event-stream")) {
         logger.debug("Processing streaming response", { contentType }, "transcription");
-        const streamedText = await this.readTranscriptionStream(response);
-        result = { text: streamedText };
+        result = await this.readTranscriptionStream(response);
         logger.debug(
           "Streaming response parsed",
           {
-            hasText: !!streamedText,
-            textLength: streamedText?.length,
+            hasText: !!result.text,
+            textLength: result.text?.length,
           },
           "transcription"
         );
@@ -4031,7 +4071,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
         const source =
-          !this.pendingCleanupFailure && (await this.isReasoningAvailable())
+          !isDesktopDictation(this, rawText) &&
+          !this.pendingCleanupFailure &&
+          (await this.isReasoningAvailable())
             ? "openai-reasoned"
             : "openai";
         logger.debug(
@@ -4045,7 +4087,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           },
           "transcription"
         );
-        return { success: true, text, rawText, source, timings };
+        return {
+          success: true,
+          text,
+          rawText,
+          source,
+          timings,
+          ...(result.unconfirmedTranscript ? { unconfirmedTranscript: true } : {}),
+        };
       } else {
         // Log at info level so it shows without debug mode
         logger.info(
@@ -4108,7 +4157,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               wasCancelled
             );
             if (text) {
-              return { success: true, text, source: "local-fallback" };
+              return { success: true, text, rawText: result.text, source: "local-fallback" };
             }
           }
           throw error;
@@ -4797,13 +4846,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         if (!ownsSession()) return;
         // text = accumulated final text from streaming provider.
         // Extract just the new segment (delta from previous accumulated final).
-        const prevLen = this.streamingFinalText.length;
+        const previous = this.streamingFinalText;
         this.streamingFinalText = text;
         this.streamingPartialText = "";
         this.streamingTextBump?.();
-        const newSegment = text.slice(prevLen);
-        if (newSegment) {
-          this.onStreamingCommit?.(newSegment);
+        // A formatted revision can be shorter than the previous final.
+        if (text !== previous) {
+          this.onStreamingCommit?.(text.slice(previous.length));
         }
       });
 
@@ -5142,6 +5191,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async _finalizeStreamingRecording(sessionId) {
+    const desktopCaptureId = this.desktopVoiceCapture?.id;
     if (
       sessionId !== null &&
       sessionId !== undefined &&
@@ -5285,6 +5335,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       );
     }
 
+    // For dictation we salvage partials and disconnect text. Neither can
+    // authorize actions, including when a committed phrase has a pending tail.
+    const unconfirmedTranscript =
+      stopResult?.success !== true ||
+      !!this.streamingPartialText ||
+      finalText !== this.streamingFinalText;
     this.cleanupStreamingListeners(sessionId);
     if (wasCancelled()) return true;
 
@@ -5317,7 +5373,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     let usedCloudReasoning = false;
     let streamingCleanupMs = 0;
     let fallbackTimings;
-    if (finalText) {
+    if (finalText && !isDesktopDictation(this, finalText)) {
       const reasoningStart = performance.now();
       const agentName = getAgentName();
       const screenContext = this.voiceAgentRequested ? await this.consumeScreenContext() : null;
@@ -5547,6 +5603,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         success: true,
         text: finalText,
         rawText: batchFallbackResult?.rawText || rawStreamingText || finalText,
+        ...(desktopCaptureId ? { desktopCaptureId } : {}),
+        ...((usedBatchFallback ? batchFallbackResult.unconfirmedTranscript : unconfirmedTranscript)
+          ? { unconfirmedTranscript: true }
+          : {}),
         source: batchFallbackResult?.source || `${this.getStreamingProviderName()}-streaming`,
         timings: usedBatchFallback
           ? fallbackTimings

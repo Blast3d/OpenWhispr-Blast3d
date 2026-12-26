@@ -718,10 +718,10 @@ test("workspace URIs accept only the registered destination and exact dashboard 
   ]) await runtime.handleWorkspaceUri({ ...base, ...change });
   assert.deepEqual(opened, []);
   assert.equal(created.panels.length, 0);
-  for (const id of ["tasks", "brain", "orchestrator"]) {
+  for (const id of ["tasks", "brain", "orchestrator", "skills-video", "skills-modeling", "skills-engineering"]) {
     await runtime.handleWorkspaceUri({ ...base, path: "/workspace/" + id });
   }
-  assert.deepEqual(opened, ["tasks", "brain", "orchestrator"]);
+  assert.deepEqual(opened, ["tasks", "brain", "orchestrator", "skills-video", "skills-modeling", "skills-engineering"]);
   let errorMessage;
   vscode.window.showErrorMessage = (message) => { errorMessage = message; };
   runtime.openDockedWorkspace = async () => { throw new Error("private data"); };

@@ -12,13 +12,31 @@ const routes = new Map(
     contributions: "/contributions",
     experiments: "/experiments",
     "system-map": "/system-map",
-    skills: "/skills",
+    skills: "/skills#project=openwhispr",
+    "skills-video": "/skills?pack=video#project=openwhispr",
+    "skills-modeling": "/skills?pack=modeling#project=openwhispr",
+    "skills-engineering": "/skills?pack=engineering#project=openwhispr",
     jev: "/jev",
     "team-mix": "/#team-mix",
   })
 );
 const hostEvents = ["show", "hide", "minimize", "restore"];
-const dockedPages = new Set(["tasks", "brain", "orchestrator"]);
+const dockedPages = new Set(["tasks", "brain", "orchestrator", "skills-video", "skills-modeling", "skills-engineering"]);
+const controlSections = new Set(["conversation", "review", "workers", "readiness", "settings"]);
+const validRun = (id) => typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(id);
+
+function workspaceRoute(request) {
+  const { id, run, section } = request;
+  if (!Object.hasOwn(request, "run")) {
+    return section === undefined ? routes.get(id) : null;
+  }
+  if (id !== "orchestrator" || (run !== "" && !validRun(run))) return null;
+  const target = section === "team-mix" || section === "lead" ? section : "";
+  const page = target ? "settings" : section;
+  if (!controlSections.has(page)) return null;
+  const query = new URLSearchParams({ panel: "controls", run, section: page });
+  return "/?" + query + (target ? "#" + target : "");
+}
 
 function isWorkspacePage(url, origin) {
   try {
@@ -29,9 +47,18 @@ function isWorkspacePage(url, origin) {
   }
 }
 
-function matchesSelection(contents, selection, origin) {
+function matchesSelection(contents, route, origin) {
   const url = contents.getURL();
-  return isWorkspacePage(url, origin) && new URL(url).pathname === routes.get(selection.id);
+  if (!isWorkspacePage(url, origin)) return false;
+  const page = new URL(url);
+  const target = new URL(route, origin);
+  // Pack shortcuts select an explicit project. Other dashboards can keep
+  // their own in-page navigation (including a user's selected run).
+  return (
+    page.pathname === target.pathname &&
+    page.search === target.search &&
+    (target.pathname !== "/skills" || page.hash === target.hash)
+  );
 }
 
 class WorkspaceDashboards {
@@ -93,6 +120,21 @@ class WorkspaceDashboards {
     this.dockedSelection = null;
     this.pending = null;
     selection.resolve(error ? { success: false, error } : { success: true });
+  }
+
+  confirmDockedSelection(selection) {
+    if (
+      !selection ||
+      selection !== this.dockedSelection ||
+      selection.generation !== this.generation ||
+      this.loading ||
+      this.page !== routes.get(selection.id)
+    )
+      return;
+    const layer = this.getDockedView(this.owner);
+    if (layer && matchesSelection(layer.contents, this.page, this.origin)) {
+      this.finishSelection(selection);
+    }
   }
 
   async notifyPanel(show) {
@@ -260,6 +302,8 @@ class WorkspaceDashboards {
       !request.bounds.every(Number.isFinite)
     )
       return false;
+    const route = workspaceRoute(request);
+    if (!route) return false;
     const selection =
       this.dockedSelection?.requestedByRenderer && this.dockedSelection.id === request.id
         ? this.dockedSelection
@@ -279,7 +323,7 @@ class WorkspaceDashboards {
     if (this.owner !== owner) this.detach();
     let generation = ++this.generation;
     const empty = bounds.width < 1 || bounds.height < 1;
-    if (empty || request.hidden || request.id !== this.page) {
+    if (empty || request.hidden || route !== this.page) {
       this.dockedView = null;
       this.view?.setVisible(false);
     }
@@ -327,7 +371,11 @@ class WorkspaceDashboards {
         // A policy-blocked navigation stops without committing another
         // document. Resume the current page once that navigation settles.
         wc.on("did-stop-loading", () => {
-          if (this.view === view) this.documentReady = committed;
+          if (this.view !== view) return;
+          this.documentReady = committed;
+          // loadURL can resolve while isLoadingMainFrame() is still true.
+          // A hidden editor host may never send another layout after that.
+          this.confirmDockedSelection(this.dockedSelection);
         });
         const invalidatePage = () => {
           if (this.view === view) {
@@ -359,7 +407,21 @@ class WorkspaceDashboards {
         this.theme = null;
         for (const event of ["will-navigate", "will-redirect"]) {
           wc.on(event, (e, url) => {
-            if (!isWorkspacePage(url, origin)) e.preventDefault();
+            if (!isWorkspacePage(url, origin)) return e.preventDefault();
+            // The shared workspace nav still links to the standalone viewer.
+            // Hand its run and settings links back to the Mission Control picker.
+            if (event !== "will-navigate" || !this.mission || this.view !== view) return;
+            const page = new URL(url);
+            if (page.pathname !== "/") return;
+            e.preventDefault();
+            const run = page.searchParams.get("run");
+            if (run && !validRun(run)) return;
+            const section = ["#team-mix", "#lead"].includes(page.hash)
+              ? page.hash.slice(1)
+              : "conversation";
+            this.finishSelection(this.dockedSelection, "A newer dashboard was selected.");
+            this.pending = { id: "orchestrator", section, run: run || undefined };
+            if (!owner.webContents.isDestroyed()) owner.webContents.send("workspace-selected");
           });
         }
         wc.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -381,14 +443,16 @@ class WorkspaceDashboards {
         this.hiddenHost.setContentSize?.(maxW, maxH);
       }
       this.view.setBounds(bounds);
-      this.view.setVisible(!request.hidden);
+      this.mission = request.mission === true;
+      this.view.setVisible(!request.hidden && (!this.page || this.page === route));
       const contents = this.view.webContents;
       if (
-        this.page !== request.id ||
-        (selection && !this.loading && !matchesSelection(contents, selection, origin))
+        this.page !== route ||
+        (selection && !this.loading && !matchesSelection(contents, route, origin))
       ) {
-        this.page = request.id;
-        this.loading = contents.loadURL(origin + routes.get(request.id));
+        if (this.page) this.view.setVisible(false);
+        this.page = route;
+        this.loading = contents.loadURL(origin + route);
       }
       // A resize supersedes the previous sync, but still depends on its navigation.
       if (this.loading) {
@@ -396,12 +460,13 @@ class WorkspaceDashboards {
         if (generation !== this.generation) return true;
         this.loading = null;
         if (!this.documentReady) throw new Error("Workspace page did not load");
+        if (request.run !== undefined && !matchesSelection(contents, route, origin))
+          throw new Error("The selected run did not load");
       }
+      this.view.setVisible(!request.hidden);
       if (selection && !request.hidden) {
-        const layer = this.getDockedView(owner);
-        if (layer && matchesSelection(layer.contents, selection, origin)) {
-          this.finishSelection(selection);
-        }
+        selection.generation = generation;
+        this.confirmDockedSelection(selection);
       }
       return true;
     } catch (error) {

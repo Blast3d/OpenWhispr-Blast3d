@@ -10,6 +10,10 @@ const DEFAULT_SETTINGS = Object.freeze({
   response: 100,
   spikes: 100,
   size: 100,
+  workerSize: 100,
+  workerSpeed: 100,
+  workerLiquid: 100,
+  workerFlow: 100,
   motion: null,
   spotify: true,
   spotifyStyle: "vesper",
@@ -26,6 +30,10 @@ const RANGES = {
   response: [0, 180],
   spikes: [0, 160],
   size: [65, 150],
+  workerSize: [50, 150],
+  workerSpeed: [15, 180],
+  workerLiquid: [20, 160],
+  workerFlow: [20, 180],
 };
 const PALETTES = new Set(["vesper", "halcyon", "nyx", "aurelia"]);
 const SPOTIFY_STYLES = new Set(["vesper", "prism", "orbit", "cracktro"]);

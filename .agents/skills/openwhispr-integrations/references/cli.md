@@ -1,8 +1,3 @@
----
-name: openwhispr-cli
-description: "Guides invoking or scripting the @openwhispr/cli (openwhispr) terminal binary for managing notes, folders, transcriptions, audio, auth, and CLI config. Use only when explicitly operating the openwhispr CLI binary. Not for: hosted REST/MCP calls (openwhispr-api), local Electron fork development, npm build/test scripts, or Control Panel debugging."
----
-
 # OpenWhispr CLI
 
 > **Scope guard:** Apply this reference **only** when invoking or scripting the `@openwhispr/cli` (`openwhispr`) binary. Running ordinary `npm`, `node`, or `git` commands inside Jacob's local Electron fork (`C:\Users\jacob\openwhispr`) does **not** use this skill.

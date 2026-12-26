@@ -1,0 +1,108 @@
+.mc-goals {
+  --goal-amber: color-mix(in srgb, #db8823 62%, var(--mc-fg));
+  --goal-red: color-mix(in srgb, #e05048 72%, var(--mc-fg));
+}
+.mc-goals .mc-goal-header {
+  gap: 14px;
+}
+.mc-goals .mc-goal-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mc-goal-title > svg {
+  color: var(--mc-accent);
+  flex: none;
+}
+.mc-goal-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mc-goal-add input {
+  flex: 1 1 230px;
+}
+.mc-goal {
+  --goal-mark: var(--goal-amber);
+  box-shadow: inset 3px 0 var(--goal-mark);
+}
+.mc-goal[data-status="supported"] {
+  --goal-mark: var(--mc-accent);
+}
+.mc-goal[data-status="failed"] {
+  --goal-mark: var(--goal-red);
+}
+.mc-goal .mc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: color-mix(in srgb, var(--goal-mark) 13%, var(--mc-card));
+  color: var(--mc-fg);
+  border-radius: 20px;
+}
+.mc-goal .mc-tag svg {
+  color: var(--goal-mark);
+}
+.mc-goal .mc-row h3 {
+  flex: 1 1 220px;
+}
+.mc-goal-editor {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--mc-surface);
+}
+.mc-goal-editor label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+}
+.mc-goal-editor .mc-field {
+  width: 100%;
+  font-size: 13px;
+}
+.mc-goal-editor select {
+  text-overflow: ellipsis;
+}
+.mc-goal-editor textarea {
+  resize: vertical;
+}
+.mc-goals button[aria-pressed="true"] {
+  background: var(--mc-tint);
+  color: var(--mc-accent);
+  border-color: var(--mc-accent);
+}
+.mc-goal-editor button[data-fail][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--goal-red) 12%, var(--mc-card));
+  border-color: var(--goal-red);
+  color: var(--mc-fg);
+}
+.mc-goal-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px;
+}
+.mc-goal-result > svg {
+  margin-top: 2px;
+  color: var(--mc-accent);
+}
+.mc-goal-result[data-fail] > svg {
+  color: var(--goal-red);
+}
+.mc-goal-result p {
+  white-space: pre-wrap;
+}
+.mc-goal-result[data-retracted],
+.mc-goal-result[data-retracted] > svg {
+  color: var(--mc-muted);
+}
+@container (max-width: 420px) {
+  .mc-goal-add input {
+    flex-basis: 100%;
+  }
+  .mc-goal-add button {
+    flex: auto;
+  }
+  .mc-goal-editor {
+    padding: 9px;
+  }
+}

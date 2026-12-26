@@ -51,7 +51,7 @@ export type Report = {
 };
 export interface Snapshot {
   run?: Run;
-  runs: Pick<Run, "id" | "title" | "project">[];
+  runs: (Pick<Run, "id" | "title" | "project"> & { lead?: string })[];
   tasks: Task[];
   usage: { name: string; remaining: number | null; asOf: string }[];
   brain: { total: number | null; helped: number | null };
@@ -85,16 +85,51 @@ export const empty: Snapshot = {
   history: [],
   memories: [],
 };
-export type Section = "Overview" | "Workshop" | "Routines" | "Briefing" | "Memory" | "Team" | "Map";
-export const views: Section[] = [
+export const views = [
   "Overview",
+  "Run controls",
   "Workshop",
+  "Goals",
+  "Workflows",
+  "Prompts",
   "Routines",
   "Briefing",
   "Memory",
   "Team",
   "Map",
-];
+] as const;
+export type Section = (typeof views)[number];
+export type MissionIntent = { type: string; name: string; seq: number; run: string };
+export type PromptWindow = { id: string; title: string; project: string; mode: string };
+export type PinAction =
+  | { type: "list" }
+  | { type: "bind" | "focus" | "clear"; id: string }
+  | { type: "send"; id: string; text: string; pressEnterAfterTargetPaste: boolean };
+export type PinReply = {
+  success: boolean;
+  windows?: PromptWindow[];
+  pin?: PromptWindow;
+  pasted?: boolean;
+  submitted?: boolean;
+  uncertain?: boolean;
+  error?: string;
+};
+export type ControlSection =
+  "conversation" | "review" | "workers" | "settings" | "readiness" | "team-mix" | "lead";
+export const workspaceTools = {
+  tasks: "Task inbox",
+  brain: "Memory library",
+  usage: "Provider usage",
+  contributions: "Contributions",
+  experiments: "Experiments",
+  "system-map": "System map",
+  skills: "Skill packs",
+  "skills-video": "Video skills",
+  "skills-modeling": "Blender and 3D skills",
+  "skills-engineering": "Coding skills",
+  jev: "Jev",
+  "team-mix": "Team mix",
+};
 export type Shortcut = { name: string; steps: string[] };
 export function persist(key: string, value: unknown) {
   try {

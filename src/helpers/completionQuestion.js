@@ -1,3 +1,5 @@
+const { fullAwayReadback } = require("./awayReadback");
+
 // Extract only explicit user-question tool calls, never progress, tool output,
 // arbitrary assistant prose, approvals, or a helper agent's private questions.
 function completionQuestion(entry) {
@@ -27,17 +29,24 @@ function completionQuestion(entry) {
   if (!Array.isArray(args?.questions) || !args.questions.length || args.questions.length > 10)
     return null;
   const parts = [];
+  const numbered = fullAwayReadback();
   let prompt = "";
-  for (const question of args.questions) {
+  for (const [index, question] of args.questions.entries()) {
     if (!question || typeof question !== "object") return null;
     const title = question.question ?? question.title;
     if (typeof title !== "string" || !title.trim()) return null;
     if (!prompt) prompt = title.trim();
-    parts.push(title.trim());
+    parts.push(
+      numbered && args.questions.length > 1
+        ? `Question ${index + 1} of ${args.questions.length}. ${title.trim()}`
+        : title.trim()
+    );
     if (Array.isArray(question.options)) {
+      let choice = 0;
       for (const option of question.options) {
         const label = typeof option === "string" ? option : option?.label;
-        if (typeof label === "string") parts.push(`- ${label}`);
+        if (typeof label !== "string" || !label.trim()) continue;
+        parts.push(numbered ? `Choice ${++choice}. ${label.trim()}` : `- ${label}`);
       }
     }
     parts.push("");

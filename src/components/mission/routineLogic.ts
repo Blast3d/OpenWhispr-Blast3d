@@ -1,4 +1,5 @@
 import { date, readLocal, type Section, type Shortcut, type Snapshot } from "./model";
+import { issueLabel, issueSummary, taskIssues } from "./taskStatus";
 export const steps = [
   "Open Home",
   "Open Workshop",
@@ -53,7 +54,8 @@ export function briefing(data: Snapshot, seen: number) {
   if (!run) return "No project run is available.";
   const changes = tasks.filter((t) => !seen || Date.parse(t.updated) > seen);
   const finished = changes.filter((t) => t.status === "done");
-  const issues = tasks.filter((t) => ["failed", "blocked"].includes(t.status));
+  const issues = tasks.filter((t) => taskIssues.includes(t.status));
+  const rejected = changes.filter((t) => t.status === "rejected");
   const reviews = tasks.filter((t) => t.status === "review");
   const lines = [
     run.project +
@@ -69,8 +71,9 @@ export function briefing(data: Snapshot, seen: number) {
   if (finished.length) lines.push("Latest completion. " + finished[0].title);
   if (checkpoint && run.completed.length)
     lines.push("Checkpoint. " + run.completed.at(-1)?.slice(0, 260));
-  if (issues.length) lines.push(issues.length + " blocked or failed. " + issues[0].title);
+  if (issues.length) lines.push(issueSummary(issues) + ". " + issues[0].title);
   if (reviews.length) lines.push(reviews.length + " awaiting review. " + reviews[0].title);
+  if (rejected.length) lines.push(rejected.length + " rejected in review.");
   if (data.questions) lines.push(data.questions + " voice questions pending.");
   if (run.next.length) lines.push("Next. " + run.next[0].slice(0, 240));
   if (data.warnings.length) lines.push("Some records may be missing.");
@@ -94,9 +97,9 @@ export function describe(step: string, data: Snapshot) {
   if (step === "Read blockers")
     return (
       data.tasks
-        .filter((t) => ["blocked", "failed"].includes(t.status))
-        .map((t) => t.title)
-        .join(". ") || "No blocked or failed tasks recorded."
+        .filter((t) => taskIssues.includes(t.status))
+        .map((t) => t.title + ", " + issueLabel(t.status))
+        .join(". ") || "No task issues recorded."
     );
   if (step === "Check allowance")
     return data.usage.length

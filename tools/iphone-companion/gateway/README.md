@@ -1,38 +1,24 @@
 # Private companion gateway
 
-This dedicated service copies current OpenWhispr speech into a bounded, temporary
-reply queue for the paired phone. It only reads the desktop visualizer link. It
-has no assistant submission, desktop control, arbitrary proxy or file-read route.
-
-From the companion directory:
+Read-only visualizer feed. No submission, control, proxy or arbitrary file access. From companion root run
 
 ```powershell
 node gateway/cli.mjs serve
 ```
 
-The service binds **127.0.0.1:5188 only** and prints a one-use pairing code. Open
-the local browser preview, enter `http://127.0.0.1:5188` and that code. For an iPhone,
-use the PC's separately configured private Tailscale HTTPS endpoint and start with
-its exact origin:
+Pair preview at `http://127.0.0.1:5188` with printed code. Substitute the PC’s private HTTPS origin for iPhone.
 
 ```powershell
 node gateway/cli.mjs serve --public-origin https://YOUR-PC.YOUR-TAILNET.ts.net
 ```
 
-The hostname above is a placeholder. This command does not enable Tailscale Serve,
-change tailnet grants, install software or publish the service. Serve must point
-to this gateway's loopback port, and tailnet access should be limited to the intended
-devices. The existing desktop visualizer/CLI services remain private to this PC.
+Configure Tailscale Serve separately on loopback port 5188. Limit device grants. Keep desktop services private.
 
-The gateway checks the actual Host header against its loopback addresses and the
-configured Tailscale hostname; forwarded headers grant no access. Browser origins
-are explicitly limited to `capacitor://localhost`, the two local preview origins
-on port 5187, and the configured HTTPS origin. Native requests without Origin may
-use the same bearer authentication. Cookies and URL query tokens are unsupported.
-Header and request timeouts are five seconds, with one-second connection checks;
-pairing-body reads have their own three-second deadline.
+- Binds `127.0.0.1:5188` only. Actual Host must match loopback or configured Tailscale host. Forwarded headers grant nothing.
+- Allowed browser origins are `capacitor://localhost`, local previews on port 5187 and configured HTTPS. Native requests may omit Origin. No cookies or query tokens.
+- Headers/requests time out after 5 seconds, pairing bodies after 3. Connection checks run every second.
 
-Manage pairing while the gateway runs, using the same data directory:
+Manage live with matching `--data-dir PATH` if set.
 
 ```powershell
 node gateway/cli.mjs pair
@@ -40,70 +26,28 @@ node gateway/cli.mjs devices
 node gateway/cli.mjs revoke --id DEVICE_ID
 ```
 
-`pair` rotates the code; it expires after ten minutes or five wrong attempts.
-At most ten pairing requests are accepted per minute. A successful exchange
-consumes the code and returns a separate random device bearer. Only its SHA-256
-hash is stored on the PC. The `.companion-runtime/` directory contains device
-names, IDs, credential hashes and the pairing-code hash; keep it out of source
-control and transfer bundles. File permissions inherit the parent Windows
-directory ACL. `--data-dir PATH` can select another private directory, and must
-match across the serve/pair/devices/revoke commands.
+`pair` rotates the code. It expires after ten minutes, five failures or one success (ten requests/minute). PC stores SHA-256 hashes of codes and random device bearers. Keep `.companion-runtime/` private, including names and IDs. Windows inherits parent ACLs. Exclude from Git and transfers.
 
-Credential mutations use an exclusive filesystem lock across the running gateway
-and management commands. A concurrent command reports busy and must be retried;
-it cannot silently overwrite a successful revocation. After an interrupted write,
-the lock is deliberately not taken over automatically. Stop the gateway, verify
-no management command is still running, then remove only
-`.companion-runtime/credentials.lock` before restarting. Do not delete the device
-database to repair a stale lock.
+Retry busy credential commands. After interrupted writes, stop gateway and confirm no management process remains. Remove only `.companion-runtime/credentials.lock`, preserve database and restart.
 
-Revocation is checked on every request and applies immediately without restarting
-the gateway. It cannot recall audio a phone already downloaded. A phone can revoke
-itself with authenticated `POST /disconnect`. Revoking one phone does not delete
-the shared PC readback queue for other paired phones.
+Check revocation per request. Downloads and shared queue persist.
 
 ## HTTP contract
 
-| Request | Result |
-|---|---|
-| `GET /health` | Public service name and protocol version only |
-| `POST /pair` with JSON `{code,name}` | `{token,deviceId}`; name must be 1–80 characters |
-| `GET /state` with `Authorization: Bearer TOKEN` | Gateway instance ID, desktop connection, retained replies, unavailable-clip notices, bounded activity summaries |
-| `GET /audio/REPLY_ID` with bearer | Complete `audio/wav`, or HTTP 410 after expiration/eviction |
-| `POST /disconnect` with bearer | `{revoked:true}` |
+- `GET /health` — public service/version.
+- `POST /pair` — `{code,name}` (1–80 characters) returns `{token,deviceId}`.
 
-Replies are ordered oldest to newest and have a gateway-generated ID, text,
-speaker identity, creation timestamp, duration in seconds and audio byte count.
-At most two captures may be pending or waiting for an earlier capture. A later
-completed download stays unpublished until the earlier one succeeds or fails;
-the phone never sees reversed playback order caused by download timing.
-The phone must use the reply ID and gateway instance ID to avoid unwanted replay
-on polling/reconnect. It owns playback position; the desktop playback timestamp
-is deliberately not forwarded as the phone clock.
+Remaining routes require `Authorization: Bearer TOKEN`.
 
-Audio stays in memory only: up to 20 complete replies, 50 MiB total, 16 MiB per
-reply, five minutes per reply and 15 minutes retention. Supported PCM/float WAV
-uses one or two channels, 8–96 kHz, and 8/16/24/32-bit PCM or 32-bit float.
-A gateway restart clears
-the queue and changes the gateway instance ID, while device pairings persist.
-Audio that finished before capture, vanished during fetching, exceeded a limit,
-or was not a complete supported WAV is reported unavailable. The gateway does not
-retrieve historical readbacks or promise capture of every fast desktop turn.
+- `GET /state` — instance ID, connection, replies, unavailable notices and activity.
+- `GET /audio/REPLY_ID` — complete `audio/wav` or 410 after expiry/eviction.
+- `POST /disconnect` — self-revoke, `{revoked:true}`.
 
-Captions are capped at 24,000 characters and 16,000 encoded JSON bytes per reply;
-`textTruncated` identifies shortening. Audio is never truncated to meet a limit.
-Activity summaries contain the selected session label and last observed status,
-not full desktop transcripts or workspace paths. They describe observed activity,
-not a guarantee that a task is still executing.
+Two pending captures maximum. Publish oldest first, including ID, text, speaker, timestamp, seconds and bytes. Track reply and instance IDs against replay. Use phone playback clock. Restart clears audio and changes instance ID, preserving pairings.
 
-The PC bearer is read only from the existing local visualizer discovery file and
-is sent only to `127.0.0.1`. That link is rediscovered after connection failures.
-Its combined desktop change feed allows 8 MiB of JSON because the existing desktop
-protocol includes all four activity channels and does not support scoped reads.
-That upstream bound is separate from the phone's small summarized state response
-and the unchanged 16 MiB audio cap.
-The gateway does not log transcripts or credentials other than the deliberate
-terminal pairing-code display.
+RAM holds 20 replies/50 MiB/15 minutes. Each WAV allows 16 MiB/5 minutes, 1–2 channels, 8–96 kHz, 8/16/24/32-bit PCM or 32-bit float. Missed, vanished, oversized or invalid clips report unavailable. No truncation or historical retrieval.
+
+`textTruncated` flags captions shortened at 24,000 characters or 16,000 JSON bytes. Activity shows session label and last status only. Rediscover desktop bearer locally on failure and send only to `127.0.0.1`. Combined four-channel feed allows 8 MiB JSON upstream. Never log transcripts or credentials beyond terminal pairing code.
 
 ## Validation
 
@@ -111,8 +55,4 @@ terminal pairing-code display.
 node --test test/gateway*.mjs
 ```
 
-The tests use temporary credential directories, synthetic WAVs and loopback mock
-desktop servers. They cover pairing, revocation, Host/Origin checks, body/response
-bounds, retention, missing audio, malformed WAVs and upstream cancellation. They
-do not prove physical iPhone playback, Tailscale connectivity, or capture from the
-user's currently running OpenWhispr instance.
+Loopback fixtures test access, limits, malformed WAVs and cancellation. Check phone playback, Tailscale and live capture separately.

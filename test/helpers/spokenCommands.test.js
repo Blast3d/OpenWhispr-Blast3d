@@ -272,7 +272,7 @@ test("complete controls still resolve after their incomplete streaming fragments
     ["Clanker turn on response read back", "startReadback"],
     ["Clanker stop taking dictation", "pause"],
     ["Clanker continue dictation", "unpause"],
-    ["Clanker resume", "unpause"],
+    ["Clanker resume dictation", "unpause"],
     ["Clanker who am i talking to", "channelStatus"],
     ["Clanker auto send", "autoSubmit"],
     ["Clanker send now", "finish"],

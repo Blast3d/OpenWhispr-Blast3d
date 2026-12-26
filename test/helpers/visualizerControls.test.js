@@ -4,7 +4,9 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+const workerDefaults = { workerSize: 100, workerSpeed: 100, workerLiquid: 100, workerFlow: 100 };
 const defaults = {
+  ...workerDefaults,
   palette: "vesper",
   flow: 80,
   morph: 100,
@@ -31,6 +33,8 @@ function harness({ bridge, stored, storageError = false } = {}) {
       "response",
       "spikes",
       "size",
+      ...Object.keys(workerDefaults).flatMap((id) => [id, id + "Out"]),
+      "workerReset",
       "motion",
       "spotify",
       "spotifyStyle",
@@ -134,6 +138,62 @@ function harness({ bridge, stored, storageError = false } = {}) {
     },
   };
 }
+
+test("worker controls hydrate, reject invalid ranges and persist edits independently", async () => {
+  const selected = { workerSize: 50, workerSpeed: 15, workerLiquid: 160, workerFlow: 180 };
+  const h = harness({ stored: JSON.stringify({ ...selected, size: 95, flow: 140 }) });
+  await h.controls.ready;
+  for (const [id, value] of Object.entries(selected)) {
+    assert.equal(h.elements[id].value, String(value));
+    assert.equal(h.elements[id + "Out"].textContent, (value / 100).toFixed(2) + "×");
+  }
+  await h.controls.save({ workerSize: 151, workerSpeed: 14, workerLiquid: 19, workerFlow: 181 });
+  assert.deepEqual({ ...h.controls.snapshot() }, { ...defaults, ...selected, size: 95, flow: 140 });
+  h.elements.workerSpeed.value = "180";
+  h.emit("input", "workerSpeed");
+  assert.equal(h.elements.workerSpeedOut.textContent, "1.80×");
+  await h.controls.flush();
+  const restored = harness({ stored: h.storage });
+  await restored.controls.ready;
+  assert.equal(restored.elements.workerSpeed.value, "180");
+  restored.emit("click", "workerReset");
+  await restored.controls.flush();
+  assert.deepEqual(JSON.parse(restored.storage), { ...defaults, size: 95, flow: 140 });
+});
+
+test("worker reset sends one patch and wins over delayed hydration and older slider replies", async () => {
+  const load = Promise.withResolvers();
+  const requests = [];
+  const h = harness({
+    bridge: {
+      getSettings: () => load.promise,
+      saveSettings: (patch) => {
+        const pending = Promise.withResolvers();
+        requests.push({ patch: { ...patch }, resolve: pending.resolve });
+        return pending.promise;
+      },
+    },
+  });
+  for (const value of ["60", "120"]) {
+    h.elements.workerFlow.value = value;
+    h.emit("input", "workerFlow");
+  }
+  h.emit("click", "workerReset");
+  assert.deepEqual(requests.map((r) => r.patch), [{ workerFlow: 60 }, { workerFlow: 120 }, workerDefaults]);
+  for (const id of Object.keys(workerDefaults)) {
+    assert.equal(h.elements[id].value, "100");
+    assert.equal(h.elements[id + "Out"].textContent, "1.00×");
+  }
+  load.resolve({ workerSize: 75, workerSpeed: 90, workerLiquid: 80, workerFlow: 50, size: 135 });
+  await h.controls.ready;
+  requests[2].resolve({ success: true });
+  requests[1].resolve({ success: false });
+  requests[0].resolve({ success: false });
+  await h.controls.reconnect();
+  assert.equal(requests.length, 3);
+  assert.equal(h.elements.settingsStatus.hidden, true);
+  assert.deepEqual({ ...h.controls.snapshot() }, { ...defaults, size: 135 });
+});
 
 test("both views follow saved music controls even after earlier local edits", async () => {
   let saved = { spotify: false };

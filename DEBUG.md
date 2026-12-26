@@ -1,12 +1,6 @@
 # Debug Mode
 
-For this fork's microphone, Home/Away, Discord, readback, and shutdown checks,
-start with [Recovery and troubleshooting](docs/USER_MANUAL.md#recovery-and-troubleshooting).
-See the [current handoff](CLAUDE_HANDOFF.md) before repeating an investigation.
-Logs may contain private dictation, replies, paths, or configuration; redact them
-before sharing. Never publish the contact registry, bridge credentials, or `.env`.
-
-Enable verbose logging to diagnose issues like "no audio detected" or transcription failures.
+Start with [recovery](docs/USER_MANUAL.md#recovery-and-troubleshooting) and the [handoff](CLAUDE_HANDOFF.md).
 
 ## Enable Debug Logging
 
@@ -22,76 +16,38 @@ OpenWhispr.exe --log-level=debug
 
 ### Option 2: Environment File
 
-Add to your `.env` file and restart:
-
-```
-OPENWHISPR_LOG_LEVEL=debug
-```
-
-**Env file locations:**
-
-- macOS: `~/Library/Application Support/OpenWhispr/.env`
-- Windows: `%APPDATA%\OpenWhispr\.env`
-- Linux: `~/.config/OpenWhispr/.env`
+Set `OPENWHISPR_LOG_LEVEL=debug` in `.env` and restart.
 
 ## Log File Locations
 
-- **macOS**: `~/Library/Application Support/OpenWhispr/logs/debug-*.log`
-- **Windows**: `%APPDATA%\OpenWhispr\logs\debug-*.log`
-- **Linux**: `~/.config/OpenWhispr/logs/debug-*.log`
+Find `.env` and `logs/debug-*.log` under your platform’s folder.
+
+- macOS — `~/Library/Application Support/OpenWhispr/`
+- Windows — `%APPDATA%\OpenWhispr\`
+- Linux — `~/.config/OpenWhispr/`
 
 ## What Gets Logged
 
-| Stage                 | Details                                                          |
-| --------------------- | ---------------------------------------------------------------- |
-| FFmpeg                | Path resolution, permissions, ASAR unpacking                     |
-| Audio Recording       | Permission requests, chunk sizes, audio levels                   |
-| Audio Processing      | File creation, Whisper command, process output                   |
-| IPC                   | Messages between renderer and main process                       |
-| Agent Mode            | Streaming responses, conversation management, model selection    |
-| Meeting Detection     | Process monitoring, audio activity, calendar event matching      |
-| Meeting Transcription | WebSocket connection, Realtime API session, audio buffering      |
-| Google Calendar       | OAuth flow, token refresh, event sync                            |
-| Media Control         | Pause/resume events, player detection (MediaRemote/GSMTC/MPRIS2) |
-| Audio Storage         | File retention, cleanup cycles, storage usage                    |
+Check FFmpeg, recording levels, Whisper, IPC, agent streams, meeting detection, Realtime sessions, calendar sync, playback and retention.
 
 ## Common Issues
 
 ### "No Audio Detected"
 
-Look for:
-
-- `maxLevel < 0.01` → Audio too quiet
-- `Audio appears to be silent` → Microphone issue
-- `FFmpeg not available` → Path resolution failed
+`maxLevel < 0.01` means quiet input. Check the mic for `Audio appears to be silent`, paths for `FFmpeg not available`.
 
 ### Transcription Fails
 
-Look for:
-
-- `Whisper stderr:` → whisper.cpp/FFmpeg errors
-- `Process closed with code: [non-zero]` → Process failure
-- `Failed to parse Whisper output` → Invalid JSON
+Inspect `Whisper stderr:`, nonzero exit codes and invalid JSON (`Failed to parse Whisper output`).
 
 ### Permission Issues
 
-Look for:
-
-- `Microphone Access Denied`
-- `isExecutable: false` → FFmpeg permission issue
+Check `Microphone Access Denied` and FFmpeg’s `isExecutable: false`.
 
 ## Sharing Logs
 
-When reporting issues:
-
-1. Enable debug mode and reproduce the issue
-2. Locate the log file
-3. Redact any sensitive information
-4. Include relevant log sections in your issue report
+Reproduce once. Redact speech, replies, paths and settings. Share only relevant excerpts. Never publish contacts, credentials or `.env`.
 
 ## Disable Debug Mode
 
-Debug mode is off by default. To ensure it's disabled:
-
-- Remove `--log-level=debug` from command
-- Remove `OPENWHISPR_LOG_LEVEL` from `.env`
+Remove `--log-level=debug` and `OPENWHISPR_LOG_LEVEL`.

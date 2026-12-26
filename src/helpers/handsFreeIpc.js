@@ -1,4 +1,5 @@
 const { handsFreeSession: session } = require("./handsFreeSession");
+const { canReadAwayReply } = require("./awayReadback");
 const { describeCurrentChannelFromEnv } = require("./channelStatus");
 const { getContactRegistryCandidatePaths, resolveApprovedContact } = require("./approvedContacts");
 const { readContactDocument, saveContactDocument } = require("./approvedContactEditor");
@@ -39,6 +40,7 @@ function registerHandsFreeIpc({
   persistHelperReadbackEnabled,
   getOrchestratorStatus,
   submitOrchestratorPlan,
+  desktopVoice,
 }) {
   if (archiveDirectory) {
     try {
@@ -55,6 +57,7 @@ function registerHandsFreeIpc({
     watchedSenders.add(sender);
     const reset = () => {
       if (windowManager.mainWindow && windowManager.mainWindow.webContents !== sender) return;
+      desktopVoice?.setEnabled(false);
       session.stop({ preserveSaved: true });
       session.pipeline({ stage: "idle" });
       void stopSpeech();
@@ -74,7 +77,7 @@ function registerHandsFreeIpc({
     }
     const targetKey = JSON.stringify(target);
     if (since?.version === session.version && since?.targetKey === targetKey) return null;
-    return { ...session.snapshot(), target, targetKey };
+    return { ...session.snapshot(), target, targetKey, desktopVoice: desktopVoice?.status() };
   };
   const isWindowFrame = (event, win) =>
     !!win &&
@@ -127,6 +130,18 @@ function registerHandsFreeIpc({
     requireAppFrame(event);
     return snapshot(since);
   });
+  ipcMain.handle("desktop-voice-enabled", (event, enabled) => {
+    if (!isWindowFrame(event, windowManager.controlPanelWindow) || typeof enabled !== "boolean")
+      throw new Error("Only the control panel can change desktop control.");
+    if (!desktopVoice) throw new Error("Desktop control requires Windows.");
+    desktopVoice.setEnabled(enabled);
+  });
+  ipcMain.handle("desktop-voice", (event, request) => {
+    if (!isDictation(event)) throw new Error("Unauthorized desktop request.");
+    watchLifecycle(event.sender);
+    if (!desktopVoice) return { ok: false, message: "Desktop control requires Windows." };
+    return desktopVoice.handle(request);
+  });
   let sendingPlan = false;
   ipcMain.handle("orchestrator-submit-plan", async (event, text) => {
     // A pasted plan must never enter generic paste, command, or question routing.
@@ -173,6 +188,7 @@ function registerHandsFreeIpc({
   ipcMain.handle("hands-free-can-read", (event, ref) => {
     if (!isDictation(event)) return false;
     const item = session.find(ref);
+    if (ref?.awayReadback && !canReadAwayReply(item)) return false;
     return !!item && allowed(item);
   });
   ipcMain.on("hands-free-readback-state", (event, ref, status) => {

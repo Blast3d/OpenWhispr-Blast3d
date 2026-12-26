@@ -10,6 +10,9 @@ const cases = [
   ["Clanker open memory", "brain", "Memory"],
   ["Clanker open brain", "brain", "Memory"],
   ["Clanker open orchestrator", "orchestrator", "Orchestrator"],
+  ["Clanker open video skills", "skills-video", "video skills"],
+  ["Clanker open Blender skills", "skills-modeling", "Blender skills"],
+  ["Clanker open coding skills", "skills-engineering", "coding skills"],
 ];
 
 test("dashboard navigation requires a complete command and a final transcript", async () => {
@@ -31,6 +34,9 @@ test("dashboard navigation requires a complete command and a final transcript", 
     "Clanker Dax open memory",
     "cue open orchestrator",
     "Clanker open settings",
+    "Clanker open video skills and start a run",
+    "open coding skills",
+    "Clanker open Blender settings",
   ]) {
     assert.notEqual(
       parse(text, { spokenCommandPrefixRequired: false })?.type,
@@ -95,7 +101,7 @@ test("only the raw final dashboard command sends the request and reports a launc
   }
 });
 
-test("the dictation window can request only the three fixed VS Code workspace URIs", async () => {
+test("the dictation window can request only fixed VS Code workspace URIs", async () => {
   const source = fs.readFileSync(require.resolve("../../src/helpers/ipcHandlers"), "utf8");
   const frame = {};
   const contents = { mainFrame: frame };
@@ -123,7 +129,8 @@ test("the dictation window can request only the three fixed VS Code workspace UR
       },
     }
   );
-  for (const id of ["tasks", "brain", "orchestrator"]) {
+  const allowed = new Set(cases.map(([, id]) => id));
+  for (const id of allowed) {
     assert.equal(await request(id), true);
     assert.equal(
       opened.at(-1),
@@ -137,6 +144,8 @@ test("the dictation window can request only the three fixed VS Code workspace UR
     "settings",
     "../tasks",
     "tasks?target=history",
+    "skills-video?run=test",
+    "skills-random",
     "https://example.com",
   ]) {
     assert.equal(await open(event, id), false);
@@ -147,7 +156,7 @@ test("the dictation window can request only the three fixed VS Code workspace UR
   ]) {
     assert.equal(await open(denied, "tasks"), false);
   }
-  assert.equal(opened.length, 3);
+  assert.equal(opened.length, allowed.size);
   shell.openExternal = async () => {
     throw Error("No VS Code protocol handler");
   };

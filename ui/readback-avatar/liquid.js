@@ -6,6 +6,7 @@
   const canvas = $('view');
   function showControls(open) {
     $('controlsPanel').hidden=!open;
+    if(open)$('controlsPanel').scrollTop=0;
     $('toggleControls').setAttribute('aria-expanded',String(open));
   }
   $('toggleControls').addEventListener('click',()=>showControls($('controlsPanel').hidden));
@@ -26,10 +27,10 @@
   const rig = new THREE.Group();
   scene.add(rig);
   const uniforms = {
-    uTime:{value:0},uPulse:{value:0},uFlow:{value:0},uSpark:{value:0},uSpikes:{value:1},uSpikeEnergy:{value:0},
+    uTime:{value:0},uBend:{value:new THREE.Vector3()},uPulse:{value:0},uFlow:{value:0},uSpark:{value:0},uSpikes:{value:1},uSpikeEnergy:{value:0},
     uMorph:{value:.8},uSize:{value:1},uViewH:{value:700},uPixelRatio:{value:1},uCameraScale:{value:1},
     uRain:{value:1},uAtlas:{value:null},uDepth:{value:null},uNucleusPulse:{value:0},uCaptionClock:{value:0},uModelScale:{value:1},
-    uColor:{value:new THREE.Color('#42ed98')},uHighlight:{value:new THREE.Color('#c6ffe0')},
+    uColor:{value:new THREE.Color('#42ed98')},uHighlight:{value:new THREE.Color('#c6ffe0')},uBodyLimit:{value:0},
   };
 
   // Both the visible characters and their depth mask use this same fluid surface.
@@ -83,13 +84,26 @@
     attribute vec3 aAxis,aEdgeA,aEdgeB,aWeights;
     attribute float aCell;
     float morphAmount() { return smoothstep(.04,.88,uSpikeEnergy)*min(1.,uSpikes)*(.30+.45*max(0.,uSpikes-1.)); }
-    vec3 morphPoint(vec3 weights) {
+    uniform float uBodyLimit;
+    uniform vec3 uBend;
+    vec3 rawMorphPoint(vec3 weights) {
       vec3 q=flowUnit(normalize(aAxis*weights.x+aEdgeA*weights.y+aEdgeB*weights.z));
       if(morphAmount()<=0.)return surface(q);
       vec3 axis=flowUnit(aAxis);
       vec3 tip=surface(axis)+normalize(axis*vec3(1.06,1.,.98))*needleLength(aCell)*uSpikes;
       vec3 spike=tip*weights.x+surface(flowUnit(aEdgeA))*weights.y+surface(flowUnit(aEdgeB))*weights.z;
       return mix(surface(q),spike,morphAmount()*smoothstep(.0,.88,weights.x));
+    }
+    // Only a helper approaching a neighbor or a screen edge compresses its longest tips.
+    vec3 morphPoint(vec3 weights) {
+      vec3 p=rawMorphPoint(weights);
+      if(uBodyLimit<=0.)return p;
+      // Bend opposing lobes on each axis independently, before edge compression.
+      vec3 q=p/max(1.,length(p));
+      p+=uBend*(q.yzx*q.yzx-q.zxy*q.zxy);
+      float r=length(p),start=.8*uBodyLimit,tail=uBodyLimit-start;
+      if(r<=start)return p;
+      return p*((start+tail*(1.-exp((start-r)/tail)))/r);
     }
   `;
   const VERT = SHAPE + `
@@ -284,10 +298,11 @@
     tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;
     return tex;
   }
-  let restingCameraDistance=7.5;
+  let restingCameraDistance=7.5,hasViewport=false;
   function resize() {
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w||!h) return;
+    hasViewport=w>0&&h>0;
+    if(!hasViewport)return;
     renderer.setSize(w,h,false);
     const drawingSize=renderer.getDrawingBufferSize(new THREE.Vector2());
     depthTarget.setSize(drawingSize.x,drawingSize.y);
@@ -336,6 +351,9 @@
 
   __SPEAKERS__
 
+  __WORKER_PREVIEW__
+  const workerPreview=createWorkerPreview(THREE,$('workerPreview'),speakerVisuals.createSample,speakerVisuals.prepareSample);
+
   __AUDIO__
 
   __SUBTITLES__
@@ -360,7 +378,25 @@
   }
   const signal={...QUIET};
   let liquidTime=0,frameNumber=0,speechEnv=0,spikeEnergy=0,nucleusPulse=0;
+  const consoles=[activityConsole,claudeActivityConsole,antigravityActivityConsole,grokActivityConsole];
+  let lastDraw=null;
+  function desktopFrameDue(now,preview) {
+    if(document.hidden||!hasViewport){lastDraw=null;return false;}
+    const phase=$('dashboardsWorkspace').dataset.phase;
+    const active=speaking||drag.active||preview||phase==='opening'||phase==='closing'||
+      (canvas.dataset.music&&canvas.dataset.music!=='blob')||
+      speakerVisuals.helpers.some(helper=>helper.state.present)||consoles.some(panel=>panel.pending);
+    // Carry fractional display frames forward (e.g. 144 Hz) without replaying a backlog.
+    const interval=1000/(active?60:30);
+    if(lastDraw!==null&&now-lastDraw<interval-.5)return false;
+    lastDraw=lastDraw===null||now-lastDraw>=2*interval?now:lastDraw+interval;
+    return true;
+  }
   function frame() {
+    // The VR builder replaces this callback with the headset's animation loop.
+    requestAnimationFrame(frame);
+    const preview=!$('controlsPanel').hidden&&!window.visualizerDashboardMenu?.open;
+    if(!renderer.xr.isPresenting&&!desktopFrameDue(arguments[0],preview))return;
     const dt=Math.min(clock.getDelta(),.05);
     const target=speaking&&analyser?analyse():QUIET;
     for(const key of Object.keys(signal)) {
@@ -400,15 +436,14 @@
       if($('motion').checked)orbit.head.value=(orbit.head.value+dt*($('flow').value/100)*orbit.travel*(1.+uniforms.uNucleusPulse.value*.55))%(Math.PI*2);
     }
     speakerVisuals.update(dt);
+    workerPreview.update(preview,dt);
     spotifyEqualizer.update(dt);
     workerInspector.update();
     dashboardOrbit.update(performance.now());
-    if(speaking&&actx)subtitleFlight.update(actx.currentTime);
-    activityConsole.update(performance.now()/1000);
-    claudeActivityConsole.update(performance.now()/1000);
-    antigravityActivityConsole.update(performance.now()/1000);
-    grokActivityConsole.update(performance.now()/1000);
-    if(++frameNumber%3===0)for(const [key] of METERS) {
+    subtitleFlight.update(speaking&&actx?actx.currentTime:null);
+    // update() clears a full-screen canvas. Its final flight also clears the last glyph.
+    for(const panel of consoles)if(panel.pending)panel.update(performance.now()/1000);
+    if(preview&&++frameNumber%3===0)for(const [key] of METERS) {
       meterEls[key].bar.style.transform=`scaleX(${signal[key].toFixed(3)})`;
       meterEls[key].v.textContent=signal[key].toFixed(2);
     }
@@ -417,7 +452,6 @@
     renderer.setRenderTarget(depthTarget);renderer.render(scene,camera);
     speakerVisuals.depthPass(false);
     renderer.setRenderTarget(null);renderer.render(scene,camera);
-    requestAnimationFrame(frame);
   }
   async function boot() {
     await visualizerControls.ready;

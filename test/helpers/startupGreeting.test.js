@@ -151,13 +151,26 @@ test("only the main dictation frame can claim a greeting, then reads focus when 
   assert.equal(current.focusLabel, "Discord");
   assert.equal(current.focusSource, "current");
   assert.equal(probes, 2);
-  finishClaim({ id: "batch", ideas: ["One", "Two", "Three"].map((text) => ({ text })) });
+  const ideas = [
+    "Write a script that finds duplicate photos before you upload them",
+    "Design an app that reminds you when your library books are due",
+    "Explore how satellites help firefighters spot new fires",
+  ];
+  finishClaim({ id: "batch", ideas: ideas.map((text) => ({ text })) });
   assert.equal(await pending, true);
   assert.equal(await takeIdeas(event), false);
-  assert.doesNotMatch((await resolve(panel, true)).text, /One/);
-  assert.doesNotMatch((await resolve(event)).text, /One/);
+  assert.doesNotMatch((await resolve(panel, true)).text, /photos/);
+  assert.doesNotMatch((await resolve(event)).text, /photos/);
   const suggestions = await resolve(event, true);
-  assert.match(suggestions.text, /One\. Two\. Three\./);
+  assert.equal(
+    suggestions.text,
+    "Here are three ideas. First, write a script that finds duplicate photos before you upload them. " +
+      "Second, design an app that reminds you when your library books are due. " +
+      "Third, explore how satellites help firefighters spot new fires."
+  );
+  assert.equal(owner.pendingStartupAnnouncement.text, suggestions.text);
+  const { toSpokenText } = require("../../src/helpers/speechTextSanitizer");
+  assert.equal(toSpokenText(suggestions.text), suggestions.text);
   assert.doesNotMatch(suggestions.text, /Hey Jacob/);
   assert.equal(owner.pendingStartupAnnouncement.ideaId, "batch");
 });

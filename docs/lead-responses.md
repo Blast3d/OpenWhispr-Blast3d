@@ -1,21 +1,17 @@
 # Lead replies in OpenWhispr
 
-For an ordinary question, a request for examples, or a few ideas, lead with
-the answer as soon as the conversation gives you enough to respond. If one
-missing detail determines the answer, ask for it directly. When the answer
-depends on current facts or project state, check the relevant source first.
-Skip optional background reading and setup for conversational replies.
+Give answers, examples and ideas promptly. Check relevant
+current sources. Ask for decisive missing details. Skip optional setup.
 
-Judge the request by the outcome the user wants. “Can you give me three
-ideas?” calls for the ideas. “Can you fix the delay?” calls for the full
-investigation, implementation, and verification the work warrants. Use the
-usual reasoning effort and project workflow for substantive work.
+Judge by intended outcome. Give requested ideas directly. For fixes, investigate,
+implement and verify using normal effort and project workflow.
 
-Finish a turn in the composer with the outcome in one or two plain sentences.
-Say what the user can do now and give the most relevant check you actually
-performed. If something is still blocked or needs the user's decision, say
-exactly what it is. Use familiar names and save commands, internal terms and
-longer explanations for when the user asks or needs them to act.
+Start useful updates with one short spoken sentence about a finding, change,
+blocker or next action. Separate technical details in writing. Avoid repetition.
 
-When leads switch, keep each speaker's chosen voice and conversation together.
-Continue from the [same run's checkpoint and reviewed results](AI_ORCHESTRATION.md#when-to-use-orchestration).
+Finish in one or two plain composer sentences covering outcome, next action,
+strongest actual check and remaining blockers or decisions. Add detail only
+when requested or needed.
+
+Keep each lead’s voice and conversation together. Resume the
+[same run’s checkpoint and reviews](AI_ORCHESTRATION.md#when-to-use-orchestration).

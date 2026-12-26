@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { createHash } = require("node:crypto");
 const {
   projectWorkerActivity,
   workerSessionId,
@@ -211,6 +212,88 @@ test("all four leads publish the same worker identity and lifecycle through thei
     assert.match(final.entries[0].text, /finished/);
     if (buffered) assert.equal(final.entries.length, 1);
     else assert.equal(final.entries.at(-1).kind, "final");
+  }
+});
+
+function teamRecord(root, stage, generation = 1, team = "private-plan") {
+  const run_id = "demo-20261113T020000Z-1234abcd";
+  const run_path = path.join(root, ".orchestration", run_id);
+  const coordinator = { owner: "astra", session: "private-session", generation };
+  const key = createHash("sha256").update([run_id, team, stage].join("/")).digest("hex");
+  return {
+    run_id,
+    orchestration_startup: { run_id, run_path, coordinator },
+    requested_output: path.join(run_path, "helper-teams", team, stage + ".json"),
+    assignment_id: "team-" + key.slice(0, 32),
+  };
+}
+
+test("helper children and synthesis share an opaque identity through activity and VS Code feeds", (t) => {
+  const VisualizerLink = require("../../src/helpers/visualizerLink");
+  const { FeedState } = require("../../tools/vscode-voice-visualizer/src/feedState");
+  const f = fixture(t);
+  const link = new VisualizerLink({}, { logger: {} });
+  link.feeds = { activity: f.activities.codex };
+  f.task(ONE, "codex", "Earlier response", {
+    record: { ...teamRecord(f.root, "child-private-key"), execution_status: "succeeded" },
+  });
+  f.watcher.start();
+  const wire = JSON.parse(JSON.stringify(link.wire("activity")));
+  const packet = new FeedState().observe("activity", wire, "test").packet;
+  const child = packet.sessions[0].worker;
+  assert.equal(child.restored, true);
+  assert.equal(child.teamRole, "child");
+  assert.match(child.teamId, /^[a-f\d]{32}$/);
+  assert.doesNotMatch(JSON.stringify(packet), /Earlier response|private-|helper-teams|\.orchestration/);
+  f.advance();
+  f.task(TWO, "grok", "", { record: teamRecord(f.root, "child-beta") });
+  f.task(THREE, "claude", "", { record: teamRecord(f.root, "synthesis") });
+  f.watcher.poll();
+  const second = f.activities.grok.snapshot().sessions[0].worker;
+  const synthesis = f.activities.claude.snapshot().sessions[0].worker;
+  assert.equal(second.teamRole, "child");
+  assert.equal(second.teamId, child.teamId);
+  assert.equal(synthesis.teamRole, "synthesis");
+  assert.equal(synthesis.teamId, child.teamId);
+});
+
+test("helper metadata changes independently of status and never joins unrelated teams", (t) => {
+  const f = fixture(t);
+  f.watcher.start();
+  for (const [id, worker] of [[ONE, "gemini"], [TWO, "codex"]]) {
+    const emit = (record) => {
+      f.task(id, worker, "", { record });
+      f.watcher.poll();
+      return f.activities[worker].snapshot().sessions[0].worker;
+    };
+    const record = teamRecord(f.root, "child-alpha");
+    const team = emit(record);
+    assert.equal(team.teamRole, "child");
+    for (const other of [
+      teamRecord(f.root, "child-alpha", 2),
+      teamRecord(f.root, "child-alpha", 1, "different"),
+      teamRecord(path.join(f.root, "different"), "child-alpha"),
+    ]) {
+      const otherTeam = emit(other);
+      assert.equal(otherTeam.teamRole, "child");
+      assert.notEqual(otherTeam.teamId, team.teamId);
+    }
+    const binding = record.orchestration_startup;
+    for (const invalid of [
+      teamRecord(f.root, "selection"),
+      teamRecord(f.root, "child-"),
+      teamRecord(f.root, "child-alpha", 0),
+      teamRecord(f.root, "child-alpha", 1, "invalid.name"),
+      { ...record, assignment_id: teamRecord(f.root, "synthesis").assignment_id },
+      { ...record, orchestration_startup: { ...binding, run_id: "unrelated" } },
+      { ...record, requested_output: record.requested_output + ".bak" },
+      { ...record, requested_output: record.requested_output.replace("helper-teams", "other") },
+      { ...record, requested_output: record.requested_output.replace("helper-teams", "x/../helper-teams") },
+    ]) {
+      const ordinary = emit(invalid);
+      assert.equal(Object.hasOwn(ordinary, "teamRole"), false);
+      assert.equal(Object.hasOwn(ordinary, "teamId"), false);
+    }
   }
 });
 

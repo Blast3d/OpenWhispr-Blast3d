@@ -90,6 +90,8 @@ test("explicit question voice controls change only their setting and never paste
   const changes = [];
   const confirmations = [];
   const context = {
+    ...(await import("../../src/helpers/spokenCommands.js")),
+    pendingSpokenCommandRef: { current: null },
     useSettingsStore: {
       getState: () => ({
         setAutoFocusQuestions: (value) => changes.push(["focus", value]),

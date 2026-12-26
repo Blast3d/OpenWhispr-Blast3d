@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  The open-source and free alternative to WisprFlow and Granola.<br/>
-  Privacy-first voice-to-text dictation with AI agents, meeting transcription, and notes. Cross-platform for macOS, Windows, and Linux.
+  Open-source, free alternative to WisprFlow and Granola.<br/>
+  Privacy-first voice-to-text, AI agents, meeting transcription, and notes. macOS, Windows, and Linux.
 </p>
 
 <p align="center">
@@ -27,56 +27,27 @@
 
 ---
 
-OpenWhispr turns your voice into text, notes, and actions from your desktop. Press a hotkey, speak, and your words appear at your cursor. Choose local or cloud transcription. Check the cleanup model and send target separately to see where the transcript goes.
+Speak at the cursor. Choose local or cloud transcription and check cleanup and send destinations separately.
 
 ## Using this personalized fork
 
-This repository is `Blast3d/OpenWhispr-Blast3d`. Its Windows hands-free commands,
-Home/Away audio routing, approved Discord contacts, and final-reply readback are
-documented in the [user manual](docs/USER_MANUAL.md).
+The [manual](docs/USER_MANUAL.md) covers Windows commands, Home/Away audio, Discord contacts and readback. With Agent Orchestrator installed, open [Workspace](docs/USER_MANUAL.md#orchestrator-workspace) for tasks, runs, memory and [skills](docs/USER_MANUAL.md#choose-skills-for-one-task).
 
-With Agent Orchestrator installed, open **Workspace** in the control panel to
-review runs, tasks and project memory. See [Workspace setup](docs/USER_MANUAL.md#orchestrator-workspace)
-and [how to choose skills for a task](docs/USER_MANUAL.md#choose-skills-for-one-task).
-
-See [Collaborator features](COLLABORATOR_FEATURES.md) for the original-versus-fork
-comparison and [the current handoff](CLAUDE_HANDOFF.md) for implementation status and
-remaining live tests. Codex and Claude Code share the guidance in
-[AGENTS.md](AGENTS.md) and the [collaboration workflow](docs/AI_ORCHESTRATION.md).
+See [fork features](COLLABORATOR_FEATURES.md), [handoff](CLAUDE_HANDOFF.md), [agent instructions](AGENTS.md) and [collaboration](docs/AI_ORCHESTRATION.md).
 
 ## Download
 
-The links below are **upstream releases**, not builds of this customized working
-tree. Do not replace your working fork assuming its additions are included.
+[Upstream releases](https://github.com/OpenWhispr/openwhispr/releases/latest) for macOS, Windows and Linux omit this `Blast3d/OpenWhispr-Blast3d` checkout’s customizations. Keep the fork separate.
 
-| Platform              | Download                                                                                                                                                                                                                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS (Apple Silicon) | [`.dmg`](https://github.com/OpenWhispr/openwhispr/releases/latest)                                                                                                                                                                                                                        |
-| macOS (Intel) \*      | [`.dmg`](https://github.com/OpenWhispr/openwhispr/releases/latest)                                                                                                                                                                                                                        |
-| Windows               | [`.exe`](https://github.com/OpenWhispr/openwhispr/releases/latest)                                                                                                                                                                                                                        |
-| Linux                 | [`.AppImage`](https://github.com/OpenWhispr/openwhispr/releases/latest) / [`.deb`](https://github.com/OpenWhispr/openwhispr/releases/latest) / [`.rpm`](https://github.com/OpenWhispr/openwhispr/releases/latest) / [`.tar.gz`](https://github.com/OpenWhispr/openwhispr/releases/latest) |
-
-\* On Intel Macs, live speaker identification and voice fingerprinting are unavailable: they depend on ONNX Runtime, which [stopped shipping macOS x86_64 binaries in 1.24](https://github.com/microsoft/onnxruntime/releases/tag/v1.24.1). Meetings still record and transcribe normally, and notes search falls back to keyword matching instead of semantic search.
+Intel Macs support recording, transcription and keyword search. [ONNX 1.24 dropped x86_64](https://github.com/microsoft/onnxruntime/releases/tag/v1.24.1), limiting live identification, voice fingerprints and semantic search.
 
 ## Features
 
-- **Voice dictation** — global hotkey to dictate into any app with automatic pasting
-- **Dictation translation** — dedicated hotkey to dictate in one language and paste the text in another
-- **AI agent** — talk to GPT-5, Claude, Gemini, Groq, Tinfoil, OpenRouter, or local models with a named voice assistant
-- **Voice Assistant hotkey** — dedicated hotkey that sends what you say straight to your AI assistant as a command, no wake word needed and no cleanup pass; highlighted text is edited in place. With auto-paste enabled, answers paste at a focused text cursor or stream into a floating panel and copy to the clipboard when no writable cursor is available. You can also opt in to sending a screenshot of your current screen as context
-- **Meeting transcription** — auto-detect Zoom, Teams, and FaceTime calls with live speaker diarization, voice fingerprinting, and Google, Microsoft, or Apple Calendar integration
-- **Local speaker diarization** — on-device speaker labelling with voice fingerprint recognition across meetings, no cloud required
-- **Notes** — create, organize, and search notes with folders, semantic search, cloud sync, and AI actions
-- **Team spaces & sharing** — free for signed-in users; share notes on the web with link, domain, or invite-only visibility, and collaborate in team spaces with roles, invitations, and server-enforced membership
-- **Audio import** — transcribe existing audio and video: drag in files, batch-upload, or paste a YouTube/audio URL, with optional speaker detection
-- **Local or cloud — your choice** — all core features (transcription, AI reasoning, speaker diarization, semantic search) work with local models or cloud providers — including GPU-accelerated local Whisper on Metal, CUDA, and Vulkan (AMD/Intel)
-- **Enterprise controls** — enforce organization policy, company SSO and SCIM, and centrally managed Amazon Bedrock or Azure OpenAI access without distributing cloud keys
-- **Public API & MCP** — manage notes and transcriptions programmatically or connect your AI assistant via the [MCP server](https://docs.openwhispr.com/integrations/mcp)
+Dictate, translate, paste, call a named assistant, transcribe meetings, identify speakers, import files or URLs and search or share notes. Local inference supports GPU acceleration. Enterprise options include SSO, SCIM, Bedrock and Azure OpenAI.
 
 ## Quick start
 
-For this Windows fork, use the [checkout and launch instructions](docs/USER_MANUAL.md#start-and-use-dictation).
-The example below clones the upstream project.
+[Windows fork setup](docs/USER_MANUAL.md#start-and-use-dictation). Upstream requires Node.js 24+.
 
 ```bash
 git clone https://github.com/OpenWhispr/openwhispr.git
@@ -85,21 +56,9 @@ npm install
 npm run dev
 ```
 
-Requires Node.js 24+. See the [full documentation](https://docs.openwhispr.com/quickstart) for setup guides, platform-specific instructions, and build details.
-
 ## Documentation
 
-Visit **[docs.openwhispr.com](https://docs.openwhispr.com)** for:
-
-- [Getting started](https://docs.openwhispr.com/quickstart)
-- [Platform guides](https://docs.openwhispr.com/platform/macos) (macOS, Windows, Linux)
-- [API reference](https://docs.openwhispr.com/api/overview)
-- [MCP server setup](https://docs.openwhispr.com/integrations/mcp)
-- [Troubleshooting](https://docs.openwhispr.com/troubleshooting)
-
-Repo examples:
-
-- [Custom ASR shim](examples/custom-asr-shim/) for Self-Hosted transcription against non-OpenAI-compatible ASR APIs
+[Docs](https://docs.openwhispr.com) · [Quickstart](https://docs.openwhispr.com/quickstart) · [Platforms](https://docs.openwhispr.com/platform/macos) · [API](https://docs.openwhispr.com/api/overview) · [MCP](https://docs.openwhispr.com/integrations/mcp) · [Troubleshooting](https://docs.openwhispr.com/troubleshooting) · [Custom ASR](examples/custom-asr-shim/)
 
 ## Tech stack
 
@@ -125,7 +84,7 @@ React 19, TypeScript, Tailwind CSS v4, Electron 41, better-sqlite3, whisper.cpp,
 
 ## Contributing
 
-We welcome contributions. Fork the repo, create a feature branch, and open a pull request. See the [contributing guide](https://docs.openwhispr.com/contributing) for development setup and guidelines.
+Fork, feature branch, pull request. [Contributing guide](https://docs.openwhispr.com/contributing).
 
 ## License
 
@@ -133,13 +92,4 @@ We welcome contributions. Fork the repo, create a feature branch, and open a pul
 
 ## Acknowledgments
 
-- **[OpenAI Whisper](https://github.com/openai/whisper)** — speech recognition model powering local and cloud transcription
-- **[whisper.cpp](https://github.com/ggerganov/whisper.cpp)** — high-performance C++ implementation for local processing
-- **[NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)** — fast multilingual ASR model
-- **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** — cross-platform ONNX runtime for Parakeet inference
-- **[Hugging Face](https://huggingface.co/)** — model hub hosting Whisper, Parakeet, and embedding model weights
-- **[llama.cpp](https://github.com/ggerganov/llama.cpp)** — local LLM inference for AI text processing
-- **[Electron](https://www.electronjs.org/)** — cross-platform desktop framework
-- **[React](https://react.dev/)** — UI component library
-- **[shadcn/ui](https://ui.shadcn.com/)** — accessible components built on Radix primitives
-- **[Neon](https://console.neon.tech/app/?promo=openwhispr)** — serverless Postgres powering OpenWhispr Cloud
+[OpenAI Whisper](https://github.com/openai/whisper), [whisper.cpp](https://github.com/ggerganov/whisper.cpp), [NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [Hugging Face](https://huggingface.co/), [llama.cpp](https://github.com/ggerganov/llama.cpp), [Electron](https://www.electronjs.org/), [React](https://react.dev/), [shadcn/ui](https://ui.shadcn.com/), [Neon](https://console.neon.tech/app/?promo=openwhispr).

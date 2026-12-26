@@ -1,4 +1,5 @@
 const dockedViewports = new WeakMap();
+const desktopBounds = new WeakMap();
 
 function nativeContentSize(win) {
   const size = win.getContentSize();
@@ -18,17 +19,39 @@ function controlPanelContentSize(win) {
 }
 
 function clearDockedViewport(win) {
-  if (!dockedViewports.delete(win)) return;
-  if (!win.isDestroyed() && !win.webContents.isDestroyed())
-    win.webContents.disableDeviceEmulation();
+  const bounds = desktopBounds.get(win);
+  desktopBounds.delete(win);
+  const emulated = dockedViewports.delete(win);
+  if (win.isDestroyed()) return;
+  if (emulated && !win.webContents.isDestroyed()) win.webContents.disableDeviceEmulation();
+  if (bounds) win.setBounds(bounds);
 }
 
-function setDockedViewport(win, size) {
+function setDockedViewport(win, size, nativePixels = false) {
   if (!size || (win.isVisible() && !win.isMinimized())) {
     clearDockedViewport(win);
     return;
   }
-  const [width, height] = nativeContentSize(win);
+  let [width, height] = nativeContentSize(win);
+  // A 1200x800 compositor cannot capture a taller editor at 1:1 even with
+  // emulation. Borrow a larger backing surface only while fully in the tray.
+  // A minimized window must retain its normal bounds for the OS to restore.
+  if (
+    nativePixels &&
+    !win.isVisible() &&
+    !win.isMinimized() &&
+    !win.isMaximized?.() &&
+    !win.isFullScreen?.() &&
+    win.isResizable?.() &&
+    (width < size.width || height < size.height)
+  ) {
+    if (!desktopBounds.has(win)) desktopBounds.set(win, win.getBounds());
+    const last = dockedViewports.get(win);
+    if (last?.width !== size.width || last.height !== size.height) {
+      win.setContentSize(size.width, size.height);
+      [width, height] = nativeContentSize(win);
+    }
+  }
   const scale = Math.min(1, width / size.width, height / size.height);
   if (scale <= 0) return;
   const last = dockedViewports.get(win);

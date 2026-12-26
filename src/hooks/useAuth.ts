@@ -28,6 +28,10 @@ import {
 import logger from "../utils/logger";
 import { useSettingsStore } from "../stores/settingsStore";
 import { usePolicyStore } from "../stores/policyStore";
+import {
+  refreshManagedEnterpriseIdentity as refreshWorkspaceIdentity,
+  useWorkspaceStore,
+} from "../stores/workspaceStore";
 import { useEnterpriseIdentityStore } from "../stores/enterpriseIdentityStore";
 import { useLeaderboardParticipationStore } from "../stores/leaderboardParticipationStore";
 
@@ -39,16 +43,10 @@ const useStaticSession = () => ({
 });
 
 async function loadAccountDependencies() {
-  const [
-    { syncService },
-    { invalidateSpaceRoster },
-    { resetForAccountChange },
-    { useWorkspaceStore },
-  ] = await Promise.all([
+  const [{ syncService }, { invalidateSpaceRoster }, { resetForAccountChange }] = await Promise.all([
     import("../services/SyncService.js"),
     import("../lib/spaceRosterCache"),
     import("../stores/noteStore"),
-    import("../stores/workspaceStore"),
   ]);
 
   const resetRendererCaches = () => {
@@ -60,13 +58,11 @@ async function loadAccountDependencies() {
 }
 
 async function refreshManagedEnterpriseIdentity(accountId: string, authGeneration: number) {
-  const { refreshManagedEnterpriseIdentity: refresh, useWorkspaceStore } =
-    await import("../stores/workspaceStore");
   // A newly authenticated employee has no active workspace cached yet. Load
   // memberships first so a single SCIM-provisioned Enterprise workspace is
   // selected and its managed provider config resolves without opening Settings.
   await useWorkspaceStore.getState().refresh();
-  refresh(accountId, authGeneration);
+  refreshWorkspaceIdentity(accountId, authGeneration);
 }
 
 export function useAuth() {

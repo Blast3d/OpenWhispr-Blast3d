@@ -21,6 +21,7 @@ function harness(start = async () => false) {
     alwaysListeningRestartGenerationRef: { current: 0 },
     appServicesShuttingDownRef: ref(),
     handsFreePausedRef: ref(),
+    ringingCallRef: ref(),
     alwaysListeningOutputInFlightRef: ref(),
     responseReadbackWaitingRef: ref(),
     startLockRef: ref(),
@@ -33,7 +34,8 @@ function harness(start = async () => false) {
     READBACK_INTERRUPT_REARM_DELAY_MS: 150,
     ALWAYS_LISTENING_RESTART_DELAY_MS: 900,
     logger: { info() {}, warn() {} },
-    setTimeout(fn) {
+    setTimeout(fn, delay) {
+      context.delay = delay;
       const id = ++nextId;
       timers.set(id, fn);
       return id;
@@ -71,6 +73,20 @@ function harness(start = async () => false) {
     },
   };
 }
+
+test("ringing holds automatic starts and a completed question reopens the mic promptly", async () => {
+  const h = harness(async () => true);
+  h.context.ringingCallRef.current = "project";
+  h.context.schedule("idle");
+  assert.equal(h.timers.size, 0);
+  h.context.ringingCallRef.current = null;
+  h.context.schedule("completion-reply");
+  assert.equal(h.context.delay, 150);
+  await h.tick();
+  assert.equal(h.attempts(), 1);
+  h.context.schedule("idle");
+  assert.equal(h.context.delay, 900);
+});
 
 test("a false startup result retries and recovers without a hotkey", async () => {
   let ready = false;

@@ -102,7 +102,7 @@ test("watcher opens sources read-only, skips history and follows complete append
   assert.ok(modes.every((mode) => mode === "r"));
 });
 
-test("Claude speaks its first acknowledgment before tools while progress remains in activity", (t) => {
+test("Claude speaks its first acknowledgment before tools while routine activity stays silent", (t) => {
   const f = fixture(t);
   f.watcher.readFile(f.resolved);
   const request = record([], {
@@ -134,6 +134,44 @@ test("Claude speaks its first acknowledgment before tools while progress remains
   assert.equal(f.acknowledgments[0].text, "I'll check your settings.");
   assert.equal(f.acknowledgments[0].responseType, "acknowledgment");
   assert.ok(f.activity.snapshot().entries.some(({ text }) => text === "Reading more files."));
+});
+
+test("Claude confirms each update with a tool in the same message and never reads the tool", (t) => {
+  const f = fixture(t);
+  f.watcher.readFile(f.resolved);
+  const append = (...entries) => {
+    fs.appendFileSync(f.file, entries.map(line).join(""));
+    f.watcher.readFile(f.resolved);
+  };
+  const part = (id, content, stop_reason = null) =>
+    record([], { message: { id, role: "assistant", content, stop_reason } });
+  const prose = (text) => ({ type: "text", text });
+  const tool = (id) => ({ type: "tool_use", name: "Read", id });
+  const result = record([], {
+    type: "user", message: { role: "user", content: [
+      { type: "tool_result", tool_use_id: "one", content: "The preview is ready." },
+    ] },
+  });
+  append(
+    record([], { type: "user", message: { role: "user", content: "Check my settings." } }),
+    part("first", [prose("I'll check your settings."), tool("one")]), result,
+    part("second", [{ type: "thinking", thinking: "The preview is ready." },
+      prose("I updated src/app.js."), prose("Your settings are saved.")])
+  );
+  assert.equal(f.acknowledgments.length, 1);
+  const confirm = part("second", [tool("two")], "tool_use");
+  append(confirm, confirm, part("second", [tool("three")]));
+  append(
+    part("third", [prose("Your settings are saved."), tool("four")]),
+    part("unconfirmed", [prose("The account is missing.")]),
+    part("different", [tool("five")]),
+    part("last", [prose("Your microphone is connected.")], "end_turn"),
+    part("late", [prose("The preview is ready."), tool("six")])
+  );
+  assert.deepEqual(f.acknowledgments.map(({ text }) => text), [
+    "I'll check your settings.", "Your settings are saved.",
+  ]);
+  assert.match(f.acknowledgments[1].sourceEventId, /^progress:claude-code:/);
 });
 
 test("Claude final-only replies and internal sessions have no separate acknowledgment", (t) => {

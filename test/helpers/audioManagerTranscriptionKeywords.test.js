@@ -77,6 +77,32 @@ test("the custom dictionary rides gpt-transcribe's keywords[] channel, legacy mo
     }
   );
 
+  await t.test("only Home voice captures hint the wake word once, without suggesting commands", async () => {
+    const requests = captureRequests(t);
+    const run = async (audioProfile, options = {}, commands = true) => {
+      setSettings({
+        useLocalWhisper: false,
+        allowLocalFallback: false,
+        cloudTranscriptionProvider: "openai",
+        handsFreeSpokenCommands: commands,
+        audioProfile,
+      });
+      await manager("gpt-transcribe", {
+        desktopVoiceCapture: { id: "voice" },
+        ...options,
+      }).processWithOpenAIAPI(audioBlob);
+      return requests.at(-1).keywords;
+    };
+    const words = ["OpenWhispr", "Gizmo Labs"];
+    assert.deepEqual(await run("home"), [...words, "Clanker"]);
+    assert.deepEqual(await run("home", { getCustomDictionaryPrompt: () => "CLANKER" }), ["CLANKER"]);
+    assert.deepEqual(await run("home", { desktopVoiceCapture: null }), words);
+    assert.deepEqual(await run("home", { translationRequested: true }), words);
+    assert.deepEqual(await run("home", { voiceAgentRequested: true }), words);
+    assert.deepEqual(await run("away"), words);
+    assert.deepEqual(await run("home", {}, false), words);
+  });
+
   await t.test("gpt-4o-mini-transcribe keeps the comma-joined prompt", async () => {
     const requests = captureRequests(t);
     await manager("gpt-4o-mini-transcribe").processWithOpenAIAPI(audioBlob, {});

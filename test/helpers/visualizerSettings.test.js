@@ -26,6 +26,10 @@ test("all visualizer controls survive a separate process and a fresh store", (t)
     response: 20,
     spikes: 0,
     size: 125,
+    workerSize: 140,
+    workerSpeed: 45,
+    workerLiquid: 120,
+    workerFlow: 90,
     motion: false,
     spotify: false,
     spotifyStyle: "prism",
@@ -52,6 +56,30 @@ test("all visualizer controls survive a separate process and a fresh store", (t)
   const snapshot = store.snapshot();
   snapshot.flow = 20;
   assert.equal(store.snapshot().flow, 150);
+});
+
+test("worker controls default on older files and validate both endpoints independently", (t) => {
+  const { file } = fixture(t);
+  const VisualizerSettings = require(modulePath);
+  fs.writeFileSync(file, JSON.stringify({ flow: 50, size: 70 }));
+  const store = new VisualizerSettings(file);
+  for (const [id, min, max] of [
+    ["workerSize", 50, 150],
+    ["workerSpeed", 15, 180],
+    ["workerLiquid", 20, 160],
+    ["workerFlow", 20, 180],
+  ]) {
+    assert.equal(store.snapshot()[id], 100);
+    assert.equal(store.update({ [id]: min })[id], min);
+    assert.equal(store.update({ [id]: max })[id], max);
+    for (const invalid of [min - 1, max + 1, NaN, Infinity, "100", false, null]) {
+      assert.equal(store.update({ [id]: invalid })[id], max);
+    }
+  }
+  const saved = new VisualizerSettings(file).snapshot();
+  assert.equal(saved.flow, 50);
+  assert.equal(saved.size, 70);
+  assert.deepEqual(saved, store.snapshot());
 });
 
 test("malformed fields preserve valid independent values and current settings", (t) => {

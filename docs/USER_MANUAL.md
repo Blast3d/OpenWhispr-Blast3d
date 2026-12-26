@@ -1,1141 +1,746 @@
 # OpenWhispr fork user manual
 
-This guide covers the Windows hands-free workflow in `Blast3d/OpenWhispr-Blast3d`.
-The [fork inventory](../COLLABORATOR_FEATURES.md) identifies additions that
-upstream installers may lack. For optional Away calls and Busy delivery, see
-[completion notifications](COMPLETION_NOTIFICATIONS.md).
+Windows hands-free guide for `Blast3d/OpenWhispr-Blast3d`. Upstream installers
+may lack [fork additions](../COLLABORATOR_FEATURES.md). For optional calls and
+Busy delivery, see [completion notifications](COMPLETION_NOTIFICATIONS.md).
+
+## Find what you need
+
+- [Start dictating](#start-and-use-dictation) · [Models and voices](#choose-speech-cleanup-and-readback-models) · [History](#browse-older-dictations) · [Record the terminal](#record-the-development-terminal)
+- [Spoken commands](#spoken-commands) · [Windows desktop control](#control-the-active-windows-app-by-voice) · [Recipient and safety](#voice-recipient-and-capture-safety-status) · [Answer Codex](#answer-a-pending-codex-question)
+- [Home and Away](#home-and-away-audio) · [Discord contacts](#set-up-discord-contacts-and-messaging) · [Readback](#read-agent-replies-and-discord-messages)
+- [Mission Control](#mission-control) · [Orchestrator](#orchestrator-workspace) · [Task skills](#choose-skills-for-one-task)
+- [Spotify](#control-spotify-desktop-by-voice) · [Visualizer dashboards](#open-dashboards-from-the-voice-visualizer) · [VR](#use-the-separate-vr-prototype) · [Meetings](#record-meetings-and-save-a-text-document)
+- [Quit](#stop-the-app-completely) · [Troubleshooting](#recovery-and-troubleshooting) · [Privacy and updates](#private-data-and-safe-updates)
 
 ## Mission Control
 
 Start OpenWhispr. In VS Code run **OpenWhispr: Open Control Panel** and open
-**Mission Control**. To keep it on a second monitor, select only the Control Panel tab,
-click **Float Control Panel in New Window** in its title bar and drag the
-window to the other display. Snap or maximize it there. Use **Dock Control
-Panel in Main Window** to return it. Keep the desktop panel minimized or in
-the tray and use **Fill pane** so Mission Control adapts to the floating window.
-Both windows use the same running session. [More about the extension](../tools/vscode-voice-visualizer/README.md#keep-mission-control-on-a-second-monitor).
+**Mission Control**. For a [second display](../tools/vscode-voice-visualizer/README.md#keep-mission-control-on-a-second-monitor),
+select only the panel tab, click **Float Control Panel in New Window**, then
+drag or maximize there. Use **Fill pane** and close the desktop panel to the
+tray for sharper rendering. Both share a session. Return with
+**Dock Control Panel in Main Window**.
 
-Choose a run at the top. **Latest run** follows new activity. Opening Workshop
-pins the current run to keep a new run from replacing a proposal in progress.
-You can switch back to **Latest run** after leaving Workshop. The active
-project, run lead, detected foreground app and voice target are separate.
-Check the target before dictating if the panel warns about a mismatch.
+**Latest run** follows activity. Workshop, Goals, Workflows,
+Prompts and Run controls pin the run to protect reviews. Resume Latest after
+leaving. Project, lead, foreground app and voice target can differ. Check a
+mismatch before dictating.
 
-- **Overview** shows workers, pending questions, project status, allowance
-  and Brain records. Select a worker to inspect it. Use **Edit layout** to
-  rearrange, resize, dock or hide panels and save a named layout. Click a
-  dashboard shortcut for details. Use the search button or Ctrl+K inside the
-  panel to find tasks, memories, notes, transcripts, settings and pages.
-- **Workshop** lets you add proposals, score effort and risk, vote, and
-  arrange a simple mockup. Review the displayed prompt and Chat destination
-  before requesting an AI idea. It includes the topic, project and existing
-  idea titles. To compare another provider, change Chat settings and reopen
-  Workshop. Choose a winner, edit the brief and acceptance criteria, confirm
-  your review and select **Create task draft**. Drafts stay local to the
-  project. Copy a brief into a worker request when ready to assign work.
-- **Routines** saves a named sequence of up to eight available steps. For
-  example, choose a run, apply a saved layout, check allowance and read
-  blockers. The last navigation step determines which page opens. Try the
-  routine with its play button before calling it by voice.
-- **Briefing** shows recent changes and unresolved issues. **Mark caught up**
-  sets a separate starting point for each run. **Read aloud** uses local
-  speech when spoken feedback is available.
-- **Memory** plays back a timeline. A newer source timestamp suggests a
-  review. It cannot establish whether the advice has changed. **Compare
-  locally** looks for recurring topics across approved OpenWhispr and
-  Orchestrator records. It does not save new links. Compare results for
-  tasks with and without supplied memories as observations, not proof that
-  memory caused a difference.
-- **Team** shows project scorecards and a what-if forecast. Enter proposed
-  work weights to see the projected distribution. Saved team targets stay
-  unchanged. Missing cost or correction data stays unknown.
-- **Map** shows recorded task dependencies. Add local annotations to explain
-  missing relationships. These annotations leave the scheduler unchanged.
+- **Overview** shows workers, questions, project, allowance and Brain records.
+  Select workers for details. **Edit layout** moves, resizes, docks or hides
+  panels and saves layouts. Ctrl+K searches tasks, memories, notes,
+  transcripts, settings and pages.
+- **Run controls** includes Conversation, Review, Worker details, Readiness and
+  Settings. **Awaiting review** on Overview opens Review. Use **Workspace tools**
+  or Ctrl+K for other pages.
+- **Workshop** adds ideas, risk/effort ratings, votes and mockups. Check the
+  prompt and Chat destination before requesting ideas. The request includes
+  topic, project and existing titles. Local Chat offers installed models under
+  **Workshop model** for this visit. Change Chat and reopen to switch providers.
+  **Worker votes** shows recorded ballots. Four workers can each back two distinct
+  ideas. Lead and personal votes count separately. **Sort by score** uses
+  2 × impact + votes − effort − risk. Choose the winner, edit brief and acceptance
+  criteria, confirm review and **Create task draft** locally. **Track as goal**
+  creates a testable claim. **Prepare prompt** opens Prompts with the idea or brief.
+- **Goals** → **Attach result** records source and Pass/Fail. Latest active
+  evidence for current wording determines support. **Retract** preserves history.
+  Editing or **Request check** requires fresh evidence. Review the check draft.
+- **Workflows** offers **Project delivery**, **Resolve blockers** and saved
+  custom steps. Open a view or prepare a reviewed prompt, then record Done,
+  Blocked or Skip and optional notes. Timing includes time away. Untimed attempts
+  stay unknown. Skips stay unfinished and outside success rates. New passes
+  retain earlier outcomes.
+- **Prompts** keeps per-run drafts during the panel session. Pin a view for
+  in-panel Chat. **Add run summary** inserts objective and counts. Map can add
+  the first 25 tasks with dependencies. Check text and model. On Windows
+  **Find editor windows** lists VS Code or Cursor targets. Verify the chat.
+  Title, process or composer changes can block delivery.
+  Paste-only settings apply. Inspect uncertain submissions. Switching runs clears
+  pin and approval.
+- **Routines** chains up to eight available steps, such as selecting a run,
+  applying layout and checking blockers. Last navigation wins. Test with Play.
+- **Briefing** → **Mark caught up** sets a per-run baseline. **Read aloud**
+  needs spoken feedback.
+- **Memory** shows a timeline. Newer sources warrant review. **Compare locally**
+  finds recurring topics across approved OpenWhispr/Orchestrator records without
+  saving links. Outcome differences alone cannot establish memory's effect.
+- **Team** forecasts accepted shares from proposed weights without changing
+  targets. Missing costs/corrections remain unknown.
+- **Map** displays recorded dependencies. Local annotations leave scheduling unchanged.
 
 ### Voice commands for Mission Control
 
-Keep the control panel open and Hands Free listening. Use the full command.
+Keep the panel open and Hands Free listening.
 
 | Say | Result |
-| --- | --- |
-| `Clanker open mission control` or `Clanker open workshop` | Open the corresponding Mission Control tab. |
+|---|---|
+| `Clanker open mission control` or `Clanker open workshop` | Open that view. |
+| `Clanker open goals`, `Clanker open workflows`, `Clanker open prompts` or `Clanker focus the map` | Select a tab. |
+| `Clanker show me unproven goals` | Read goals needing proof. |
+| `Clanker run workflow Project delivery` | Open the next step by workflow name. |
+| `Clanker pin this prompt to the map` | Name a view or unique open editor project. |
+| `Clanker draft prompt Check the results` | Append text after the prefix. Ordinary dictation stays separate. |
+| `Clanker focus pinned window` | Focus the pinned view or composer. |
+| `Clanker review pinned prompt` | Check destination, model/paste action and text. |
+| `Clanker send pinned prompt` | Use once within a minute. Editing or leaving Prompts cancels it. |
 | `Clanker search workspace routing` | Search for “routing”. |
-| `Clanker run routine coding session` | Run your saved “Coding session” sequence. |
-| `Clanker what did I miss` | Open and read the briefing for the selected run. |
-| `Clanker give me the short version` | Read the opening two sentences, up to 60 words. |
-| `Clanker go back two sentences` | Rewind from the estimated speech position. |
-| `Clanker skip the code` | Replay the response without recognized Markdown code. |
-| `Clanker continue where you stopped` | Resume near the last estimated sentence. |
+| `Clanker run routine coding session` | Play a named routine. |
+| `Clanker what did I miss` | Read the selected briefing. |
+| `Clanker give me the short version` | Hear up to two opening sentences or 60 words. |
+| `Clanker go back two sentences` | Rewind approximately. |
+| `Clanker skip the code` | Replay without recognized Markdown code. |
+| `Clanker continue where you stopped` | Resume near the estimated sentence. |
 
-The last four commands require an eligible agent response and enabled
-readback and spoken feedback. The position is estimated from playback timing.
+The last four require an eligible response, agent readback and spoken feedback.
 
 ## Orchestrator workspace
 
-Open **Workspace** in the control-panel sidebar. If the app is already open,
-use that window to keep the same profile and dictation session.
-In narrow panels, select the current page name to switch pages. Escape closes
-the menu. To find a memory, open **Memory**, choose the project and search
-from **Overview**. Choose **Relationships** (**Map** in compact mode) to see
-approved connections. Open **Review suggestions** to inspect proposed links.
-When background scans are enabled, eligible pairs from that project can be
-sent to JEV for a paid review. You can disable scans in the same panel.
+Reuse your running session. **Workspace** starts
+on **Tasks**. Orchestrator shortcuts open **Mission Control > Run controls**.
+The separate launcher opens the browser viewer. In narrow panels use the page
+name menu and Escape.
 
-The Windows checkout also includes [Open Workspace.cmd](<../Open Workspace.cmd>).
-This launcher defaults to the staging profile and uses the built renderer.
-Run `npm.cmd run build:renderer` from the prepared checkout if
-`src/dist/index.html` is missing or out of date.
+[Open Workspace.cmd](<../Open Workspace.cmd>) defaults to staging. If
+`src/dist/index.html` is outdated or missing, run `npm.cmd run build:renderer`.
+First visit starts or reuses the service. If it fails, check
+`%USERPROFILE%\Documents\Agent-Orchestrator` or `OPENWHISPR_RELAY_ORCHESTRATOR_ROOT`,
+then **Retry**.
 
-The first visit starts or reuses the local Agent Orchestrator service.
-If the page fails to open, check that Agent Orchestrator is installed under
-`%USERPROFILE%\Documents\Agent-Orchestrator` or that
-`OPENWHISPR_RELAY_ORCHESTRATOR_ROOT` points to its folder. Choose **Retry**.
-
-- **Orchestrator** shows active runs. Expand **Run settings** to change the lead
-  or automatic startup. **Lead for new runs** selects ASTRA, Sol,
-  Claude, Neon or Carbon. **Automatic orchestration** controls whether substantial
-  work can start a run automatically. Switching it off leaves existing runs
-  and manual starts available.
-- **Tasks** opens the review inbox. **Memory** opens Brain search and review
-  for a project. **Usage** shows provider activity and allowance.
+- **Run controls > Settings** → **Lead for new runs** selects ASTRA, Sol, Claude,
+  Neon or Carbon. Disabling **Automatic orchestration** preserves current and
+  manual runs.
+- **Tasks** opens review. **Usage** shows allowance/activity. In **Memory**, select
+  a project, search Overview and inspect **Relationships** (compact **Map**) or
+  **Review suggestions**. Disable background scans there to avoid billed JEV
+  review of eligible pairs.
 - **More** opens Contributions, Experiments, System map, Skill packs, Jev and
-  Team mix. **Team mix** sets the target shares of accepted work and the
-  worker model tiers. Choosing a Google worker tier leaves the lead unchanged.
+  Team mix. Set work shares and worker tiers there. Google worker tier leaves
+  leadership unchanged.
 
-The optional voice target uses a separate gateway. From the Agent Orchestrator
-folder, run `python orchestrator.py voice serve --worker codex`, substituting
-`neon` or `carbon` for a specific Gemini worker. Then say **Clanker switch to
-orchestrator**. In Antigravity, the workspace MCP connection can also check
-the desktop app, read a note you identify or save a note you request.
+For optional dictation, run `python orchestrator.py voice serve --worker codex`
+in Agent Orchestrator (or substitute `neon` or `carbon`), then say
+`Clanker switch to orchestrator`. Antigravity's workspace MCP can check the
+desktop app and read or save specified notes.
 
 ### Choose skills for one task
 
-1. Open **Workspace → More → Skill packs**, select the `openwhispr` project
-   and enter the task. The catalog lists skills allowed for that project.
-   A selection here leaves your editors' installed skills alone.
-2. Choose **Start manual plan** to work locally or **Ask JEV for a suggestion**.
-   JEV can make up to two billed requests, first to choose a pack and then to
-   suggest a skill. You decide what to include.
-3. Choose one to three skills. Use **Preview selection** to read the full
-   instructions. They must fit within 24 KiB including headings. Enter your
-   reviewer name and a note explaining why they fit (at least four words and
-   20–1,000 characters). Choose **Review and load**.
-4. Use **Copy loaded context** to give the instructions to a coding agent, or
-   choose a worker and press **Send once** to start a separate run with that
-   provider. Project recall may incur JEV charges. A worker on this page can
-   propose edits but has no tools to apply them. After reading the answer,
-   you can accept it and separately record whether the skills helped.
+**Mission Control → Workshop → Task tools** opens the filtered catalog.
+With spoken commands and the updated VS Code visualizer, say
+`Clanker open video skills`, `Clanker open Blender skills` or
+`Clanker open coding skills`. Filter by Video, 3D, Coding or All. Search tool
+names under **Tools for the lead** and **Optional connectors and workflows**.
+Check editor availability. Browsing is free.
 
-To use the voice gateway, start it and select the Orchestrator target as
-described above. Choose **Copy OpenWhispr request**. When the
+For repeatable work, load a reviewed plan.
+
+1. Open **Workspace → More → Skill packs**, select `openwhispr` and enter the
+   task. Project choices leave installed skills unchanged.
+2. **Start manual plan** locally or **Ask JEV for a suggestion** (up to two
+   billed requests for pack and skill).
+3. Choose 1–3 skills. **Preview selection** must fit 24 KiB including headings.
+   Enter reviewer name and reason (≥4 words, 20–1,000 characters).
+   **Review and load**.
+4. **Copy loaded context** for your coding agent, or **Send once** to start a
+   separate worker run. Recall may incur JEV charges. The worker can propose
+   edits only. Accept after review and rate usefulness separately.
+
+Alternatively start the gateway above. **Copy OpenWhispr request**, verify
 [recipient status](#voice-recipient-and-capture-safety-status) shows
-**New request → Orchestrator**, expand **Use a reviewed skill plan** above the
-workspace, paste the whole request and choose **Send reviewed plan**. The
-gateway uses its configured worker. The admission ID confirms receipt. A
-repeat submission of the same plan uses the same request ID. **Send once**
-on the Skill packs page uses a separate route, so choose only one.
-If the task or catalog changed, create and review a fresh plan. See
-`docs/skill-packs.md` in Agent Orchestrator for the command-line workflow.
-
-## Find what you need
-
-- [Orchestrator workspace](#orchestrator-workspace)
-- [Choose skills for one task](#choose-skills-for-one-task)
-- [Browse older dictations](#browse-older-dictations)
-- [Voice recipient and capture safety status](#voice-recipient-and-capture-safety-status)
-- [Start and use dictation](#start-and-use-dictation)
-- [Record the development terminal](#record-the-development-terminal)
-- [Choose speech, cleanup, and readback models](#choose-speech-cleanup-and-readback-models)
-- [Spoken commands](#spoken-commands)
-- [Home and Away audio](#home-and-away-audio)
-- [Set up Discord contacts and messaging](#set-up-discord-contacts-and-messaging)
-- [Read agent replies and Discord messages](#read-agent-replies-and-discord-messages)
-- [Open dashboards from the Voice Visualizer](#open-dashboards-from-the-voice-visualizer)
-- [Use the separate VR prototype](#use-the-separate-vr-prototype)
-- [Record meetings and save a text document](#record-meetings-and-save-a-text-document)
-- [Stop the app completely](#stop-the-app-completely)
-- [Recovery and troubleshooting](#recovery-and-troubleshooting)
-- [Private data and safe updates](#private-data-and-safe-updates)
+**New request → Orchestrator**, expand **Use a reviewed skill plan**, paste the
+whole request and **Send reviewed plan**. Resubmitting to the configured
+worker with the same plan reuses its request ID. **Choose only one route** because Send once
+is separate. Review afresh after catalog or task changes. See Orchestrator
+`docs/skill-packs.md` for CLI use.
 
 ## Browse older dictations
 
-The October 9, 2026 source update adds **Search dictation text**, **Date range**,
-**Load older results**, and **Newest results** to History. Search matches literal
-text, including `%` and `_`; it searches saved dictations beyond the visible page.
-The existing discarded-recording toggle combines with these filters. Deleted
-dictations remain excluded.
+In History combine **Search dictation text** (literal, including `%` and `_`),
+discarded recordings and **Date range**. Today and Last 7 days use local days
+including today. All dates clears the range. Deleted rows stay excluded.
 
-Each page contains at most 50 results, ordered by timestamp and ID. Continue
-loading older pages past 500 results: the screen keeps a window of at most 500
-rows and shows a notice when newer rows leave that window. **Newest results**
-returns to the first page with your current filters. Changing a filter starts
-again at the newest matching page. A page that finishes after a filter change
-cannot replace the newer results.
-
-**Today** uses the computer's local calendar day. **Last 7 days** includes today
-and the preceding six local calendar days. **All dates** removes the date filter.
-These filters affect browsing; they do not change retention or saved audio.
+**Load older results** pages through all matches by timestamp and ID, 50 at a
+time. After 500 rows, newer entries roll off. **Newest results** or changing
+filters resets to the newest matching page. Browsing leaves retention unchanged.
 
 ## Voice recipient and capture safety status
 
-When Orchestrator is the send target, the status strip shows whether the next
-voice submission starts a new OpenWhispr request or answers the one pending
-question. An answer preview includes the question text, request ID and question
-ID. More than one question blocks voice submission; review the pending requests
-until one question remains. The recipient is checked again when submitting, so
-a preview is current information rather than a reservation of that question.
+The Orchestrator strip previews a new request or the pending question with
+text and request/question IDs. Multiple questions block voice submission.
+The gateway rechecks at submission. **Copy admission ID** appears on confirmed
+receipt only. Copying neither resends nor proves completion.
 
-After a matching successful gateway admission, **Copy admission ID** copies only
-that request ID. Admission means the gateway accepted the request; final replies
-arrive separately. Failed or uncertain admission responses expose no new copyable
-receipt. The receipt stays in this app session and does not resend a task.
+Capture shows time and memory remaining. The countdown never sends.
+At 30 minutes or 64 MiB follow [recovery](#a-recording-never-finishes-because-of-background-noise).
 
-Governed hands-free captures show their remaining safety time and memory in the
-status strip. The existing limits remain 30 minutes and 64 MiB. The countdown is
-separate from quiet-interval completion and does not trigger sending. At a safety
-pause, the recovery notice now identifies **Duration limit (30 minutes)** or
-**Memory limit (64 MiB)**. Read the recovery location or save-failure instructions,
-then use Retry or the dictation hotkey as directed. Captured audio is preserved
-through the existing recovery path and is not transcribed or sent by this pause.
+Under **Settings > Preferences > Audio profile**, **Check Home microphone** and
+**Check Away microphone** report prefix matches. Grant permission for hidden
+names or choose manually for multiple matches. Check actual sound separately.
 
-In **Settings > General > Audio profile**, **Check Home microphone** and **Check
-Away microphone** inspect the currently available input names. A check reports
-zero, one or multiple prefix matches, hidden names, or unavailable device access.
-Use the existing permission controls if names are hidden, and the microphone
-selector if matches are ambiguous. Use the Home/Away buttons to activate a
-profile. A name match does not verify audibility or an active Discord call.
-
-These additions are validated with automated database, state, capture and renderer
-fixtures. The normal voice app was not restarted for this update. Load the source
-through your usual development launch when you are ready; real microphone,
-spoken-command and audible-readback confirmation remain separate checks.
+**Away** changes routing only. **Check Away calls** inspects local readiness
+without calling. If settings live in **OpenWhispr Notifications**, finish
+dictation, **Quit to switch profiles**, launch Notifications and recheck Away.
+With the project trigger only explicitly submitted results dial. Call mode can play ordinary
+replies over existing calls.
 
 ## Start and use dictation
 
-1. Start your existing fork build. To run this checkout with logs visible in a
-   VS Code PowerShell terminal, use:
+1. Use your running app or start development in VS Code PowerShell.
 
    ```powershell
    Set-Location C:\Users\jacob\openwhispr
    npm.cmd run dev
    ```
 
-   Leave that terminal open. Startup scripts can build native helpers and download
-   required assets. Do not launch a second copy while another session is running.
+   Keep the terminal open. Preparation may build helpers and download assets.
+   Avoid duplicate sessions.
+2. Finish onboarding and permissions. Check **Settings > General**, audio profile
+   and microphone.
+3. Under **Hands free and Read back**, enable **Hands-free spoken commands**,
+   **Always listening** and **Spoken feedback**. Keep **Require Clanker before
+   trailing commands** on.
+4. In **Clipboard**, initially disable **Press send after spoken target paste**.
+   Enabling it presses Enter without another confirmation.
+5. Say `Clanker switch to notepad`. Wait for “Notepad is ready,” then dictate.
+   Headset mute or quiet completes transcription, cleanup and paste. Inspect
+   the draft. Unmute to continue.
 
-   The Windows Control Panel shows the project and the chat or app in focus at
-   startup. When the panel takes focus, it shows the focus detected before
-   OpenWhispr opened. With **Hands-free spoken commands** and **Spoken feedback**
-   enabled, the greeting reads both fields once per launch and uses the
-   selected readback voice. With **Automatic orchestration** on, OpenWhispr
-   also checks recent public technology feeds and asks Agent Orchestrator for
-   one coding idea, one app idea and one news topic. This uses one small Grok
-   request from the existing allowance. The request includes public titles,
-   publisher names and excerpts. It excludes your chats, focus details and
-   dictation. The ideas wait for a free audio turn. You can interrupt them
-   with the usual readback key.
+Startup shows project and earlier foreground app/chat. Commands plus spoken
+feedback announce both once using the selected voice. `Clanker where am I` checks
+the configured target, which may differ.
 
-   OpenWhispr saves the suggestions, source links and playback status in
-   `startup-ideas.json` in your local profile. For development, look in
-   `%APPDATA%\OpenWhispr-development`. If research is unavailable or a set
-   repeats an earlier idea, you still get the greeting and no recycled list.
+With **Automatic orchestration**, one small Grok allowance request uses public
+feed titles, publishers and excerpts, excluding chats, focus and dictation.
+Coding, app and news suggestions wait for free audio. Interrupt normally.
+`startup-ideas.json` stores suggestions, links and playback status locally.
+Unavailable or repeated suggestions leave the greeting alone.
 
-2. Open **Settings > General**. Choose the correct **Audio profile** and check
-   **Microphone**. Finish onboarding and microphone permissions if prompted.
-3. In **Hands free and Read back**, enable **Hands-free spoken commands** and
-   **Always listening**. Enable **Spoken feedback** for short confirmations.
-   Keep **Require Clanker before trailing commands** enabled.
-4. Start with **Press send after spoken target paste** turned off in the
-   **Clipboard** settings. This lets you inspect a draft before enabling Enter/send.
-5. On Windows, say `Clanker switch to notepad`. OpenWhispr brings the existing
-   Notepad window forward or launches Notepad if it is closed. Wait for
-   “Notepad is ready,” then dictate a short test.
-6. Mute your headset, or allow the normal quiet interval, to finish the utterance.
-   OpenWhispr transcribes, cleans up, and pastes it. With automatic send enabled,
-   it also presses Enter. Unmute to keep dictating.
-
-`Clanker where am I` reports the configured auto-send channel. An enabled
-auto-send channel can direct dictation to a different window from the one named
-in the greeting.
-
-Always-listening retries temporary failed starts. If it stays inactive, check the
-microphone, onboarding, and any safety-pause notice before using the normal
-dictation hotkey shown in your settings. Do not assume that key is always Windows;
-it is configurable.
+Always-listening retries temporary failures. Check microphone, onboarding and
+safety notices before using the configured dictation hotkey.
 
 ### Record the development terminal
 
-For a screen recording with filtered logs, quit the current app from its tray and
-stop its development runner before starting this command in the project terminal:
+Quit and stop the previous runner before launching.
 
 ```powershell
 npm.cmd run dev:record
 ```
 
-This runs the usual `dev` command with a display filter on both stdout and stderr.
-It shows recognized event names, log levels and audio byte/chunk counters. Other
-details and unrecognized output become placeholders. Addresses, ports, usernames,
-paths, credentials, clipboard previews and transcript text are not passed through.
-Free-form errors are hidden too; use the normal command or private logs to diagnose
-them. Ctrl+C stops this launcher's development process tree. Vite's interactive
-terminal shortcuts are unavailable in this mode.
+This filters stdout/stderr to recognized events, levels, audio counts and
+placeholders. Use private logs for errors. Ctrl+C stops this process tree.
+Vite shortcuts are unavailable. Use **Terminal: Clear**, frame just the terminal
+and demonstrate with sample data. Existing scrollback, returning prompt, titles,
+UI, speech and saved logs remain unfiltered.
 
-Before recording, use VS Code's **Terminal: Clear** command to remove old output and
-the initial shell prompt. The filter does not change existing scrollback, the shell
-prompt that returns after exit, VS Code titles/sidebar, app screens, spoken readback,
-or saved diagnostic logs. Frame the terminal area and use demonstration content in
-the app. A whole-window capture can still show your Windows username elsewhere.
-
-`npm.cmd run dev` starts Vite plus Electron with the development interface and live
-reload. `npm.cmd start` launches Electron against `src/dist`, which needs an existing
-renderer build. Both commands currently run native-helper and asset preparation.
-Starting through an agent does not itself filter any output.
+`npm.cmd run dev` runs Vite and Electron with reload. `npm.cmd start` needs built
+`src/dist`. Both prepare helpers/assets. Agent launches are unfiltered.
 
 ### Mouse button and headset mute
 
-The fork's Windows **Page Down / mouse Back button** behavior is context-dependent:
-
-- While recording: finish the active utterance through the normal cleanup/send
-  path. This is not a system-wide microphone mute.
-- While Piper is speaking: interrupt readback and re-arm dictation.
-- When idle: do not rely on it as a replacement for the normal dictation-start key.
-
-Your headset's hardware mute still supplies the usual quiet-to-send boundary.
-The new recording safety limit does not shorten or replace that quiet interval.
-A mouse remapped to a keyboard key by its vendor software may not emit the native
-Back-button event; test the actual button, not just the keyboard Page Down key.
+On Windows **Page Down or mouse Back** commits active dictation or interrupts
+Piper and re-arms listening. Start with your hotkey.
+Test the physical button because remapping can suppress Back. Hardware mute
+still provides the quiet boundary.
 
 ## Choose speech, cleanup, and readback models
 
-These are three separate jobs. Changing one does not automatically change the others.
+Select each independently after download.
 
-| Job            | What it does                                                            | Examples in this fork                      |
-| -------------- | ----------------------------------------------------------------------- | ------------------------------------------ |
-| Speech-to-text | Recognizes your microphone audio, including command words               | Whisper Large v3 Turbo, Parakeet, Nemotron |
-| Cleanup        | Edits recognized text for grammar, fillers, repetition, and readability | Gemma or Qwen through the local LLM server |
-| Readback       | Speaks confirmations and supported incoming replies                     | Piper or OpenAI for replies and alerts         |
+| Stage | Options |
+|---|---|
+| Recognition | Whisper Large v3 Turbo, Parakeet or Nemotron |
+| Cleanup | Local Gemma (preferred) or Qwen for fillers, grammar and repetition |
+| Readback | Piper or OpenAI |
 
-Gemma is the user's preferred cleanup model. Select the installed Gemma entry in
-the AI-model settings and separately confirm your speech-to-text selection.
-“Turbo” in the Whisper model list means a transcription model, not the cleanup LLM.
-Downloaded models do not become selected merely because the download finishes.
-
-GPU acceleration can help the supported transcription backend, but does not prove
-that every stage uses the GPU. First use or reloading an idle model can take longer
-than a warm run. Compare the same spoken passage and the status-strip timings.
-These local models do not automatically fine-tune themselves on your speech.
-
-Cleanup happens after recognition. It cannot reliably rescue a command keyword
-that the speech engine never recognized, because command handling starts from the
-recognized transcript. Check the raw preview when a command fails.
+Commands use raw recognition. Inspect raw text before adjusting cleanup.
+Compare identical speech and warm/cold timings. GPU use varies by stage.
+Local models don't automatically fine-tune.
 
 ### Choose a voice for replies and announcements on Windows
 
-Save your OpenAI API key, then open **Hands Free → Readback inbox → Voice for
-replies and announcements**. Choose **OpenAI (AI-generated)**. Say “Clanker
-where am I” to hear your target. This setting also covers the launch greeting,
-built-in command confirmations and main agent replies.
+Save your OpenAI API key. In **Hands Free → Readback inbox → Voice for replies
+and announcements**, choose **OpenAI (AI-generated)** and try `Clanker where am I`.
+OpenAI bills spoken text, including the greeting's app name, to your API
+balance. Marin covers Codex and announcements. Verified ASTRA requests a British
+accent. Claude uses Cedar and Antigravity uses Coral.
 
-OpenAI receives the spoken text, including the app named in the greeting.
-Usage comes out of your API balance. Marin reads Codex and general announcements.
-Verified ASTRA turns request a British English accent. Claude Code uses Cedar
-and Antigravity uses Coral. The Home or Away profile controls the output.
-
-Names in Discord contact announcements, helper replies and call audio stay
-on the local voice path. Piper also takes over when synthesis fails or the
-transcript differs from the requested words. Choose **Piper (local)** to keep
-all readback local.
+Discord contact names, helpers and call audio stay local. Piper handles synthesis
+failure or transcript mismatch. Select **Piper (local)** for fully local readback.
 
 ### Piper on another computer
 
-Piper runtime and voice weights are external assets, not guaranteed by cloning
-this repository. The current helper accepts `OPENWHISPR_PIPER_PATH` (executable)
-and `OPENWHISPR_PIPER_VOICE` (voice `.onnx`, with its matching configuration).
-Without overrides, it checks `resources/tts/piper/piper/piper.exe` and
-`resources/tts/piper/voices/en_US-lessac-high.onnx`.
+Install external executable and voice weights with matching configuration.
+Override `OPENWHISPR_PIPER_PATH` and `OPENWHISPR_PIPER_VOICE` or use
+`resources/tts/piper/piper/piper.exe` and `resources/tts/piper/voices/en_US-lessac-high.onnx`.
+`OPENWHISPR_PIPER_OUTPUT_DEVICE` supports custom routing. Named profiles supply
+their own output. Restart after changes. See [speechFeedback.js](../src/helpers/speechFeedback.js)
+and confirm audibility at the endpoint.
 
-An advanced custom route can use `OPENWHISPR_PIPER_OUTPUT_DEVICE`; named Home/Away
-profiles pass their own output selection. Keep configuration local and restart
-after environment changes. See [speechFeedback.js](../src/helpers/speechFeedback.js)
-for the maintained configuration contract. A moving playback meter alone does not
-prove the correct headset or remote endpoint can hear it.
+## Control the active Windows app by voice
+
+Enable spoken commands in **Hands Free**. If Away, **Switch to Home audio**.
+Choose **Desktop control → Enable for this session**.
+Bring the intended window forward. Start with numbers and confirm the badge.
+
+| Say | Action |
+|---|---|
+| `Clanker desktop show controls` | Number up to 100 visible controls for 20 seconds. |
+| `Clanker desktop click number two` | Use a visible number once. Refresh after window changes. |
+| `Clanker desktop point to Options` | Highlight a unique match. |
+| `Clanker desktop click Options` | Activate a control. |
+| `Clanker desktop focus Search` | Focus an accessible control. |
+| `Clanker desktop type hello into Search` | Fill an empty writable single-line box without Enter. |
+| `Clanker desktop scroll down` | Scroll down or say “scroll up”. Requires a complete scan. |
+| `Clanker desktop click Options then click General` | Chain up to four steps in one window. Numbers first, typing last. |
+| `Clanker desktop hide controls` or `Clanker desktop stop` | Dismiss overlay. Escape also interrupts sequences. |
+
+Use full names or request numbers for duplicates. Avoid mouse/keyboard input
+during lookup. Escape cannot undo completed actions. Handle sending, purchases
+and deletion directly. English label filters cannot predict every consequence.
+
+Windows UI Automation runs locally without streaming desktop images. Elevated,
+custom-drawn or complex windows can limit access. Your speech provider processes
+voice. Preview can start lookup but only confirmed recognition requests actions.
+Stable show/hide/stop commands can finish after 450 ms quiet, scroll and short
+number commands after 750 ms. Longer commands use normal pauses. Hands Free
+estimates time from last detected speech on automatic stop and separately from
+final command receipt. Both include remaining lookup. Display can lag.
+
+Control starts disabled each session. Choose **Turn off** to disarm. Away,
+assistant mode and translation cannot run it. `Clanker desktop` stays reserved
+with spoken commands enabled. For a contact say `Clanker message desktop`.
+“Clicker”, “Clinker” or “Flanker” can precede “desktop show controls” only.
+Actions require `Clanker`. Home OpenAI `gpt-transcribe` hints that spelling.
 
 ## Spoken commands
 
-With Hands Free listening, say **“Clanker, show commands”** to open a searchable
-list in the desktop and VS Code visualizers. You can also click **Commands**.
-Say **“Clanker, hide commands”** to close the list in both, or click **×**
-in the one you’re using. Escape may be reserved for canceling dictation.
+Say `Clanker, show commands` or click **Commands** for the searchable desktop
+and VS Code lists. `Clanker, hide commands` closes both. × closes one.
+Start with **Clanker**. No pause needed. “Did you mean…?” requests a complete
+repeat and takes no action.
 
-Start each command with **Clanker**. You can skip the pause after the name.
+| Say | Result |
+|---|---|
+| `Clanker switch to codex` or `Clanker switch to code` | Select VS Code Codex. |
+| `Clanker switch to claude code` | Select VS Code Claude Code. Exact raw `Clanker switch tod code` also works. |
+| `Clanker switch to cursor` | Select Cursor composer. |
+| `Clanker switch to antigravity`, `Clanker focus antigravity` or `Clanker open antigravity` | Focus VS Code Antigravity chat. |
+| `Clanker switch to antigravity desktop` | Open or focus standalone Antigravity. |
+| `Clanker switch to orchestrator` | Select the running local gateway. |
+| `Clanker Cogo` or `Clanker switch to Cogo` | Bind visible ChatGPT desktop chat. |
+| `Clanker switch to discord` | Select Discord without selecting a person. |
+| `Clanker switch to buddy` or `Clanker buddy` | Open approved DM without sending. |
+| `Clanker message buddy Are you available?` | Route supplied text to the approved alias. |
+| `Here is my message. Clanker send to VS Code` | Route preceding text, removing the command. |
+| `Clanker send now` or `Clanker finish` | Finish on recognition. |
+| `Clanker where am I` | Hear configured target/contact. |
+| `Clanker clear target` or `Clanker stop auto send` | Clear targeting while listening continues. |
+| `Clanker pause` | Pause dictation, retain commands. |
+| `Clanker resume` or `Clanker unpause` | Resume dictation. |
+| `Clanker home audio` or `Clanker away audio` | Switch audio preset. |
+| `Clanker start readback` or `Clanker stop readback` | Change agent readback only. Stop interrupts speech. |
+| `Clanker start agent readback` / `Clanker stop agent readback` | Leave Discord unchanged. |
+| `Clanker start discord readback` / `Clanker stop discord readback` | Leave agents unchanged. Contact permission still applies. |
+| `Clanker start all readback` / `Clanker stop all readback` | Change both channels. Requires spoken feedback and Hands Free. |
 
-| Say                                                                | Result                                                                                                      |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `Clanker switch to codex`                                          | Select the VS Code/Codex destination.                                                                       |
-| `Clanker switch to claude code`                                    | Select the VS Code/Claude Code destination.                                                                 |
-| `Clanker switch to cursor`                                         | Select Cursor's supported composer.                                                                         |
-| `Clanker switch to antigravity` or `Clanker focus antigravity`     | Focus the current Antigravity chat in VS Code and select it for dictation. `Clanker open antigravity` also works. |
-| `Clanker switch to antigravity desktop`                            | Open or focus the standalone Antigravity app and select it for dictation. |
-| `Clanker switch to orchestrator`                                   | Select the opt-in local Agent-Orchestrator gateway; start its service first.                                |
-| `Clanker Cogo` or `Clanker switch to Cogo`                         | Bind the open Cogo chat in ChatGPT desktop for the next utterances (see below).                             |
-| `Clanker switch to discord`                                        | Select Discord; this alone does not select a person.                                                        |
-| `Clanker switch to buddy` or `Clanker buddy`                       | Open the approved Discord conversation for `buddy` and select it for the next dictation. This sends nothing. |
-| `Clanker message buddy Are you available?`                         | Select that approved contact and process the supplied message body.                                         |
-| `Here is my message. Clanker send to VS Code`                      | Strip the command words and route the preceding message to VS Code.                                         |
-| `Clanker send now` or `Clanker finish`                             | Finish the current utterance without waiting for the ordinary quiet timeout once recognized.                |
-| `Clanker where am I`                                               | Speak the configured target/contact.                                                                        |
-| `Clanker clear target` or `Clanker stop auto send`                 | Clear targeted auto-submit; this is not microphone mute or app shutdown.                                    |
-| `Clanker pause`                                                    | Soft-pause normal dictation while retaining command listening.                                              |
-| `Clanker resume` or `Clanker unpause`                              | Resume from soft pause.                                                                                     |
-| `Clanker home audio`                                               | Select the Home audio preset.                                                                               |
-| `Clanker away audio`                                               | Select the Away audio preset.                                                                               |
-| `Clanker stop readback`                                            | Disable agent-response readback and stop current speech. The separate Discord toggle is unchanged.          |
-| `Clanker start readback`                                           | Enable agent-response readback; it does not enable Discord readback.                                        |
-| `Clanker start agent readback` / `Clanker stop agent readback`     | Enable or disable agent readback, leaving Discord unchanged.                                                |
-| `Clanker start discord readback` / `Clanker stop discord readback` | Enable or disable Discord readback, leaving agents unchanged. Approved-contact permission still applies.    |
-| `Clanker start all readback` / `Clanker stop all readback`         | Change both readback settings. Spoken feedback and hands-free controls must already be enabled.             |
+Readback also accepts enable/disable, turn on/off and cue/queue prefixes.
+Interrupt speech physically before commands. Disabled channels retain unread
+entries for Replay.
 
-If speech recognition renders `Clanker switch to claude code` as
-`Clanker switch tod code`, the command parser selects Claude Code and focuses its
-VS Code composer. This exact correction requires the spoken `Clanker` prefix.
-The raw command determines the target even if text cleanup changes its wording.
-`Clanker switch to code` continues to select Codex chat in VS Code.
+With optional prefix use `send to buddy` or `Clanker message buddy ...`.
+Bare “send it”, “I've already sent it” and ordinary command references remain
+text. Trailing “send it” keeps the recipient of `Clanker buddy ...`. For contact/command
+collisions say `Clanker message` plus alias, omitting the body to select only.
 
-The explicit readback commands also accept `enable`, `disable`, `turn on`, and
-`turn off`, and the existing `cue`/`queue` readback prefix. Generic `Clanker stop
-readback` remains agent-only. If speech is playing, interrupt it with Page Down
-or the Back mouse button before speaking; the microphone does not listen for a
-stop command during readback. Turning a channel off keeps its unread replies
-pending for later Replay.
+For Codex/Claude leave the intended VS Code editor active at capture start.
+Routing prefers that window, then checks other matching extension composers.
+Terminal, source editor and generic Agents fields are excluded. Missing targets
+leave text on the clipboard. Snapped/maximized layout persists. Only minimized
+windows restore. Restart after main-process updates to activate changes.
 
-When the command prefix is optional, use `send to buddy` or
-`Clanker message buddy ...` for an approved contact. Bare phrases such as "send
-it" and "I've already sent it" remain dictated text. A message that starts with
-`Clanker buddy ...` keeps that recipient even when its body ends with "send it".
-Ordinary references to a command, such as "Rerun the npm command again" or "Is
-that command done?", also remain text.
+Enter rechecks the original composer. **Inspect uncertain results before
+retrying.** Text may already be pasted or sent. When push-to-talk reaches
+its safety limit or hotkeys reset mid-hold, release the keys and recover the
+transcript. Commands, replacements and auto-send are suppressed. Clipboard
+status and retention-dependent history saves are independent.
+
+Windsurf, Teams, Notepad, Chrome, Edge and Browser are also recognized. Check
+installation, focus and readback separately. Teams lacks equivalent
+approved-contact routing. Legacy Hermes needs its own runtime. Avoid terminal
+tests because Enter can execute pasted text.
 
 ### Cogo target
 
-On Windows, open your Cogo chat in the ChatGPT desktop app, then say
-`Clanker Cogo` or `Clanker switch to Cogo`. OpenWhispr binds the visible chat
-and its Message composer. Keep that chat in the foreground while dictating.
-Select Cogo again after either app restarts or the composer changes. The old
-Relay command and chat title still work.
+Open Cogo in ChatGPT desktop on Windows. Say `Clanker Cogo` and keep the chat
+foregrounded. Rebind after restart or composer changes. Relay remains an alias.
+Bare names stay dictation. No key or separate service is needed.
 
-With **Press send after spoken target paste** enabled, ordinary dictation enters
-the empty Cogo composer and invokes its Send button. With it disabled, text
-stays as an unsent draft. OpenWhispr refuses an ambiguous or changed view, an
-existing draft, or a focus change. It does not navigate to another chat, replace
-your draft, or fall back to another window or the passive mailbox.
+The empty Message composer receives text. Automatic send invokes Send, otherwise
+review the draft. Existing drafts, ambiguity or focus changes block submission
+without navigating or falling back. `Clanker where am I` reports binding.
+Visible text plus a cleared composer verifies UI submission only. Check for
+Cogo's answer before retrying. Dictation IDs never auto-resend.
 
-A verified UI submission means text appeared in the chat and the composer
-cleared; it does not confirm cloud receipt. Cogo's actual answer confirms the
-live connection. If submission is uncertain, inspect the composer/chat before
-trying again: the same dictation ID is not automatically resent. `Clanker where
-am I` reports desktop binding status. Saying either name without `Clanker`
-remains ordinary dictation. Answer Cogo by dictating directly into this chat.
-
-Earlier passive mailbox requests are retained and never replayed into chat.
-Their existing correlated replies retain the prior readback/Replay workflow.
-This desktop route needs no API key or background service and cannot wake a
-closed Cogo chat.
-
-If a held push-to-talk key reaches its safety limit or its hotkey settings are
-reset mid-hold, OpenWhispr keeps the resulting transcript for recovery instead
-of running a command, replacing selected text, or auto-sending while keys may
-still be pressed. Release the keys and use the transcript recovery action. The
-app reports whether the clipboard copy succeeded; history persistence follows
-your existing retention setting and is attempted independently of delivery.
-
-For chat auto-send, Enter now checks the same composer selected before paste.
-If focus changed or the helper cannot confirm completion, inspect the composer
-before sending again: text may already be pasted or sent. The app does not
-automatically retry an uncertain submission.
-
-`buddy` is an example alias, not a bundled contact. You can also use
-`Clanker buddy <message>` or `Clanker switch to buddy` after adding the contact.
-Subsequent ordinary utterances keep going to the pinned person until you switch
-contact/app or clear the target. There is no implemented `Clanker confirm send`
-approval step: automatic Enter is controlled by the paste/send setting.
-
-Other recognized app targets include Windsurf, Teams, Notepad, Chrome, Edge, and
-Browser. Recognition does not guarantee that an app is installed, its composer can
-be found, or it supports incoming readback. Teams does not have the equivalent
-completed approved-contact Discord workflow. Legacy Hermes support requires a
-separately installed/configured runtime and is not required for this setup.
-Terminal targets can execute pasted text when Enter is enabled; do not use them
-for a routine messaging test.
-
-With Codex or Claude Code selected, Windows routing prefers the editor window
-you were using when dictation started. Additional VS Code windows, including
-the separate Agents window, can stay open. If the first window has no matching
-extension composer, OpenWhispr checks other editor windows for the selected
-provider. Keep the intended editor active at capture start when several projects
-are open. Terminal, source-editor, and generic Agents inputs are excluded from
-Codex/Claude composer matching. If no matching composer can be focused, nothing
-is pasted or submitted; the dictated text remains on the clipboard.
-
-Voice targeting preserves an open editor's maximized or snapped layout. It only
-restores the window when it is actually minimized. This main-process fix requires
-an app restart after updating the checkout.
-
-Immediate commands still depend on the speech engine producing a recognized
-phrase. A contact-name-only prefix waits for the utterance boundary so it can
-distinguish opening a DM from a message with a body. For a long first message,
-select the person first, then dictate normally; inspect any one-utterance
-contact-plus-message test before enabling automatic send.
+Reply directly in chat. Closed chats stay closed. Earlier passive mailbox
+requests never replay into chat. Correlated replies retain readback and Replay.
 
 ### Answer a pending Codex question
 
-On Windows, select Codex and keep the editor containing one open **Question**
-card active. Say **`Clanker answer question`**. OpenWhispr verifies and focuses
-that question's answer field. Your next dictation fills it **without pressing
-Enter**; review and submit the answer yourself.
+**Manual, fill only.** Select Codex with one visible async **Question** card
+in the active Windows VS Code editor. Say `Clanker answer question`
+(`Clanker answered question` also works). Dictate once within two minutes.
+Review and submit yourself. Repeat to append. Hidden, changed, ambiguous or
+expired cards block chat fallback. Recover text from the clipboard or say
+`Clanker switch to Codex` to exit held routing. A reselection warning alone
+doesn't indicate missing Windows permissions.
 
-The selection is for one dictation and expires after two minutes. Repeat the
-command to add another dictated part. If the question is missing, ambiguous,
-changed, or expired, your dictated text stays on the clipboard. Repeat the
-command after opening the intended question, or say **`Clanker switch to Codex`**
-to resume ordinary chat dictation. A failed question attempt never falls back to
-the chat composer.
+**Automatic, sends your answer.** **Focus question answers automatically**
+defaults on. OpenWhispr verifies one answer field, reads the question,
+focuses that same field and appends your next dictation before submitting.
+Changed questions, multiple cards, unverified windows or target changes can
+hold the route. Answer on screen to release it when Codex records the answer.
+Pause, Page Down/mouse Back and completion calls cancel pending focus.
+Replayed, recovered and Discord copies never arm it.
 
-If a paste error says question routing needs to be selected again, use that same
-switch command to leave answer mode. This is a held question route, not a reason
-to change Windows accessibility permissions. The observed transcription
-`Clanker answered question` is also recognized as `Clanker answer question`.
-
-This currently supports the installed Codex extension's visible async Question
-card. Hidden/collapsed cards and other approval or question layouts are refused.
-The main-process helper requires an app restart after updating; automated
-verification does not yet establish live voice/UI success.
+Use `Clanker stop question focus` / `Clanker start question focus` independently
+of `Clanker stop questions` / `Clanker start questions` for speech.
+After helper updates restart when ready and verify live behavior separately.
 
 ## Home and Away audio
 
-Home/Away changes the microphone OpenWhispr listens to and the Piper output it
-requests. It does **not** change your send target, select a Discord contact, join a
-call, configure Discord, or click Voicemeeter routing buttons.
-
-The current presets are tailored to this computer in
-[audioProfiles.js](../src/helpers/audioProfiles.js):
-
-| Profile | OpenWhispr microphone label starts with | Piper output        |
-| ------- | --------------------------------------- | ------------------- |
-| Home    | `Microphone (Arctis Nova Elite)`        | `Voicemeeter Input` |
-| Away    | `CABLE Output`                          | `Voicemeeter Input` |
-
-Choose the buttons under **Settings > General > Audio profile**, or use the spoken
-commands above. The microphone is matched by its device-label prefix, not a
-permanent device ID. If it is unavailable, the profile returns to **Custom** and
-reports the missing microphone. These are fixed presets, not a profile editor;
-different hardware may require a custom microphone selection or a reviewed preset
-change. Do not rename devices blindly to make a preset appear to work.
+Choose **Settings > Preferences > Audio profile** or the spoken commands.
+[Fixed presets](../src/helpers/audioProfiles.js) match microphone label prefixes.
+Home uses `Microphone (Arctis Nova Elite)`, Away uses `CABLE Output`. Both request
+`Voicemeeter Input` for Piper. Missing devices revert to **Custom**. Select
+different hardware manually. Switching profiles leaves contacts, send targets,
+Discord calls and mixer buttons untouched.
 
 ### Home setup
 
-1. Connect the Arctis headset and select **Home**.
-2. In Voicemeeter, choose your actual headset playback device as hardware output
-   **A1**. Enable the hardware bus on the virtual input receiving Piper.
-3. Say `Clanker where am I` and confirm the spoken answer reaches your headset.
-4. Dictate a short Notepad test and mute the headset to finish it.
+Connect Arctis, choose **Home** and set Voicemeeter **A1** to the headset.
+Enable that hardware bus on Piper's strip. Say `Clanker where am I`, listen on
+the headset, dictate into Notepad and mute to finish.
 
 ### Away setup: phone voice through a Discord call
 
-Away is a remote voice route, separate from sending or reading Discord text DMs.
-The PC must stay awake with OpenWhispr, Discord, and Voicemeeter running. Arrange a
-private call with distinct PC and phone participants that can stay connected;
-OpenWhispr does not create accounts or maintain the call for you.
+Keep the PC awake with OpenWhispr, Discord and Voicemeeter running. Use a
+private call with separate trusted PC and phone participants. **Anyone audible
+can dictate or issue commands.** Approved DMs cannot authenticate voice.
+Audio passes through Discord even with local models.
 
-Install/configure [VB-CABLE](https://vb-audio.com/Cable/) and Voicemeeter on the PC
-if they are not already present. VB-CABLE sends audio played into **CABLE Input**
-to the recording device **CABLE Output**; the names refer to opposite ends of the
-same virtual cable, not two separate cables.
-
-Use two separate signal paths:
+Install [VB-CABLE](https://vb-audio.com/Cable/) and Voicemeeter.
+Audio played into CABLE Input emerges at CABLE Output.
 
 ```text
-Your phone microphone
-  -> private Discord call -> PC Discord output: CABLE Input
-  -> CABLE Output -> OpenWhispr Away microphone
-
-OpenWhispr Piper readback
-  -> Voicemeeter Input -> hardware A1 -> home headset
-                      -> virtual B/B1 -> PC Discord input -> phone headphones
+Phone mic → Discord call → PC Discord output: CABLE Input
+          → CABLE Output → Away microphone
+Piper → Voicemeeter Input → B/B1 → PC Discord input → phone headphones
+                          → A/A1 → optional home headset
 ```
 
-1. On PC Discord, open **User Settings > Voice & Video**. Set **Output Device**
-   to `CABLE Input` and **Input Device** to Voicemeeter's virtual B/B1 output.
-   Use explicit devices instead of Default. Discord documents these selectors in
-   its [voice troubleshooting guide](https://support.discord.com/hc/en-us/articles/360045138471-Discord-Voice-and-Video-Troubleshooting-Guide).
-2. In Voicemeeter, route the virtual input receiving Piper to **B** or **B1** for
-   the phone return. Keep **A** or **A1** enabled too if you want to hear it at home.
-   Depending on the edition/driver, Discord's corresponding recording endpoint
-   can be named `Voicemeeter Output` or `Voicemeeter Out B1`.
-   [VB-Audio's input/output guide](https://voicemeeter.com/quick-tips-voicemeeter-virtual-inputs-and-outputs-windows-10-and-up/)
-   explains the virtual endpoints; its
-   [Voicemeeter manual](https://vb-audio.com/Voicemeeter/Voicemeeter_UserManual.pdf)
-   explains hardware and virtual bus routing.
-3. Keep other applications off this return bus unless you intentionally want
-   their audio sent into the call. Do not route incoming `CABLE Output` audio back
-   to the same Discord input.
-4. Select **Away** in OpenWhispr while you can still reach the PC, then speak from
-   the phone. The OpenWhispr input meter should move.
-5. Say `Clanker where am I`. Confirm the reply is audible on the phone and does
-   not reappear as a new dictated message.
-6. Dictate a Notepad test from the phone. Muting the phone microphone should make
-   the incoming route quiet enough to finish the utterance. Unmute to continue.
+1. In PC Discord **User Settings > Voice & Video**, set **Output Device** to
+   `CABLE Input` and **Input Device** to `Voicemeeter Output` or
+   `Voicemeeter Out B1` explicitly. See [Discord setup](https://support.discord.com/hc/en-us/articles/360045138471-Discord-Voice-and-Video-Troubleshooting-Guide).
+2. Route Piper to B/B1. A/A1 can stay on if both endpoints should hear replies.
+   Keep other apps off the return bus. **Never send Piper into CABLE Input
+   or loop CABLE Output back to Discord.** Stop and fix any self-dictation.
+   See [virtual endpoints](https://voicemeeter.com/quick-tips-voicemeeter-virtual-inputs-and-outputs-windows-10-and-up/)
+   and [mixer manual](https://vb-audio.com/Voicemeeter/Voicemeeter_UserManual.pdf).
+3. Before leaving, select **Away**, open the approved DM and choose
+   **Check Away calls**. Confirm project calls enabled if wanted and B1
+   unmuted. This check sends nothing. Speak from the phone and watch input.
+4. Say `Clanker where am I`. Verify phone audibility without echo. Dictate a
+   Notepad test. Mute the phone to finish, then unmute. Keep remote access
+   available. Switch back by phone or profile buttons.
 
-**Never send Piper to the same CABLE Input that feeds OpenWhispr's microphone.**
-That creates a feedback loop where the app transcribes its own voice. Stop the
-session and correct routing if speech keeps generating more messages.
-
-Voicemeeter's A/B buttons are output-bus selectors, not Home/Away modes. With the
-Piper strip routed to both your headset and the phone return, you can keep those
-buttons fixed and switch just the OpenWhispr profile. Be aware that both endpoints
-can then hear readback while connected.
-
-Use a private call containing only trusted participants. Every voice audible on
-the PC's incoming call can become dictation or a command. The approved-contact
-list filters text-message routing/readback; it does **not** authenticate Away
-voice input. Away traffic also travels through Discord, even with local STT/LLM.
-
-Before leaving the PC, test both directions and keep a separate remote-control
-method available. Once Away listens only to the cable, your local headset cannot
-issue the command to change it back. Use the phone or the profile buttons.
+For incoming project calls answer and say **“Hello.”** Wait for **“Should I read
+the update?”** Say **“Yes, read it”** or **“No, message me.”** Missed calls,
+no greeting within 30 seconds of dialing or no clear choice within 20 seconds
+after the question trigger full DM fallback. Verify uncertain hangups manually.
+See [call receipts](COMPLETION_NOTIFICATIONS.md).
 
 ## Set up Discord contacts and messaging
 
-This integration controls the Windows Discord desktop client. It does not require
-a Discord bot token or a user-account token. It is not an official bot integration
-or a guarantee that future Discord UI changes will remain compatible.
+Windows desktop control uses no Discord account/bot token. Interface changes
+can affect it.
 
-1. Open Discord, sign in, and open the intended person's DM once manually. Confirm
-   it is the right account and that you are allowed to message them.
-2. In Discord, enable **User Settings > Advanced > Developer Mode**. Right-click
-   the person and choose **Copy User ID**. Copy the person's ID, not a server or
-   message ID. See [Discord's ID instructions](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID).
-3. Open OpenWhispr's **Hands Free** sidebar page and its approved-contact editor.
-   Add a primary single-word alias such as `buddy`, optional alternate aliases,
-   the real Discord user ID, and their display name or handle. Supplying both
-   display name and handle helps match the author labels Discord exposes.
-   Discord user ID and DM channel ID fields display password-style dots. Click
-   the eye beside either field to reveal it; click again to hide it. Each field
-   toggles independently, and saving, reloading or adding/removing a contact hides
-   revealed IDs again. The real IDs and extra aliases are preserved when saving.
-   Display names and aliases remain visible.
-4. Optionally enter the DM channel ID if you have verified it. Leave it blank
-   rather than guessing. Choose whether that contact may have messages read aloud.
-5. Save. The form rejects invalid/conflicting aliases and IDs. If the file changed
-   elsewhere, reload before trying again. An existing file gets a backup, whose
-   path is displayed after saving.
-6. With automatic Enter still off, say `Clanker buddy`. Verify the correct DM
-   opens and the status strip identifies the contact. Dictate a harmless draft.
-7. Only enable **Press send after spoken target paste** when you are ready for
-   subsequent utterances to be sent without another confirmation.
+1. Sign in and manually verify the intended DM and permission to message.
+   Enable **User Settings > Advanced > Developer Mode**, right-click the person
+   and **Copy User ID**. Avoid server/message IDs. See [Discord's ID guide](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID).
+2. In **Hands Free**, add an approved contact with unique one-word alias,
+   optional alternatives, user ID, display name and/or handle (both help).
+   Enter a DM channel ID only if verified. Choose readback permission.
+   Aliases start with a letter, maximum 32 characters, allowing letters, numbers,
+   apostrophes and hyphens. Avoid app/command names.
+3. Eye buttons reveal IDs separately. Saving, reloading or adding/removing
+   contacts hides them. Aliases and names stay visible. Save retains extra
+   aliases, rejects conflicts and shows the existing registry backup path.
+   Reload after concurrent edits.
+4. With Enter off say `Clanker buddy`, substituting your alias. Pause, verify
+   the DM, status and `Clanker where am I`. Test a harmless draft before enabling
+   automatic sending. There is no `Clanker confirm send` step.
 
-Aliases must be unique single words, at most 32 characters, starting with a letter;
-letters, numbers, apostrophes, and hyphens are allowed. Avoid command words and app
-names as aliases because those have their own command meanings.
+`Clanker buddy Clanker buddy` selects only. `Clanker buddy <message>`
+(such as `Clanker buddy Are you free tonight?`)
+waits for quiet or Page Down/Back. For long messages select first, then dictate.
+Selection persists until changed or cleared. Missing or ambiguous contacts
+are refused. `Clanker switch to` waits for completion or asks for clarification.
 
-The private registry is `contacts.local.json` in the launch working directory
-(this checkout when using the wrapper), or a configured
-`OPENWHISPR_CONTACTS_PATH`. The editor shows the actual path. Keep that file, its
-backups, and real IDs out of Git. The
-[example schema](grill-with-docs/contacts.example.json) is illustrative only; its
-sample identities must never be used as real recipients.
-
-Missing, ambiguous, or unapproved contacts are refused instead of being guessed.
-An app-switch command by itself is not proof of a selected person. Use
-`Clanker where am I` and the visible DM before the first send.
-
-Say `Clanker buddy` as one phrase, then pause, to open an approved contact without
-a message. A repeated selection such as `Clanker buddy Clanker buddy` still only
-selects that person. For `Clanker buddy Are you free tonight?`, recording waits
-for the existing quiet period or Page Down/mouse Back, keeping the entire message.
-Incomplete controls such as `Clanker switch to` keep listening; if the recording
-ends there, OpenWhispr asks for the rest instead of treating it as a contact.
+Keep `contacts.local.json` in the launch directory or use
+`OPENWHISPR_CONTACTS_PATH`. The editor shows the real path. Keep IDs and backups
+out of Git. [Example identities](grill-with-docs/contacts.example.json) are
+never real recipients.
 
 ## Read agent replies and Discord messages
 
-The Codex, Claude Code, Antigravity and Grok activity cards show worker progress
-whichever model leads. Each active worker has its own little robot around the
-main blob. When a job finishes or fails, its card shows the outcome and its
-robot returns after a short orbit. A quiet job can still be finished.
+In **Settings > General > Hands free and Read back**, keep **Hands-free spoken
+commands** and **Spoken feedback** enabled. Select channels independently.
 
-If a card is pinned to another conversation, choose **Follow latest conversation**
-on that card, or select the worker in its conversation list. Reopening the view
-shows recent worker statuses silently. Turn on **Short helper summaries** if
-you also want to hear newly completed helpers. The lead keeps its own voice.
+- **Read agent responses** reads supported finals, including typed and short
+  turns. Existing transcripts stay silent on startup. For new Codex and VS Code
+  Claude Code requests, Home reads brief progress and Away groups update
+  sentences. Routine narration, tools, code, paths and internal notes are
+  filtered. New progress replaces waiting updates per conversation. Questions
+  and finals clear them. Active playback and explicit replays retain position.
+- **Read Discord messages** defaults off. Enable it globally and for the contact.
+- **Read clarification questions** defaults on independently of finals.
+  New structured Codex cards begin “Question for you. Please answer.” In Away
+  Call mode you can hear the list and receive a numbered DM. Choices restart
+  at one. Long lists span messages. Busy sends silently. Disabling speech
+  preserves the DM. [Answer in Codex](#answer-a-pending-codex-question).
+- **Short helper summaries** opts into new Codex helpers, Claude Code subagents
+  and dispatched workers. An alternate Piper voice reads the name and 1–2
+  sentences (60 words/450 characters maximum), or points to the written answer.
+  Extraction stays local. Disabling cancels helpers only, including Replay access.
 
-Long agent replies play in consecutive chunks. Listening resumes after the full
-reply and any other queued replies finish. Page Down/mouse Back still interrupts
-the readback and discards the remaining chunks. Helper completions (Codex
-helpers, Claude Code subagents and Agent Orchestrator workers) are silent unless
-**Short helper summaries** is enabled.
+Codex, Claude Code, Antigravity and Grok activity cards show worker status
+regardless of lead. A quiet completion can still succeed. Each active worker
+has its own orbiting robot. If pinned elsewhere, select **Follow latest
+conversation** or choose the session. Reopening restores status silently.
 
-Claude Code's own replies use a male voice, `en_US-ryan-high`, whenever that
-Piper model is installed in `resources/tts/piper/voices/`, so you can tell Claude
-leading from Codex. Set `OPENWHISPR_CLAUDE_PIPER_VOICE` to another installed
-model to change it; without the model Claude uses the usual lead voice. The Ryan
-model is licensed CC BY-NC-SA 4.0 (non-commercial): install it locally, and never
-bundle or redistribute it.
+Helpers appear under the identified lead conversation, otherwise in a separate
+run conversation. Selection includes direct helpers. Task descriptions identify
+Claude subagents. Model names identify dispatched workers. Copied history,
+uncertain identities and background suggestions stay silent. The visualizer
+shows each reply in turn. Listening resumes after all chunks
+and queued replies. Replies beyond 12,000 characters direct you to the source.
+Memory-citation trailers stay silent.
 
-Antigravity uses **LJ Speech (high)**, a US English female voice. To install it
-on another machine, put the model and its matching `.onnx.json` in
-`resources/tts/piper/voices/`. Set `OPENWHISPR_ANTIGRAVITY_PIPER_VOICE` to
-use another installed model. If its model or config is missing, replies use the
-usual lead voice. [Piper model download](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/high)
+Local voices here are Cori for Codex, Lessac for helpers, Ryan for Claude and
+LJ Speech for Antigravity. Put weights and matching `.onnx.json` under
+`resources/tts/piper/voices/`. Keep `en_US-ryan-high` local (CC BY-NC-SA 4.0,
+noncommercial, never bundle or redistribute). [LJ Speech download](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/high).
+Override `OPENWHISPR_CLAUDE_PIPER_VOICE` or `OPENWHISPR_ANTIGRAVITY_PIPER_VOICE`.
+Missing models fall back to the usual lead voice.
 
-**Short helper summaries** reads the helper's name and one or two complete
-sentences from its completed written reply, up to 60 words/450 characters, in
-an alternate Piper voice. It uses a brief extract without sending the reply to
-another model. The full report remains in the source conversation. If there is
-no suitable short prose, the helper directs you to its written reply instead.
-Lead replies keep their usual voice. On this setup, Cori is the Codex lead voice,
-Ryan is the Claude voice, LJ Speech is the Antigravity voice and Lessac is the helper voice. Helpers share the
-readback queue, so two bots finishing at the same moment take turns: the second
-waits until the first summary (and any reply already playing) ends.
-Page Down/mouse Back still stops all readback. Turning the helper option off
-cancels helper updates alone; the main response remains queued.
+On a new machine install the agents and configure hooks separately.
 
-This option supports Codex helpers, Claude Code subagents, and workers dispatched
-under a Codex, Claude Code or Antigravity lead. OpenWhispr puts dispatched summaries
-in the lead's conversation when the dispatcher can identify it. Otherwise, they
-appear in a separate conversation for that run under the same lead. A Claude subagent is named
-by its task description (for example "Helper Brain subsystem code audit."), a
-dispatched worker by its model ("Helper Gemini worker."). Claude Code's own
-background agents, such as prompt suggestions, stay silent. Selecting a
-conversation also includes its direct helpers. Copied history and uncertain helper
-identity are excluded. Saved helper replies retain the alternate voice when
-replayed, and the helper option must be on to play them. The voice visualizer
-shows every helper summary as it plays.
-
-Helper summaries were enabled on this installation and loaded at 19:15 MDT on
-September 10. A real helper completion passed through Piper playback and
-microphone re-arm; hearing it through the user's selected speakers remains a
-listening check.
-
-The inbox retains its 12,000-character per-reply limit. Replies beyond that limit
-say that the remaining answer is available in the source app, rather than
-silently cutting off. Internal memory-citation trailers are not spoken. These
-September 10 local changes were loaded by the approved 18:55 MDT restart;
-microphone capture resumed. A long-answer listening check remains outstanding.
-
-In **Settings > General > Hands free and Read back**:
-
-- **Spoken feedback** controls short confirmations and is also needed for this
-  hands-free readback workflow.
-- **Read agent responses** enables supported agents' final replies and a short
-  opening acknowledgment for new Codex and VS Code Claude Code requests. Later
-  progress and tool details stay silent in their visualizer activity panels.
-- **Read Discord messages** is independent and off by default. Enable it only
-  when wanted, and allow readback for the selected contact in the editor.
-- **Read clarification questions** is on by default. New structured Codex
-  questions and their choices use the normal Piper/voice-visualizer playback,
-  independently of final-answer readback. Progress, tool output, and old
-  questions are not announced as new questions.
-  Each question begins with **"Question for you. Please answer."** so it is
-  distinguishable from an ordinary reply.
-- **Focus question answers automatically** is on by default. OpenWhispr verifies
-  the current single-question answer box, reads the question, then focuses and
-  arms that same box for your next dictation. You do not need to say
-  `Clanker answer question` first. Your next spoken answer is filled and sent
-  automatically after the answer field is verified. Existing answer text is
-  preserved and your new dictation is appended at the end. The explicit manual
-  `Clanker answer question` route still fills without sending.
-
-Automatic question focus currently supports the Windows VS Code Codex question
-card. A changed/answered question, multiple questions, an
-unverified window, or switching targets can hold automatic focus. The question
-can still be heard; open its card and answer manually when focus cannot be
-verified. Turning off automatic focus keeps question readback available.
-If automatic preparation fails, OpenWhispr says so. An eligible answer route
-that could not be verified holds dictated text instead of sending it as a new
-ordinary chat message. Answering that question on screen releases the automatic
-hold when Codex records the answer. Your next dictation goes to the usual composer.
-Use `Clanker stop question focus` / `Clanker start question focus` to change
-focus by voice, or `Clanker stop questions` / `Clanker start questions` for
-question readback. These commands change only their named setting.
-Pause, Page Down/mouse Back, and completion-call priority cancel an in-flight
-automatic focus. Replayed or recovered questions never move focus automatically.
-
-Keep **Hands-free spoken commands** enabled as well. Turning on the agent toggle
-does not turn on Discord readback, and a per-contact permission cannot override a
-global off setting.
-
-Codex supplies local session completion events. Claude Code uses the bundled
-[hook script](../scripts/claude-code-stop-hook.js) with the authenticated local app
-bridge, registered for both `Stop` (its own replies) and `SubagentStop` (its
-subagents, with `"async": true`) in `~/.claude/settings.json`; the script's header
-shows the exact entries. The Agent Orchestrator dispatcher announces finished
-workers itself; set `AGENT_ORCHESTRATOR_WORKER_READBACK=off` to silence it. Cursor
-has a local transcript watcher and an optional
-[Stop hook](../scripts/cursor-stop-hook.js). A fresh machine needs the relevant
-agent installed and any required hook registered in that agent's configuration;
-copying this repo alone does not install global hooks. Preserve existing hooks
-when configuring them, and check for duplicate event sources if replies repeat.
-Keep the Claude and Cursor hooks out of both `~/.codex/hooks.json` and this
-project's `.codex/hooks.json`: Codex already has its completion watcher. Registering
-Claude's hook under Codex makes one Codex reply play again in Claude's voice.
-Hermes is optional, not a prerequisite for Codex or Claude readback.
-
-The opening acknowledgment reads one short sentence, once per new request. It
-uses that agent's normal voice and the existing speech queue. A short answer
-without an opening acknowledgment is still read once as the final reply. Existing
-work is not replayed on startup; this behavior begins with your next new request
-after restarting OpenWhispr.
-
-Existing transcript contents are baselined on startup, not read aloud as new
-replies. New final replies may include typed/manual agent turns, not just those
-started by your voice. Use the inbox conversation selector to narrow that down.
+- Codex watches local session completions. Keep Claude/Cursor hooks out of
+  `~/.codex/hooks.json` and project `.codex/hooks.json` to avoid duplicate speech.
+- Register the [Claude bridge](../scripts/claude-code-stop-hook.js) in
+  `~/.claude/settings.json` for `Stop` and async `SubagentStop` as shown in
+  its header. Preserve existing hooks.
+- Cursor watches transcripts with an optional [Stop hook](../scripts/cursor-stop-hook.js).
+  Orchestrator announces workers unless `AGENT_ORCHESTRATOR_WORKER_READBACK=off`.
+  Hermes is optional.
 
 ### Use the readback inbox
 
-Open **Hands Free**:
+**Hands Free** queues replies during dictation, cleanup and sending. Soft pause,
+disabled channels and audio failures preserve unread entries. Restore permissions
+and choose **Replay**. **Skip** cancels one active or pending entry. **Stop
+readback** clears this queue without disabling future replies.
 
-- Pending replies wait until your active speech, cleanup, and send finish.
-- Soft pause or turning readback off keeps unread replies pending. After resuming
-  or enabling the appropriate toggle, use **Replay** for those retained replies.
-- **Replay** reads a retained entry again, subject to the same permissions.
-- **Skip** cancels one entry, including one currently playing.
-- **Stop readback** stops the current inbox queue. Unlike the spoken agent toggle,
-  this does not disable future incoming replies.
-- The agent conversation selector changes which agent session can be read. It
-  does not change where dictation is sent. Selecting All does not automatically
-  replay replies filtered earlier.
+The conversation selector filters listening only. New finals add choices.
+Hooks without session IDs cannot distinguish chats. **All** leaves earlier
+filtered entries silent.
 
-Conversation choices appear as new final replies arrive in this app session.
-Hooks without a session ID cannot distinguish separate conversations.
-When the live inbox reaches its limit, additional replies are saved locally.
-**Load saved replies** loads up to 50 for review without speaking them; use
-**Replay** explicitly. Saved overflow survives restart until read or skipped;
-ordinary in-memory history does not. If a saved entry is damaged, the app preserves
-it and loads healthy replies around it. **Continue loading saved replies** checks
-the next group. A warning tells you when entries could not be loaded; no damaged
-copy is automatically deleted. Storage warnings need attention.
-
-Orchestrator replies recovered after an app restart are saved to the inbox
-without automatic readback. Use **Replay** to hear a recovered reply. Its saved
-copy remains until playback is acknowledged or you deliberately skip it.
-
-If audio temporarily becomes unavailable, an unread reply stays pending. After
-audio is working again, use **Replay** to hear it; this does not automatically
-restart old replies.
+**Load saved replies** shows up to 50 overflow items silently. **Continue
+loading saved replies** advances past damaged entries without deleting them.
+Investigate storage warnings. Overflow and recovered Orchestrator replies
+survive restart until playback acknowledgment or deliberate Skip. Ordinary
+history resets. Replay recovered items manually.
 
 ### What Discord readback can and cannot read
 
-It watches new messages from the currently selected approved DM contact, matching
-their approved author labels and skipping your outgoing messages. Switching
-contact/app, removing a contact, or disabling that contact's permission cancels
-its queued/active readback.
-
-This is visible desktop UI capture, not a complete account-wide unread-message
-service. Keep the correct DM available and loaded. Old history is baselined; hidden
-or unloaded messages are not guaranteed to be captured. To test it, select the
-approved contact first and ask them to send a new message afterward.
+Keep the selected approved DM loaded. Only new visible incoming messages
+matching approved authors qualify. Test with a new message after selection.
+Changing contact/app, removing the contact or revoking permission cancels
+queued and active speech.
 
 ### Interrupt a spoken reply
 
-Press Page Down or the mouse Back button while Piper is speaking, then speak your
-new instruction. This interrupts audio; it does not cancel an agent's work in the
-other app. Use that agent's stop/cancel control if you need its task to stop.
+Page Down/mouse Back stops playback including remaining chunks and reopens the
+microphone. Spoken commands cannot reliably interrupt gated audio. Use Replay
+to listen again. Cancel work in the agent.
 
-The microphone is gated during playback to prevent self-transcription. A spoken
-pause command cannot be relied on while that gate is closed. Physical interruption
-opens the way for your next command. Use **Replay** if you want the entry read
-again; do not assume it resumes at the exact interrupted word.
+## Control Spotify Desktop by voice
+
+Install the [Spotify helper](../tools/spotify-mcp/README.md) and select a
+track in Spotify Desktop. No chat target needed.
+
+- `Clanker what is playing on Spotify?` announces playback, track and artist
+  with spoken feedback.
+- `Clanker resume Spotify` or `Clanker play Spotify` resumes the queue.
+  `Clanker pause Spotify` pauses it.
+- `Clanker next track on Spotify` or `Clanker previous track on Spotify` changes track.
+- `Clanker pause` and `Clanker resume` wait for a possible “Spotify” suffix.
+  Say `Clanker pause dictation` or `Clanker resume dictation` for immediate action.
+
+**Controls → Movement → Equalizer style** offers Vesper letters, Prism pillars,
+Orbit rings and Cracktro. **Show equalizer in** selects Desktop and VS Code
+(default), Desktop only or VS Code only. Both views share settings.
+Unselected views keep the blob. Audio routing stays fixed. Spotify MCP works locally. Pause or disable **Spotify equalizer** to restore the blob.
+
+Speech restores the blob and fades Spotify to 25% of its Windows mixer
+level even with the visualizer closed. After speech the previous level returns
+unless you adjusted it manually.
 
 ## Open dashboards from the Voice Visualizer
 
-On Windows, play music in Spotify Desktop to watch the blob morph into an
-equalizer. In **Controls → Movement → Equalizer style**, choose **Vesper**
-for 32 towers of tiny letters, **Prism** for glass pillars, **Orbit** for
-light rings or **Cracktro** for a retro demo with a scrolling banner.
-Under **Controls → Movement → Show equalizer in**, choose **Desktop and VS Code**
-(the default), **Desktop only**, or **VS Code only**. Changing the destination
-or style in either visualizer updates both. The other view keeps its voice blob.
-The equalizer can also play behind the Dashboards shortcuts. The destination
-only changes the animation. Spotify audio stays on the same device.
-Pause Spotify or turn off **Spotify equalizer** to bring the blob back.
-Spotify MCP works too when playback is on this PC.
+Open **Hands Free > Voice visualizer > Dashboards**. In VS Code, **Tasks**,
+**Memory** and **Orchestrator** open the corresponding panel tab pages.
+Say `Clanker open tasks`, `Clanker open memory` or `Clanker open orchestrator`.
+Allow the extension link with **Open** if prompted. The desktop visualizer uses
+the desktop panel, as do Usage, Contributions, Experiments and System map.
 
-During spoken replies, the blob returns and OpenWhispr fades Spotify to a
-quarter of its previous Windows mixer level. It restores the level when the
-last voice stops. If you adjust Spotify in the Windows mixer during speech,
-your adjustment wins. This works even with the visualizer closed.
+**OpenWhispr** brings forward the desktop panel or opens it beside the VS Code
+visualizer. **Fill pane** reflows with the desktop panel minimized or in tray.
+Otherwise scroll or choose **Fit entire panel** or **Actual size**. Native
+dialogs appear on the desktop. **Boise Drone Map** runs the launcher in
+`Boise/Drone Leads` and opens Command Center in your browser.
 
-Open **Hands Free > Voice visualizer**, then press **Dashboards**. Shortcut
-buttons lift from the blob and settle into steady clickable positions around
-it. The same menu is available in the Visualizer docked inside VS Code.
+Use arrows to change views, Tab for shortcuts and Escape, Visualizer or
+Dashboards to close. Activity scrolls and speech continues. Reduced motion
+skips transitions. For failures check Orchestrator installation. After updating,
+use **Restart Extensions** if prompted, then reopen the visualizer.
 
-In the VS Code visualizer, click **Tasks** for your task inbox, **Memory** for
-project memory, or **Orchestrator** for runs. Each opens the selected page in
-the same docked control-panel tab. With spoken commands enabled, say
-**“Clanker open tasks,” “Clanker open memory,”** or **“Clanker open orchestrator.”**
-The first voice shortcut may prompt VS Code to allow **OpenWhispr Voice Visualizer**
-to open the link. Choose **Open** to continue.
+## Helper blobs and code streams
 
-The desktop visualizer opens these pages in the desktop control panel. Usage,
-Contributions, Experiments and System map also open in the desktop control panel.
-In VS Code, **OpenWhispr** opens the full control panel beside the visualizer.
-You can also run **OpenWhispr: Open Control Panel** from the Command Palette.
-You can close the separate OpenWhispr desktop window and continue using
-Workspace in VS Code while OpenWhispr runs in the tray.
-Click into that tab to use Hands Free, browse your dictation history, or change
-settings in the running app. **Fill pane** is the default. Minimize or close the
-desktop panel to let the active tab rearrange its controls as you drag the
-editor divider. When the desktop panel is visible, scroll the tab to reach
-its edges. Choose **Fit entire panel** to see everything at once or **Actual
-size** to use controls at their native size. Native file pickers and system
-prompts open on the desktop.
-In the desktop visualizer, **OpenWhispr** brings the app's control panel to the front.
-**Boise Drone Map** runs the launcher in your `Boise/Drone Leads` folder and opens the Boise Drone Leads Command Center in your browser.
+**Controls** previews a simulated worker without provider calls. Size, orbit
+speed, deformation and flow speed apply immediately and save automatically.
+Worker **Reset** restores only those four.
 
-Press **Visualizer**, **Dashboards** again, or Escape to fold the buttons back
-into the blob. Activity text wraps on the left without cards while dashboards
-are open. Scroll through longer entries there. Readback continues while the menu is open. Arrow keys move
-between the view buttons; Tab enters the shortcuts. Reduced motion skips the
-flying transition. Short panels use a scrollable layout. If a dashboard cannot
-open, check the Agent Orchestrator installation and choose it again.
+Helpers move independently, bounce softly and grow within available space.
+Two-way symbols illustrate activity without message text. The lead decides
+team composition. One-way streams show a finished result reaching the combining
+worker. Paused or reduced motion hides streams and bounces.
 
-After updating, reopen the Visualizer to load the new page. If VS Code shows
-**Restart Extensions** after installing the updated Visualizer extension,
-activate it there before reopening the panel.
+Speaking pauses its orbit. Repeat calls reuse it. After one idle
+minute it returns to the blob unless recalled. Reload clears workers in all views. VR also offers **Reset workers**.
 
 ## Use the separate VR prototype
 
-Helper blobs now stay out after speaking and circle the main blob, each in its
-own lane. A helper holds still while it speaks, then flies on. Calling the
-same worker again reuses its body; multiple workers can remain visible together.
-After **one minute idle**, a worker returns to the main blob. Speaking keeps it
-out; another call cancels recall and starts a fresh idle minute after completion.
-This behavior is shared by the desktop, Electron, VS Code
-and VR visualizer source. Reloading/closing the page clears the workers; the VR
-menu also has **Reset workers**. Reopen rebuilt visualizer pages to load an update.
+Keep OpenWhispr running. Use **OpenWhispr: Open VR** in VS Code,
+[Open VR in Edge.cmd](<../tools/vr-visualizer/Open VR in Edge.cmd>) or
+`npm.cmd run vr:edge` from the repo. For `npm.cmd run vr` open the full private
+address in external Chrome/Edge within five minutes. Keep the launcher open
+until Ctrl+C. Choose **Enter VR** or use preview if unavailable.
 
-To try the separate VR world, keep OpenWhispr running and run `npm.cmd run vr:edge`
-from the repository root in another terminal, or use
-[Open VR in Edge.cmd](<../tools/vr-visualizer/Open VR in Edge.cmd>). This opens
-external Edge directly and avoids VS Code's embedded browser. Choose **Enter VR**
-when available. For a manually copied link, run `npm.cmd run vr` and open its full
-private address in Chrome/Edge within **five minutes**.
-Keep the launcher running; Ctrl+C stops it. The world contains the code blob
-and workers as 3D objects, with a floor reference and a spatial controls menu.
+- Point and release to select. Stick left/right changes menu pages.
+  **Recenter** uses current facing and eye height. Close or **Hide all panels**
+  leaves a Menu handle. PC companion controls also toggle the menu.
+- **World and panels** adjusts code rain, shows read-only Codex/Claude history
+  and browses workspace UTF-8 files up to 256 KiB. Grip moves panels, two grips
+  resize. Positions last until reload. Skill attachment and some Hands Free
+  controls remain unavailable.
+- **Record VR** captures headset view, system playback and Windows default
+  microphone subject to mute/routing. Check red REC timer. **Stop recording**
+  and wait for the MP4 name in `output/vr-recordings/`. VR exit or disconnect
+  stops recording with 15-second connection grace and 30-minute cap.
+- **Play and browser** controls experimental Firefox capture by ray, scroll
+  and keys. Dock locks placement. Hiding ends capture but leaves Firefox open.
+- **Space Invaders mode** uses right-controller X/Y and trigger fire.
+  Aim at controls to pause. Use Menu to return or restart.
 
-In the normal VS Code visualizer, **Open VR** opens that same VR launcher without
-a terminal command. **OpenWhispr: Open VR** is also in the Command Palette. After
-installing an updated visualizer extension, restart its extension host and reopen
-the visualizer to load new controls.
-
-Point a controller and select/release to use a button or slider. Move its stick
-left/right to change between visualizer controls, dashboards, World and
-panels, and Play and browser. The menu has
-palette/sliders, Idle motion, existing dashboard actions, worker reset and
-**Recenter**. Look where you want the blob, then choose Recenter to align it
-with your facing direction and eye height. The ray and small target dot stay
-visible above the menu. Recenter is also next to Enter VR on the PC page.
-Close hides the menu and leaves a small **Menu** handle to reopen it. A companion
-toggle beside Enter VR also shows/hides it. World and panels controls code rain
-and density, Codex/Claude read-only history, and a Project explorer. Select a
-folder/file to browse local source and use its scrolling/paging controls; file
-reads are workspace-confined UTF-8 text up to 256 KiB. **Hide all panels** closes
-the panels and menu but keeps the Menu handle. Skill attachment and every Hands
-Free setting are not yet present.
-
-To move a panel, point at it and hold **grip**. Hold it with both controller
-grips and move your hands apart or together to resize it. Release one grip to
-continue moving with the other. The panels have separate green/red accents,
-and their placement lasts until you reload the page. Code rain surrounds you;
-World and panels controls its density. Flying letters now travel through the
-3D world toward activity panels and subtitles.
-
-Select **Record VR** on any menu page, or beside Enter VR on the PC page, to
-record the headset view with app/system playback and your Windows default
-microphone. The red REC timer shows capture is active. Select **Stop recording**
-and wait for the saved filename; MP4s are in `output/vr-recordings/`. Microphone
-mute/routing still applies. Exiting VR or losing the page connection stops the
-recording, with a 15-second connection grace period and 30-minute recording cap.
-
-**Play and browser** opens Firefox as a live panel. Grip moves/resizes it;
-**Dock** locks its placement and **Undock** lets you move it again. Ray clicks,
-scroll and key controls operate the captured Firefox window. Hiding the panel
-stops capture and leaves Firefox open. This desktop-window view is experimental.
-
-Choose **Space Invaders mode** to steer the blob with your right controller in
-X/Y; its depth stays fixed. Pull or hold the trigger to shoot upward. Invaders
-descend and fire back, with lives, score and successive waves. Aim at menu/panel
-controls to pause. Use the Menu handle to return to the visualizer or restart.
-The Claude activity header also has its small animated Clawd mascot.
-
-The prototype follows readback audio through a muted waveform copy.
-Jacob confirmed the headset appearance, recenter and pointer in an earlier Edge
-session. Latest launch/panel changes, actual headset readback, hands and
-performance still need testing. The isolated Chromium voice/caption test does
-not verify the user's headset session. If the browser reports VR unavailable, the preview stays
-available. See [VR development](VR_DEVELOPMENT.md) for startup and test details.
+Visuals follow muted readback audio. Earlier Edge checks confirmed appearance,
+recenter and pointer. Latest panels, headset audio, hands and performance need
+live checks. See [VR development](VR_DEVELOPMENT.md).
 
 ## Record meetings and save a text document
 
-Meetings use the existing notes/meeting workflow, not the target-send command loop.
-Obtain participants' agreement before recording and choose local/cloud processing
-deliberately.
-
-1. Configure **Meeting transcription** in Settings and check the microphone and
-   system-audio setup. Calendar links/detection can help surface meetings but do
-   not replace checking what is being recorded.
-2. Start the meeting recording from its meeting/notes controls. Check that both
-   your voice and the intended remote audio are represented in **Transcript**.
-3. Click **Stop** when the meeting ends. Wait for transcription to finish.
-4. Review the saved transcript and speaker labels. Use **Export > As Plain Text
-   (.txt)** or **As Markdown (.md)** for your own meeting document. Export the
-   transcript separately from any generated summary.
-5. After the meeting ends, use **Enhanced** and **Generate Notes**. The existing
-   meeting prompt requests a short recap, key discussion points, decisions, action
-   items with owners where known, and follow-ups. Empty sections may be omitted.
-
-If saving fails, a persistent, silent recovery notice offers **Retry** and
-**Review recovery**. When the app confirms a recovery copy was saved on this
-computer, it can offer that copy again after reopening. Loading recovery does
-not save, speak, or generate notes automatically. A different meeting note does
-not replace the retained copy.
-
-If the notice says the latest text is **only kept in this window**, keep
-OpenWhispr open and copy the text through **Review recovery** until saving
-succeeds. A storage failure can prevent both the normal note and recovery copy
-from being saved; text before a confirmed recovery write is not protected from
-a crash.
-
-Recovery checks the original note before writing. If the note was edited,
-removed, or replaced, it keeps the recovered text without overwriting the note.
-Use **Review recovery** to read/copy it and reconcile it manually. Starting
-another recording for an unresolved note is blocked; unavailable recovery
-storage also blocks new recordings until **Check storage again** succeeds.
-
-If the note is saved but cleanup needs attention, use **Review recovery**, then
-**Check storage again**. Retry of an identical already-saved copy clears its
-recovery record without rewriting the note. Recovery files stay local; a restored
-note follows your existing note-sync settings. New recovery labels currently use
-English fallback text in other interface languages.
-
-Stopping now keeps the final audio/transcript flush before saving, and late
-speaker identification cannot overwrite newer transcript text. A transcript
-available only as plain text can still export as TXT, Markdown, or JSON; SRT
-requires timestamped segments and reports when they are missing. Export errors
-appear in the app. These fixes do not automatically generate or read aloud notes.
-
-**Risks are not a mandatory section in the current built-in prompt.** To request
-the desired five-part format, create a custom note action with a prompt such as:
+1. Obtain agreement, choose local/cloud **Meeting transcription** and check
+   microphone plus system audio. Start from Notes/meeting controls and verify
+   both sides in **Transcript**.
+2. **Stop**, wait for final flush, then review text and speaker labels.
+   **Export > As Plain Text (.txt)** or **As Markdown (.md)** separately from
+   summaries. JSON also supports plain text. SRT requires timestamps.
+3. **Enhanced > Generate Notes** requests recap, discussion, decisions,
+   actions and follow-ups. After Stop, a custom action can include Risks.
 
 ```text
 Summarize this completed meeting. Start with a short executive recap, then include
 Decisions, Action items, Risks, and Follow-ups. Use only the transcript and manual
-notes. Preserve speaker labels. Give owners and deadlines only when stated;
+notes. Preserve speaker labels. Give owners and deadlines only when stated,
 otherwise write "not specified." Say "none stated" for an empty section. Do not
 invent commitments or replace the source transcript.
 ```
 
-Run that action manually after Stop. This uses existing note actions; it is not a
-new automatic after-meeting trigger or a guarantee of factual accuracy. Review
-names, commitments, and dates before sharing.
+Check names, commitments and dates before sharing. Meetings don't automatically
+generate or read notes. Disable unrelated readback separately. Dictation recovery
+and ordinary audio history exclude meetings.
 
-Meeting transcription does not itself trigger this fork's target-response
-readback. If unrelated agent/Discord replies would interrupt your meeting, turn
-their readback toggles off separately. The dictation recovery guard described
-below does not apply to meeting recordings, and meeting audio is not retained by
-the ordinary dictation-audio history feature.
+On failed save use **Review recovery** to copy text and **Retry** to save.
+**If only kept in this window, keep OpenWhispr open.** A crash can lose
+unconfirmed writes. Confirmed local copies reopen silently without auto-saving.
+Restored notes follow sync settings.
+
+Changed, removed or replaced notes require manual reconciliation. Identical
+saved notes clear recovery without rewriting. Unresolved notes block another
+recording on that note. Storage failures can block all new recordings.
+Use **Check storage again** after recovery or cleanup.
 
 ## Stop the app completely
 
-The control-panel **X hides the window to the tray**; it does not quit OpenWhispr.
-Right-click the OpenWhispr notification-area icon and choose **Quit** to invoke
-microphone, speech, watcher, and managed-service shutdown.
-
-For a development run, watch the original PowerShell terminal. The `dev` script
-uses a paired renderer/Electron runner; normal Electron exit ends that pair. If a
-runner remains after Quit, stop it with Ctrl+C in that same terminal. A process
-started by an agent or another terminal will not magically appear as a foreground
-job in your VS Code terminal.
-
-If the app is unresponsive, identify its exact process tree before ending it.
-Do not kill every `node.exe` or `electron.exe`: VS Code and other projects may use
-them too. Quit does not close independent Discord, Voicemeeter, or agent apps.
+X hides to tray. Right-click the tray icon → **Quit** to stop capture,
+playback, watchers and managed services. Independent apps stay open.
+If the paired dev runner survives, press Ctrl+C in its original terminal.
+For hangs, identify the exact process tree. Never kill all Node/Electron processes.
 
 ## Recovery and troubleshooting
 
 ### A recording never finishes because of background noise
 
-Use the headset mute or the commit button first. Continuous hands-free dictation
-now has a safety limit of **30 minutes or 64 MiB of retained encoded audio**,
-whichever comes first. At that limit it pauses, releases capture, and does **not**
-transcribe, clean up, paste, or send the recording.
+Mute or commit first. Continuous hands-free capture stops at **30 minutes or
+64 MiB** of retained encoded audio, whichever comes first. This releases capture
+without transcribing, cleaning, pasting or sending.
 
-Audio is saved under `recording-recovery` in the app's local user-data directory.
-The notice shows the recovery folder. Multiple numbered parts are possible after
-microphone changes; keep them in order. These files are not uploaded or removed
-automatically. Copy them somewhere safe before manual transcription or cleanup.
-
-Use **Retry** or your normal dictation-start hotkey to resume. A safety pause never
-automatically re-arms. If saving fails, audio is retained in memory and new capture
-is blocked. **Do not close the app while the only recovery copy is in memory.**
-Free disk space or resolve the reported storage problem, then retry saving.
+Copy numbered parts in order from the displayed local `recording-recovery`
+folder. Files stay until manually removed and never auto-upload. Resume with
+**Retry** or your hotkey. **If saving fails, keep the app open.** Audio remains
+in memory and new capture is blocked. Free space and retry saving.
 
 ### A send is slow or the transcript sounds wrong
 
-Read the status-strip transcription, cleanup, and paste/send durations. They
-measure processing, not the duration of your speech or remote reply generation.
-A dash means no measurement; **Last result** persists while listening re-arms.
-
-Compare the raw transcript to the cleaned result. If the raw speech is wrong,
-check microphone/profile, levels, and the selected STT model. If only the cleaned
-text is wrong, check the selected cleanup model/prompt. First-model-load delay is
-different from a repeating send delay. Do not change all three models at once.
+Compare transcription, cleanup and paste/send processing times under **Last
+result**. A dash means unmeasured. Check microphone, profile, levels and STT
+for raw errors. For cleanup errors inspect model and prompt. Change one thing
+at a time and separate cold starts from recurring delay.
 
 ### Readback is silent, clipped, or repeats
 
-Check the relevant global toggle, selected contact/conversation, inbox state, and
-Piper assets. Then follow the audio path one stage at a time: Piper input strip,
-Voicemeeter output bus, actual headset or Discord return input. A lit virtual-input
-meter with no output-bus signal usually points to routing, not transcription.
-
-For Away clipping, test whether Discord's noise processing is removing quiet
-speech on the phone or the PC return leg. Change one setting and repeat a short
-test; do not disable processing everywhere without checking for echo.
-[Discord's Krisp FAQ](https://support.discord.com/hc/en-us/articles/360040843952-Krisp-FAQ)
-shows where noise suppression is controlled.
-
-Repeated self-dictation suggests a return-path loop. Repeated agent replies may
-instead be duplicate watcher/hook events. Stop automatic sending before
-investigating either condition. Neither cause is established just by hearing an
-odd transcript.
+Check toggles, contact, conversation, inbox and Piper assets. Trace the input
+strip through mixer bus to headset or Discord return. For clipping test one
+[noise suppression](https://support.discord.com/hc/en-us/articles/360040843952-Krisp-FAQ)
+setting at a time on each leg. Check echo. Stop automatic sending before
+investigating feedback loops or duplicate hooks.
 
 ### Memory use or Windows crashes
 
-Local model weights, GPU buffers, and multiple Electron processes consume memory;
-high usage alone is not proof of a leak or stack overflow. The current safeguards
-bound inbox state and transcript-watcher reads, and stop runaway dictation.
-They do not prove that every native backend is leak-free or that a Windows blue
-screen has been fixed. Record the time, model, app stage, and crash/stop code for a
-separate investigation. Long-duration live stability testing remains outstanding.
-
-See [Debug mode](../DEBUG.md) for log collection and
-[the dashboard reference](hands-free-dashboard.md) for exact queue limits and
-storage behavior. Redact private speech, contact identities, and credentials
-before sharing logs.
+Model weights, GPU buffers and Electron consume memory. Usage alone cannot
+diagnose leaks. Record time, model, stage and stop code. Queue, watcher and
+capture limits don't establish all-day stability or a crash fix.
+See [Debug mode](../DEBUG.md) and [dashboard limits](hands-free-dashboard.md).
+Redact speech, identities and credentials before sharing logs.
 
 ## Private data and safe updates
 
-The development channel normally stores app data at
-`%APPDATA%\OpenWhispr-development`; installed/staging channels can use another
-folder. Follow the path shown by the running app rather than assuming all builds
-share settings. Inbox overflow is local plaintext under `readback-overflow`.
-Recovery audio, contact backups, transcripts, and logs can contain private data.
+Development usually uses `%APPDATA%\OpenWhispr-development`. Verify the running
+profile. Protect plaintext `readback-overflow`, recovery audio, contacts,
+backups, transcripts and logs. Local transcription and cleanup still allow
+agents, Discord, Away, cloud processing and sync to transmit data.
 
-Local STT and cleanup keep those processing stages on the PC. Sending text to an
-agent or Discord, cloud model selection, sharing/sync, and the Away call can still
-send data off the computer. “Local model” does not make the whole workflow offline.
-
-Back up code and private configuration before replacing the app. Do not install
-an upstream release over your working fork assuming all custom features survive.
-Review model/backend updates in a separate branch or worktree when they overlap
-custom speech code. See the [current handoff](../CLAUDE_HANDOFF.md) for validation
-status and [collaboration workflow](AI_ORCHESTRATION.md) for safe development.
+Back up code and private configuration before replacing this fork. Test
+overlapping upstream speech updates in a separate branch or worktree.
+See the [current handoff](../CLAUDE_HANDOFF.md) and
+[collaboration workflow](AI_ORCHESTRATION.md).

@@ -42,6 +42,15 @@
       const length=size*movement*(1.1+.45*uniforms.uFlow.value+.20*uniforms.uSpark.value)*uniforms.uSpikes.value;
       const tip=surface(axis).addScaledVector(axis.clone().multiply(new THREE.Vector3(1.06,1,.98)).normalize(),length);
       const spike=tip.multiplyScalar(weights.x).addScaledVector(surface(a),weights.y).addScaledVector(surface(b),weights.z);
-      return surface(q).lerp(spike,smooth(.04,.88,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value)*(.30+.45*Math.max(0,uniforms.uSpikes.value-1))*smooth(0,.88,weights.x));
+      const p=surface(q).lerp(spike,smooth(.04,.88,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value)*(.30+.45*Math.max(0,uniforms.uSpikes.value-1))*smooth(0,.88,weights.x));
+      const limit=uniforms.uBodyLimit?.value;
+      if(limit>0) {
+        const bend=uniforms.uBend.value;
+        const inv=1/Math.max(1,p.lengthSq()),x=p.x*p.x,y=p.y*p.y,z=p.z*p.z;
+        p.x+=bend.x*(y-z)*inv;p.y+=bend.y*(z-x)*inv;p.z+=bend.z*(x-y)*inv;
+        const r=p.length(),start=.8*limit,tail=limit-start;
+        if(r>start)p.multiplyScalar((start+tail*(1-Math.exp((start-r)/tail)))/r);
+      }
+      return p;
     };
   }

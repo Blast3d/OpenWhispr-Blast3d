@@ -312,6 +312,7 @@ const { reapStaleSidecars } = require("./src/helpers/sidecarReaper");
 const {
   stopSpeech,
   sweepStalePiperWavs,
+  isPiperAvailable,
   preparePiperSpeech,
   discardPreparedSpeech,
   onSpeechPlayback,
@@ -1031,6 +1032,7 @@ async function startApp() {
         clipboardManager,
         openExternal: (url) => shell.openExternal(url),
         speech: {
+          available: isPiperAvailable,
           prepare: preparePiperSpeech,
           discard: discardPreparedSpeech,
           onPlayback: onSpeechPlayback,

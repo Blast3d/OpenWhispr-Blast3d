@@ -19,25 +19,23 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
         getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),
         on: (event, listener) => screenListeners.push({ event, listener }),
       },
-      BrowserWindow: class FakeBrowserWindow {
+      BrowserWindow: class FakeBrowserWindow extends require("node:events").EventEmitter {
         constructor(options) {
+          super();
           this.options = options;
           this.protectionCalls = [];
           this.closeCalls = 0;
           this.setBoundsCalls = 0;
           this.visible = false;
           this.bounds = { x: 0, y: 0, width: 0, height: 0 };
-          this.windowListeners = new Map();
           this.sent = [];
           this.webContentsListeners = new Map();
           this.webContents = {
+            isDestroyed: () => false,
             on: (event, listener) => this.webContentsListeners.set(event, listener),
             send: (channel, payload) => this.sent.push({ channel, payload }),
           };
           createdBrowserWindows.push(this);
-        }
-        on(event, listener) {
-          this.windowListeners.set(event, listener);
         }
         setContentProtection(value) {
           this.protectionCalls.push(value);
@@ -54,7 +52,7 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
         }
         close() {
           this.closeCalls += 1;
-          this.windowListeners.get("closed")?.();
+          this.emit("closed");
         }
         getBounds() {
           return this.bounds;

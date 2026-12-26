@@ -108,7 +108,7 @@ function checkPixels(nativeImage) {
   assert.throws(() => composite({ x: 0, y: 0, width: Infinity, height: 20 }));
 }
 
-if (process.versions.electron) {
+if (process.type === "browser") {
   const { app, nativeImage } = require("electron");
   app.disableHardwareAcceleration();
   app

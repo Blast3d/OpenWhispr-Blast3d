@@ -1,7 +1,17 @@
+  // Integrate the easing rate exactly. Dragging a speed slider must not rescale
+  // time already elapsed or change a worker's phase.
+  function advanceWorkerClock(state,target,dt) {
+    if(dt<=0)return 0;
+    const difference=state.rate-target,change=Math.expm1(-16*dt);
+    const elapsed=target*dt-difference*change/16;
+    state.rate+=difference*change;
+    state.time+=elapsed;
+    return elapsed;
+  }
   // Every worker circles the main body inside its own latitude lane of one tilted shell.
   // Lanes stay apart for any mix of orbit clocks, so a speaking worker can stop while the rest fly on.
   const WORKER_ORBIT={slots:4,helperRadius:.7,gap:.25,radialDrift:.12,latitudeDrift:.05,
-    latitudes:[.3,-.3,.92,-.92],entries:[.5,2.7,3.9,5.6],turn:[.95,.9,1.2,1.15],surge:.5,tilt:.5,roll:0,rock:[.12,.16]};
+    latitudes:[.3,-.3,.92,-.92],entries:[.5,2.7,3.9,5.6],turn:[.51,.43,.62,.52],surge:.24,tilt:.5,roll:0,rock:[.055,.065]};
   function workerSurfaceRadius({morph=1,response=1,spikes=1,size=1,spikeEnergy=1}={}) {
     const surface=(1.06*(1.27+.61*morph*(1+.45*response)+.07*response)+Math.hypot(.12*morph,.08*morph))*(1+.055*response);
     const energy=Math.max(0,Math.min(1,(spikeEnergy-.025)/.875));
@@ -41,7 +51,7 @@
       +surge*(Math.sin(clock*surgeRate+phase)-Math.sin(phase)));
     const latitude=latitudes[lane]+latitudeDrift*(.6*wave(4,.5,.8)+.4*wave(5,.23,.37));
     const radius=m.radius+band*m.band+radialDrift*(1+.6*wave(6,.4,.7)+.4*wave(7,.17,.29));
-    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
+    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*t*(10+t*(6*t-15));};
     const point=(distance,elevation)=>workerOrbitPoint(distance,elevation,angle,nod,lean);
     // The inner shell is born straight out along its own lane, which no other lane crosses.
     if(band===0)return point(radius*smooth(progress/.8),latitude);

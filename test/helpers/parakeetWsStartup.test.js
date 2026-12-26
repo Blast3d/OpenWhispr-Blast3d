@@ -8,7 +8,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const modelData = require("../../src/models/modelRegistryData.json");
 
-function loadHelper(name, mocks) {
+function loadHelper(name, mocks, timers = {}) {
   const filename = require.resolve(`../../src/helpers/${name}`);
   const localRequire = createRequire(filename);
   const module = { exports: {} };
@@ -23,11 +23,44 @@ function loadHelper(name, mocks) {
       clearTimeout,
       setInterval,
       clearInterval,
+      ...timers,
     },
     { filename }
   );
   return module.exports;
 }
+
+test("startup releases its deadline after readiness, early exit or a rejected signal", async () => {
+  const active = new Set();
+  const Server = loadHelper(
+    "parakeetWsServer",
+    {
+      "./sidecarPidFile": {},
+      "./debugLogger": { debug() {} },
+      "../utils/serverUtils": { getAvailableParallelism: () => 4 },
+    },
+    {
+      setTimeout: (fn) => {
+        active.add(fn);
+        return fn;
+      },
+      clearTimeout: (fn) => active.delete(fn),
+    }
+  );
+  const server = new Server();
+  await server._waitForReady(Promise.resolve(true));
+  assert.equal(active.size, 0);
+  await assert.rejects(server._waitForReady(Promise.resolve(false)), /died during startup/);
+  assert.equal(active.size, 0);
+  await assert.rejects(server._waitForReady(Promise.reject(Error("closed"))), /closed/);
+  assert.equal(active.size, 0);
+  const waiting = server._waitForReady(new Promise(() => {}));
+  assert.equal(active.size, 1);
+  const [expire] = active;
+  expire();
+  await assert.rejects(waiting, /failed to start within/);
+  assert.equal(active.size, 0);
+});
 
 async function startupArgs(modelName, runtime = "offline", language = null, registry = modelData) {
   const calls = [];

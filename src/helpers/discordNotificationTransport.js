@@ -54,7 +54,9 @@ function runDesktop(
         ? ["prepare_send", "set_draft", "submit_message"]
         : payload.action === "call"
           ? ["prepare_call"]
-          : [];
+          : payload.action === "finish"
+            ? ["finish_call"]
+            : [];
     let nextStage = 0;
     let authorizedStages = 0;
     let settled = false;
@@ -143,6 +145,12 @@ function runDesktop(
             authorizedStages !== stages.length
           )
             throw new Error("Send receipt lacked required authorization stages");
+          if (
+            ((payload.action === "call" && result?.started === true) ||
+              (payload.action === "finish" && result?.status === "disconnected")) &&
+            authorizedStages !== 1
+          )
+            throw new Error("Call action lacked authorization");
           finish(result || unavailable());
         } catch {
           finish(unavailable());
@@ -389,6 +397,8 @@ function createDiscordNotificationTransport({
   senderDisplayName = "",
 }) {
   let observer = null;
+  // Never persist, transfer or reconstruct ownership from notification history.
+  let outgoing = null;
   const identity = (contact) =>
     JSON.stringify([contact?.userId, contact?.channelId, contact?.displayName, senderDisplayName]);
   const endObserver = () => {
@@ -442,15 +452,69 @@ function createDiscordNotificationTransport({
     status: "unavailable",
     reason: "authorization_revoked",
   });
+  const observeConnection = (session, state) => {
+    if (!session) return state;
+    if (session !== outgoing || session.lost)
+      return { status: "unavailable", reason: "connection_changed" };
+    // Older desktop helpers called the second tile "answered". Do not let
+    // an older helper bypass pickup recognition for a voice-gated delivery.
+    if (state.status === "answered" && typeof session.heardHello === "function")
+      state = { ...state, status: "present" };
+    if (
+      (session.token && state.token && session.token !== state.token) ||
+      (session.token && state.status === "idle") ||
+      ["voice_target_mismatch", "connection_changed", "window_changed"].includes(state.reason)
+    ) {
+      session.lost = true;
+      return state;
+    }
+    if (state.token && (state.canLeave === true || ["present", "ringing"].includes(state.status)))
+      session.token ||= state.token;
+    if (state.status !== "present") return state;
+    if (!session.token || state.token !== session.token) return denied();
+    // The desktop shows the expected peer's card before the handset answers.
+    // Only a fresh, recognized hello on this dial opens the speech gate.
+    if (!session.confirmed && session.waiting && session.heardHello?.() === true)
+      session.confirmed = true;
+    session.waiting = true;
+    return session.confirmed
+      ? { ...state, status: "answered", reason: "hello_confirmed" }
+      : { ...state, status: "ringing", reason: "awaiting_hello" };
+  };
   const transport = {
+    async inspectAudio() {
+      const result = await desktop({ action: "audio" }, { timeoutMs: 4000 });
+      return ["ready", "return_off", "input_muted", "return_muted", "mixer_stopped"].includes(
+        result?.audio
+      )
+        ? result.audio
+        : "unknown";
+    },
+    async inspectSender(contact) {
+      if (!senderDisplayName.trim()) return "not_pinned";
+      if (!contact?.success || !contact.channelId) return "not_configured";
+      // Inspect the current view only. No navigation, focus, clipboard or live
+      // call observation owned by an in-progress delivery is reused here.
+      const state = await serialize(() =>
+        desktop({ action: "status", contact, senderDisplayName }, { timeoutMs: 4000 })
+      );
+      if (state?.errorCode === "verify_sender") return "unverified";
+      if (state?.errorCode === "verify_channel") return "other_view";
+      if (state?.status === "idle" && state.reason === "no_local_call") return "verified";
+      return "unknown";
+    },
     async verifyCall(contact, { token, signal, authorize } = {}) {
       if (typeof token !== "string" || !token)
         return { status: "unavailable", reason: "connection_unverified" };
       const allowed = () => !signal?.aborted && permitted(authorize, "verify_call");
       return serialize(async () => {
         if (!allowed()) return denied();
-        const state = await readStatus(contact);
+        const raw = await readStatus(contact);
         if (!allowed()) return denied();
+        const session = outgoing;
+        if (session && (session.key !== identity(contact) || session.lost))
+          return { status: "unavailable", reason: "connection_changed" };
+        const state = observeConnection(session, raw);
         if (state.token !== token)
           return {
             status: "unavailable",
@@ -459,7 +523,7 @@ function createDiscordNotificationTransport({
         return state;
       });
     },
-    async call(contact, { signal, authorize, onObservation = () => {}, requireIdle = false } = {}) {
+    async call(contact, { signal, authorize, onObservation = () => {}, requireIdle = false, heardHello, ownership } = {}) {
       const allowed = (stage) => !signal?.aborted && permitted(authorize, stage);
       let state = await serialize(async () => {
         if (!allowed("queue_acquired")) return denied();
@@ -488,6 +552,9 @@ function createDiscordNotificationTransport({
         return desktop({ action: "call", contact, senderDisplayName }, { authorize: allowed });
       });
       const started = state.started === true;
+      const session = started ? { key: identity(contact), heardHello, ownership, token: null } : null;
+      outgoing = session;
+      state = observeConnection(session, state);
       const attempt = {
         started,
         ringingObserved: false,
@@ -533,18 +600,18 @@ function createDiscordNotificationTransport({
         await wait(observing(contact) ? observedRingPollMs : ringPollMs);
         // The ring delay never owns the clipboard queue. Each observation is
         // independently serialized and cannot steal focus or reopen the DM.
-        state = await serialize(async () => {
+        const raw = await serialize(async () => {
           if (!allowed("poll_acquired")) return denied();
           return readStatus(contact);
         });
+        state = observeConnection(session, raw);
         observe(state);
         if (token && state.token && state.token !== token)
           return complete({ status: "unavailable", reason: "connection_changed" });
         token ||= state.token;
         observedCall ||= !!token || ["ringing", "answered"].includes(state.status);
       }
-      // Never invoke Disconnect: even a last-moment ringing check can race
-      // with the recipient answering. Let Discord's ring attempt expire.
+      // Finish delivery before closing the owned call, even on timeout.
       if (!allowed("ring_complete")) return complete(denied());
       if (state.status === "answered") return complete(state);
       return complete({
@@ -572,9 +639,28 @@ function createDiscordNotificationTransport({
         );
       });
     },
-    // The call conversation is over: release its observer. Later checks, if
-    // any, fall back to one-shot helpers.
+    async finishCall(contact, { authorize, ownership } = {}) {
+      const session = outgoing;
+      // Consume the capability before any await. No retry, even on a lost acknowledgment.
+      if (!session || !ownership || ownership !== session.ownership ||
+          session.finishing || session.lost || !session.token ||
+          !senderDisplayName.trim() || session.key !== identity(contact)) return "blocked";
+      session.finishing = true;
+      const allowed = () => outgoing === session && !session.lost &&
+        session.key === identity(contact) && permitted(authorize, "finish_call");
+      return serialize(async () => {
+        if (!allowed()) return "blocked";
+        // A fresh, independent helper rechecks sender, DM, voice target,
+        // session and button before asking for one short-lived grant.
+        const result = await desktop({
+          action: "finish", contact, senderDisplayName, token: session.token,
+        }, { authorize: allowed, timeoutMs: 7500 });
+        return ["disconnected", "already_ended", "blocked"].includes(result?.status)
+          ? result.status : "unverified";
+      });
+    },
     endCall() {
+      outgoing = null;
       endObserver();
     },
   };

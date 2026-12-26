@@ -1,6 +1,6 @@
 ---
 name: openwhispr-hands-free-maintenance
-description: "Guides diagnosis and improvement of Windows OpenWhispr hands-free dictation, spoken commands, always-listening capture, Piper vs OpenAI Realtime spoken TTS readback, PageDown/MouseButton4 barge-in, and local STT timing. Not for: hosted cloud API/CLI integrations (openwhispr-api / openwhispr-cli), docked Control Panel rendering/input (openwhispr-unified-workspace), watcher/helper answer routing (openwhispr-agent-watchers), or UIA composer focus internals (windows-uia-composer-target)."
+description: "Guides diagnosis and improvement of Windows OpenWhispr hands-free dictation, spoken commands, always-listening capture, Piper vs OpenAI Realtime spoken TTS readback, PageDown/MouseButton4 barge-in, and local STT timing. Not for: hosted cloud API/CLI integrations (openwhispr-integrations), docked Control Panel rendering/input (openwhispr-unified-workspace), watcher/helper answer routing (openwhispr-agent-watchers), or UIA composer focus internals (windows-uia-composer-target)."
 ---
 
 # OpenWhispr Hands-Free Maintenance

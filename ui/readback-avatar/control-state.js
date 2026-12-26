@@ -1,6 +1,8 @@
   const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,spotify:true,spotifyStyle:'vesper',spotifyTarget:'both',controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
-    const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
+    const workerDefaults={workerSize:100,workerSpeed:100,workerLiquid:100,workerFlow:100};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,...workerDefaults,motion:null,spotify:true,spotifyStyle:'vesper',spotifyTarget:'both',controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
+    const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150],
+      workerSize:[50,150],workerSpeed:[15,180],workerLiquid:[20,160],workerFlow:[20,180]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
     const dirty=new Set(),unsaved=new Set(),latestRequest=new Map();
@@ -70,6 +72,7 @@
       for(const [key,item] of Object.entries(patch)) {
         dirty.add(key);
         state[key]=item;
+        if(Object.hasOwn(workerDefaults,key))apply(key,item);
       }
       if(!Object.keys(patch).length)return pending;
       const request=++requestSequence;
@@ -130,6 +133,7 @@
     document.addEventListener('click',event=>{
       const id=event.target?.closest?.('button')?.id;
       if(palettes.some(p=>p.id===id))void save({palette:id});
+      else if(id==='workerReset')void save(workerDefaults);
       else if(id==='toggleControls')void save({controlsOpen:!$('controlsPanel').hidden});
       else if(id==='toggleActivity')void save({activityOpen:!$('activityPanel').hidden});
       else if(id==='claudeToggleActivity')void save({claudeActivityOpen:!$('claudeActivityPanel').hidden});

@@ -708,7 +708,7 @@ test("a bot heartbeat completion has only the Codex readback route", async () =>
   );
 });
 
-test("the first Codex acknowledgment speaks once while subsequent work stays in activity", () => {
+test("the first Codex acknowledgment speaks once while routine work stays in activity", () => {
   const h = harness();
   h.append(sessionMeta({ id: "lead", source: "vscode" }));
   h.append(
@@ -757,7 +757,45 @@ test("the first Codex acknowledgment speaks once while subsequent work stays in 
   assert.ok(h.activity.snapshot().entries.some(({ text }) => text === "Now reading more files."));
 });
 
-test("Codex progress after a tool and final-only answers do not become acknowledgments", () => {
+test("only fresh useful Codex commentary reaches local speech between tools and the final", () => {
+  const h = harness({ realDelivery: true });
+  const remote = [];
+  h.setRemoteDelivery((kind, original) => remote.push(original.text) && false);
+  const timestamp = new Date(HELPER_NOW - 500).toISOString();
+  const message = (text, phase = "commentary") => JSON.stringify({
+    type: "response_item", timestamp, payload: {
+      type: "message", role: "assistant", phase, content: [{ type: "output_text", text }],
+    },
+  }) + "\n";
+  const request = JSON.stringify({
+    type: "event_msg", timestamp, payload: { type: "user_message", message: "Check the sound." },
+  }) + "\n";
+  const tool = JSON.stringify({
+    type: "response_item", timestamp, payload: { type: "function_call", name: "exec", call_id: "one" },
+  }) + "\n";
+  h.append(sessionMeta(questionOwner()) + request + message("I'll check the sound.") + tool);
+  h.append(message("I fixed src/app.js.") + message("The microphone is muted.", "analysis"));
+  const update = message("The recording is silent. I ran npm test.");
+  h.append(update.slice(0, -8));
+  assert.equal(h.events.length, 1);
+  h.append(update.slice(-8) + update + tool);
+  h.append(message("The sound is clear again."));
+  assert.equal(h.session.canRead(h.events[1]), false);
+  assert.equal(h.session.canRead(h.events[2]), true);
+  assert.ok(h.activity.snapshot().entries.some(({ text }) => text.includes("npm test")));
+  assert.deepEqual(remote, []);
+  const finished = "Your recording is ready.";
+  h.append(message(finished, "final_answer") + complete(finished));
+  h.append(message("I found another problem."));
+  assert.deepEqual(h.events.map(({ text }) => text), [
+    "I'll check the sound.", "The recording is silent.", "The sound is clear again.", finished,
+  ]);
+  assert.equal(h.session.canRead(h.events[2]), false);
+  assert.equal(h.session.canRead(h.events[3]), true);
+  assert.deepEqual(remote, [finished]);
+});
+
+test("routine Codex activity after a tool and final-only answers do not become acknowledgments", () => {
   const h = harness();
   h.append(sessionMeta({ id: "lead", source: "vscode" }));
   const user = (timestamp) =>

@@ -23,6 +23,7 @@ export interface ReadbackItem {
 }
 
 export interface HandsFreeState {
+  desktopVoice?: { enabled: boolean; message?: string; elapsedMs?: number; speechToResultMs?: number };
   version: number;
   navigation?: { id: string; attempt: number; resume: boolean };
   targetKey?: string;

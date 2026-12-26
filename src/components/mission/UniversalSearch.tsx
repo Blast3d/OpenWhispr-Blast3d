@@ -1,10 +1,10 @@
 import { useCallback, useRef } from "react";
 import SearchPalette, { type Hit } from "./SearchPalette";
-import { views, type Section } from "./model";
+import { views, workspaceTools, type ControlSection, type Section } from "./model";
 import type { ControlPanelNavItem, ControlPanelView } from "../controlPanelNav";
 import type { NoteItem } from "../../types/electron";
 export interface Actions {
-  open: (section: Section) => void;
+  open: (section: Section, target?: ControlSection) => void;
   workspace: (id: string) => void;
   view: (id: ControlPanelView) => void;
   settings: (id?: string) => void;
@@ -37,18 +37,22 @@ export default function UniversalSearch(props: {
         text: "OpenWhispr",
         action: () => actions.view(id),
       })),
-      ...Object.entries({
-        tasks: "Task inbox",
-        orchestrator: "Orchestrator",
-        brain: "Brain memories",
-        usage: "Provider usage",
-        skills: "Skill packs",
-        "team-mix": "Team mix",
-        experiments: "Experiments",
-      }).map(([id, title]) => ({
-        kind: "Workspace",
+      ...([
+        ["conversation", "Saved conversation"],
+        ["review", "Run review and acceptance"],
+        ["workers", "Worker details"],
+        ["readiness", "Bot readiness and CLI versions"],
+        ["settings", "Run settings, automation and lead"],
+      ] as const).map(([id, title]) => ({
+        kind: "Run controls",
         title,
         text: "Orchestrator",
+        action: () => actions.open("Run controls", id),
+      })),
+      ...Object.entries(workspaceTools).map(([id, title]) => ({
+        kind: "Workspace",
+        title,
+        text: id === "brain" ? "Brain memories" : "Workspace",
         action: () => actions.workspace(id),
       })),
       ...Object.entries({

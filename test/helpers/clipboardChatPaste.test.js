@@ -42,6 +42,49 @@ function receiptChild(output = "PASTE_SENT\r\n", code = 0) {
   return child;
 }
 
+test("pinned input guards the exact window at focus, paste and Enter and rejects invalidation during the delay", async () => {
+  const scripts = [];
+  const manager = createManager((command, args) => {
+    assert.equal(command, "powershell.exe");
+    scripts.push(args.at(-1));
+    return receiptChild("", 6);
+  });
+  manager.resolveWindowsChatInputBinary = () => "compiled.exe";
+  let valid = true;
+  const target = { ...CHAT_TARGET, missionProof: "a".repeat(64), missionValid: () => valid };
+  const paste = () => manager.pasteWithNircmdOrPowerShell(null, {
+    verifiedChatTarget: target, expectedClipboardText: "private draft",
+  });
+  const refused = (err) => err.inputRefused === true;
+  const focus = await manager._focusWindowsVsCodeChatComposer(
+    target.targetWindow, target.targetMode, target.missionProof
+  );
+  assert.equal(focus.success, false);
+  assert.equal(focus.error, "ERROR pin_changed");
+  await assert.rejects(paste(), refused);
+  await assert.rejects(manager._sendWindowsEnter(target), refused);
+  assert.equal(scripts.length, 3);
+  for (const script of scripts) {
+    assert.match(script, /Get-MissionWindow \$hwnd\).proof -ne \$expectedMissionProof/);
+    assert.ok(script.includes(target.missionProof));
+    assert.doesNotMatch(script, /private draft/);
+    assert.ok(script.length < 32000);
+    if (process.platform === "win32") {
+      const parsed = childProcess.spawnSync("powershell.exe", [
+        "-NoProfile", "-NonInteractive", "-Command",
+        "$ErrorActionPreference = 'Stop'; [void][scriptblock]::Create([Console]::In.ReadToEnd())",
+      ], { input: script, encoding: "utf8", windowsHide: true, timeout: 5000 });
+      assert.equal(parsed.status, 0, parsed.stderr);
+    }
+  }
+  assert.match(scripts[1], /Get-MissionHash .*Clipboard.*GetText/);
+  assert.doesNotMatch(scripts[2], /::SetForegroundWindow/);
+  const waiting = [paste(), manager._sendWindowsEnter(target)];
+  valid = false;
+  await Promise.all(waiting.map((call) => assert.rejects(call, refused)));
+  assert.equal(scripts.length, 3);
+});
+
 test("compiled chat input sends only one verified action at a time and never replays", async () => {
   for (const [paste, enter, expected, ok] of [
     ["PASTE_SENT", "ENTER_SENT", ["paste", "enter"], true],

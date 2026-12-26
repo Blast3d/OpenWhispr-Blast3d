@@ -155,23 +155,49 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   } | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const showDiscarded = useShowDiscarded();
-  const [workspace, setWorkspace] = useState({id: "orchestrator", revision: 0});
+  const [activeView, setActiveView] = useState<ControlPanelView>("home");
+  const missionEnabled = isMissionControlEnabled();
+  const home = useHomeController(missionEnabled, activeView, setActiveView);
+  const [workspace, setWorkspace] = useState({
+    id: missionEnabled ? "tasks" : "orchestrator",
+    revision: 0,
+  });
+  const openWorkspace = (id: string) => {
+    if (missionEnabled && (id === "orchestrator" || id === "team-mix")) {
+      home.open("Run controls", id === "team-mix" ? "team-mix" : "conversation");
+      return;
+    }
+    setWorkspace((prev) => ({ id, revision: prev.revision + 1 }));
+    setActiveView("workspace");
+  };
+  type Selection = NonNullable<Awaited<ReturnType<typeof window.electronAPI.takeWorkspaceSelection>>>;
+  const navigateWorkspace = React.useRef<(selection: Selection) => void>(null);
+  navigateWorkspace.current = (selection) => {
+    setShowSettings(false);
+    setShowSearch(false);
+    home.setQuery(null);
+    if (typeof selection !== "string") {
+      if (selection.run) home.mission.select(selection.run);
+      setWorkspace((prev) => ({ ...prev, revision: prev.revision + 1 }));
+      home.open("Run controls", selection.section);
+      return;
+    }
+    if (missionEnabled && selection === "orchestrator") {
+      // A repeat dock request also needs a fresh view acknowledgement.
+      setWorkspace((prev) => ({ ...prev, revision: prev.revision + 1 }));
+    }
+    openWorkspace(selection);
+  };
   useEffect(() => {
     let mounted = true;
     const select = async () => {
-      const id = await window.electronAPI?.takeWorkspaceSelection?.();
-      if (id && mounted) {
-        setShowSettings(false);
-        setShowSearch(false);
-        setWorkspace(previous => ({id, revision: previous.revision + 1}));
-        setActiveView("workspace");
-      }
+      const selection = await window.electronAPI?.takeWorkspaceSelection?.();
+      if (selection && mounted) navigateWorkspace.current?.(selection);
     };
     const off = window.electronAPI?.onWorkspaceSelected?.(select);
     queueMicrotask(() => { if (mounted) void select(); });
     return () => { mounted = false; off?.(); };
   }, []);
-  const [activeView, setActiveView] = useState<ControlPanelView>("home");
   React.useLayoutEffect(() => {
     // A remount can land on Home without the previous Workspace cleanup running.
     if (activeView !== "workspace") {
@@ -179,8 +205,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     }
   }, [activeView]);
   const handsFree = useHandsFreeState();
-  const missionEnabled = isMissionControlEnabled();
-  const home = useHomeController(missionEnabled, activeView, setActiveView);
   const { focus, mismatch } = useLiveFocus(missionEnabled, handsFree.state);
   const setMissionQuery = home.setQuery;
   const openSearch = useCallback(
@@ -195,10 +219,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       setShowSettings(true);
     },
     classic: () => setShowSearch(true),
-    workspace: (id) => {
-      setWorkspace((prev) => ({ id, revision: prev.revision + 1 }));
-      setActiveView("workspace");
-    },
+    workspace: openWorkspace,
     note: (item) => {
       if (item.space_id != null) navigateToContainer(item.space_id, item.folder_id ?? null);
       else setActiveFolderId(item.folder_id ?? null);
@@ -1159,8 +1180,12 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
               {activeView === "home" && missionEnabled && (
                 <Suspense fallback={<p>Loading Mission Control…</p>}>
                   <MissionHome
+                    key={workspace.revision}
                     mission={home.mission}
                     section={home.section}
+                    controls={home.controls}
+                    intent={home.intent}
+                    launch={home.launch}
                     actions={homeActions}
                     search={openSearch}
                     voice={handsFree.state}
@@ -1169,7 +1194,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                   />
                 </Suspense>
               )}
-              {activeView === "workspace" && <WorkspacePanel key={workspace.revision} id={workspace.id} />}
+              {activeView === "workspace" && <WorkspacePanel key={workspace.revision} id={workspace.id} mission={missionEnabled} />}
               {(activeView === "hands-free" || handsFreeVisited) && (
                 <div hidden={activeView !== "hands-free"}>
                   {handsFree.error && (

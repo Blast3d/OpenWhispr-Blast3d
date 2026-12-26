@@ -12,6 +12,7 @@ import PanelGrid from "./PanelGrid";
 import ActivityOrbit from "./ActivityOrbit";
 import type { Actions } from "./UniversalSearch";
 import { date, type Snapshot } from "./model";
+import { issueSummary, taskIssues, taskRank } from "./taskStatus";
 export default function Overview({
   data,
   voice,
@@ -25,11 +26,9 @@ export default function Overview({
 }) {
   const { run, tasks, brain } = data;
   const count = (status: string) => tasks.filter((t) => t.status === status).length;
-  const attention = ["review", "blocked", "failed"];
-  const ordered = [...tasks].sort((a, b) => rank(a.status) - rank(b.status));
-  function rank(s: string) {
-    return ["working", "blocked", "review", "failed", "queued", "done"].indexOf(s);
-  }
+  const attention = ["review", ...taskIssues];
+  const ordered = [...tasks].sort((a, b) => taskRank(a.status) - taskRank(b.status));
+  const issues = issueSummary(tasks);
   const pending = voice?.items.filter(
     (i) => i.responseType === "question" && i.status === "pending" && i.kind !== "orchestrator"
   ).length;
@@ -54,13 +53,13 @@ export default function Overview({
             <span>Voice questions</span>
             <strong>{q}</strong>
           </button>
-          <button className="mc-stat" onClick={() => actions.open("Map")}>
+          <button className="mc-stat" onClick={() => actions.open("Run controls", "review")}>
             <span>Awaiting review</span>
             <strong>{count("review")}</strong>
           </button>
           <button className="mc-stat" onClick={() => actions.open("Map")}>
-            <span>Blocked or failed</span>
-            <strong>{count("blocked") + count("failed")}</strong>
+            <span style={{ flex: 1 }}>{issues || "No execution issues reported"}</span>
+            <ArrowUpRight size={15} aria-label="View task map" />
           </button>
           <div className="mc-row mc-line">
             <span className="mc-tags">
@@ -80,7 +79,7 @@ export default function Overview({
                 style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
                 title={t.title}
               >
-                <b>{t.worker}</b> · {t.title}
+                <b>{t.worker}</b> · {t.status} · {t.title}
               </div>
             ))}
           <button className="mc-btn" onClick={() => actions.open("Briefing")}>
@@ -98,8 +97,8 @@ export default function Overview({
         <div className="mc-inside">
           <div className="mc-row">
             <h3>Current project</h3>
-            <button className="mc-link" onClick={() => actions.workspace("orchestrator")}>
-              Orchestrator <ArrowUpRight style={{ display: "inline" }} size={13} />
+            <button className="mc-link" onClick={() => actions.open("Run controls")}>
+              Conversation <ArrowUpRight style={{ display: "inline" }} size={13} />
             </button>
           </div>
           {run ? (

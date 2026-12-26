@@ -1,105 +1,80 @@
 # Network Allowlist
 
-Outbound hosts the OpenWhispr desktop app contacts. For firewall, proxy, and
-DNS filter configuration.
-
-All connections are client-initiated over TLS. No inbound ports.
+Desktop outbound TLS on port 443. Use HTTPS unless WSS is specified.
+No inbound firewall rule is needed for these services.
 
 ## Required by default
 
-Contacted by every install using OpenWhispr Cloud (the default after
-onboarding).
-
-| Host                                          | Protocol | Port | Purpose                                                                            |
-| --------------------------------------------- | -------- | ---- | ---------------------------------------------------------------------------------- |
-| `api.openwhispr.com`                          | HTTPS    | 443  | Cloud API: transcription, sync, agent reasoning, settings, usage.                  |
-| `auth.openwhispr.com`                         | HTTPS    | 443  | Account sign-in and session refresh (Better Auth).                                 |
-| `github.com`, `objects.githubusercontent.com` | HTTPS    | 443  | Application auto-update (release artifacts via electron-updater, GitHub provider). |
+OpenWhispr Cloud uses `api.openwhispr.com` for transcription, sync, reasoning,
+settings and usage, plus `auth.openwhispr.com` for Better Auth sign-in and
+refresh. GitHub updates, where enabled, use `github.com` and
+`objects.githubusercontent.com`.
 
 ## Required for streaming transcription
 
-OpenWhispr Cloud routes streaming sessions through one of four providers.
-Allowlist all four unless a specific provider is pinned in configuration.
+Allow all four WSS hosts for Cloud unless pinned to a provider.
 
-| Host                                | Protocol   | Port | Purpose                                                                                 |
-| ----------------------------------- | ---------- | ---- | --------------------------------------------------------------------------------------- |
-| `api.deepgram.com`                  | WSS        | 443  | Deepgram streaming transcription.                                                       |
-| `api.openai.com`                    | WSS, HTTPS | 443  | OpenAI Realtime streaming transcription.                                                |
-| `streaming.assemblyai.com`          | WSS, HTTPS | 443  | AssemblyAI streaming transcription. Token endpoint is HTTPS; live session is WSS.       |
-| `generativelanguage.googleapis.com` | WSS, HTTPS | 443  | Gemini Live streaming transcription. Live session is WSS; batch transcription is HTTPS. |
+- `api.deepgram.com` for Deepgram.
+- `api.openai.com` for OpenAI Realtime, also HTTPS.
+- `streaming.assemblyai.com` for AssemblyAI, plus HTTPS token exchange.
+- `generativelanguage.googleapis.com` for Gemini Live, plus HTTPS batch.
 
 ## Required for local model downloads
 
-Contacted only when a user opts into a local model (Whisper, Parakeet, or a
-local GGUF reasoning model). Not required for cloud-only installs.
+Cloud-only installs can skip these downloads.
 
-| Host                                                    | Protocol | Port | Purpose                                                                     |
-| ------------------------------------------------------- | -------- | ---- | --------------------------------------------------------------------------- |
-| `huggingface.co`                                        | HTTPS    | 443  | Whisper GGML, Parakeet, GGUF, and embedding model downloads.                |
-| `cdn-lfs.huggingface.co`, `cdn-lfs-us-1.huggingface.co` | HTTPS    | 443  | HuggingFace large-file CDN (LFS-backed model files).                        |
-| `github.com`, `objects.githubusercontent.com`           | HTTPS    | 443  | sherpa-onnx, llama.cpp, whisper.cpp, and Qdrant binaries (GitHub releases). |
+- `huggingface.co`, `cdn-lfs.huggingface.co` and `cdn-lfs-us-1.huggingface.co`
+  serve Whisper GGML, Parakeet, GGUF and embedding weights.
+- `github.com` and `objects.githubusercontent.com` supply sherpa-onnx,
+  llama.cpp, whisper.cpp and Qdrant binaries.
 
 ## Required for Google Calendar (optional feature)
 
-Contacted only if the user connects Google Calendar in settings.
-
-| Host                    | Protocol | Port | Purpose                                                     |
-| ----------------------- | -------- | ---- | ----------------------------------------------------------- |
-| `accounts.google.com`   | HTTPS    | 443  | OAuth authorization.                                        |
-| `oauth2.googleapis.com` | HTTPS    | 443  | OAuth token exchange and revoke.                            |
-| `www.googleapis.com`    | HTTPS    | 443  | Calendar event and calendar list reads.                     |
-| `openwhispr.com`        | HTTPS    | 443  | OAuth desktop callback redirect (`/auth/desktop-callback`). |
+Authorize via `accounts.google.com`, exchange/revoke via `oauth2.googleapis.com`,
+read events/lists via `www.googleapis.com` and redirect via `openwhispr.com`
+at `/auth/desktop-callback`.
 
 ## Required for URL audio import (optional feature)
 
-Contacted only when a user pastes a URL into the Upload view to download and
-transcribe its audio. Downloads are HTTPS-only and hosts resolving to
-private/internal addresses are rejected.
-
-| Host                                                                               | Protocol | Port | Purpose                                                                      |
-| ---------------------------------------------------------------------------------- | -------- | ---- | ---------------------------------------------------------------------------- |
-| `www.youtube.com`, `youtube.com`, `youtu.be`, `m.youtube.com`, `music.youtube.com` | HTTPS    | 443  | YouTube page/metadata fetch for pasted YouTube links (bundled yt-dlp).       |
-| `*.googlevideo.com`                                                                | HTTPS    | 443  | YouTube media CDN — the actual audio stream download.                        |
-| _User-pasted hosts_                                                                | HTTPS    | 443  | Direct audio/video URL imports contact whatever public host the user pastes. |
+Upload contacts public HTTPS hosts from pasted audio/video URLs. Private/internal
+addresses are rejected. YouTube metadata via bundled yt-dlp uses `www.youtube.com`,
+`youtube.com`, `youtu.be`, `m.youtube.com` or `music.youtube.com`. Media uses
+`*.googlevideo.com`.
 
 ## BYOK provider hosts (only if configured)
 
-Required only when a user configures their own API key for the corresponding
-provider. Skip any provider not in use.
+Enable only selected providers.
 
-| Host                                                                             | Protocol   | Port | Used when                                                                                                                                                                                                                                                                                                                                                |
-| -------------------------------------------------------------------------------- | ---------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api.openai.com`                                                                 | HTTPS      | 443  | OpenAI API key configured (transcription or reasoning).                                                                                                                                                                                                                                                                                                  |
-| `*.cognitiveservices.azure.com`, `*.openai.azure.com`, `*.services.ai.azure.com` | HTTPS      | 443  | Azure AI Foundry / Azure OpenAI speech-to-text configured (custom transcription provider pointed at your own Azure resource endpoint).                                                                                                                                                                                                                   |
-| `api.anthropic.com`                                                              | HTTPS      | 443  | Anthropic API key configured.                                                                                                                                                                                                                                                                                                                            |
-| `generativelanguage.googleapis.com`                                              | WSS, HTTPS | 443  | Gemini API key configured. Batch transcription is HTTPS; the Live streaming model opens a WSS session.                                                                                                                                                                                                                                                   |
-| `api.groq.com`                                                                   | HTTPS      | 443  | Groq API key configured.                                                                                                                                                                                                                                                                                                                                 |
-| `atc.tinfoil.sh`, `*.tinfoil.sh`                                                 | WSS, HTTPS | 443  | Tinfoil API key configured. `atc.tinfoil.sh` serves the enclave attestation bundle (verified locally against an embedded sigstore root). Inference and realtime transcription connect to an enclave host assigned dynamically at runtime (e.g. `inference.tinfoil.sh`, `router.infN.tinfoil.sh`), so allowlist `*.tinfoil.sh` rather than pinning hosts. |
-| `api.mistral.ai`                                                                 | HTTPS      | 443  | Mistral API key configured.                                                                                                                                                                                                                                                                                                                              |
-| `api.deepgram.com`                                                               | WSS, HTTPS | 443  | Deepgram API key configured. Realtime-only: dictation and note recording open a WSS session (there is no file-upload or retry path); the Settings connection test calls `/v1/models` over HTTPS.                                                                                                                                                         |
-| `streaming.assemblyai.com`                                                       | WSS, HTTPS | 443  | AssemblyAI API key configured. `/v3/token` mints the short-lived session token over HTTPS; the live session is WSS. Realtime-only, like Deepgram.                                                                                                                                                                                                        |
-| `api.assemblyai.com`                                                             | HTTPS      | 443  | AssemblyAI API key configured. Credential check when the key is tested in Settings (`/v2/transcript`).                                                                                                                                                                                                                                                   |
-| `openrouter.ai`                                                                  | HTTPS      | 443  | OpenRouter selected as a reasoning provider (`/api/v1/models` is fetched even without a key).                                                                                                                                                                                                                                                            |
+- OpenAI transcription/reasoning uses `api.openai.com`.
+- Azure Foundry/OpenAI transcription uses the configured resource under
+  `*.cognitiveservices.azure.com`, `*.openai.azure.com` or `*.services.ai.azure.com`.
+- Anthropic, Groq and Mistral use `api.anthropic.com`, `api.groq.com` and
+  `api.mistral.ai` respectively.
+- Gemini uses the streaming and batch protocols above.
+- Tinfoil fetches attestation from `atc.tinfoil.sh` and checks the embedded
+  sigstore root locally. Allow HTTPS/WSS `*.tinfoil.sh` for dynamic inference
+  and transcription endpoints such as `inference.tinfoil.sh` and `router.infN.tinfoil.sh`.
+- Deepgram dictation/notes use WSS `api.deepgram.com` without upload/retry.
+  Settings checks HTTPS `/v1/models`.
+- AssemblyAI uses WSS `streaming.assemblyai.com` with HTTPS `/v3/token` for
+  short-lived credentials. Settings checks `api.assemblyai.com` at `/v2/transcript`.
+- OpenRouter reasoning fetches `openrouter.ai` `/api/v1/models` even without a key.
 
 ## Notes
 
-- The app uses Electron's network stack, which honors system proxy settings
-  (macOS System Settings, Windows Internet Options / WPAD, GNOME proxy) and
-  PAC scripts on all platforms.
-- Connections fail with `ENOTFOUND` if DNS is filtered, `ECONNREFUSED` /
-  `ETIMEDOUT` if a firewall blocks the host, and `CERT_HAS_EXPIRED` /
-  `UNABLE_TO_VERIFY_LEAF_SIGNATURE` if a TLS-intercepting proxy is in the
-  path without its root certificate trusted by the OS.
-- IP-pinning is not supported. The hosts above resolve to provider-managed
-  IPs that change without notice.
-- On minimal Linux containers without a system CA bundle (Alpine, distroless),
-  set `NODE_EXTRA_CA_CERTS` to your CA bundle path so corporate TLS interception
-  is trusted.
+Electron honors system proxies and PAC. Avoid IP pinning because providers
+change addresses. On minimal Linux set `NODE_EXTRA_CA_CERTS` to the trusted
+CA bundle if needed.
+
+- `ENOTFOUND` or `Could not resolve host` suggests DNS filtering.
+- `ECONNREFUSED`, `Connection refused` or `ETIMEDOUT` warrants a firewall check.
+- `CERT_HAS_EXPIRED` or `UNABLE_TO_VERIFY_LEAF_SIGNATURE` warrants checking
+  certificates and TLS interception trust.
 
 ## How to test
 
-Run from a machine on the same network as the user. A successful response
-(any HTTP status, including `401`) confirms the network path works.
+Use the affected network. Any HTTP status including `401` demonstrates
+reachability only.
 
 ```sh
 # OpenWhispr Cloud reachability
@@ -114,8 +89,3 @@ curl -v https://generativelanguage.googleapis.com/v1beta/models
 # Model downloads (only if local mode is in use)
 curl -v -I https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
 ```
-
-If a request returns `Could not resolve host`, the DNS layer (resolver,
-filter, or ad blocker) is blocking the domain. If it hangs or returns
-`Connection refused`, a firewall is blocking the port. If it returns a TLS
-error, a proxy is intercepting the connection without a trusted root.

@@ -8,14 +8,23 @@ const { spawnSync } = require("node:child_process");
 async function build() {
   const output = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "openwhispr-mission-"));
   const substitutes = {
-    settingsStore: "export const getSettings=()=>({})",
+    settingsStore: "export const getSettings=()=>({pressEnterAfterTargetPaste:window.enterEnabled})",
     policyStore: "export const usePolicyStore={getState:()=>({})}",
     policyRules:
       "export const isAgentAllowed=()=>true; export const isLlmSelectionAllowed=()=>true",
     dictationAgentInference:
-      'export const resolveChatStreamingInference=()=>({config:{mode:"openwhispr",model:"Fixture"}})',
+      'export const resolveChatStreamingInference=()=>({config:window.chatConfig ?? {mode:"openwhispr",model:"Fixture"}})',
     ReasoningService:
-      'export default {async *processTextStreamingCloud(messages){ window.prompts.push(messages[0].content); yield {type:"content",text:"Quiet reminder\\nDisplay a small indicator."} }}',
+      `export default {
+        async *processTextStreamingCloud(messages) {
+          window.prompts.push(messages[0].content);
+          yield {type:"content",text:"Quiet reminder\\nDisplay a small indicator."};
+        },
+        async *processTextStreamingAI(messages, model, provider) {
+          window.prompts.push({model,provider});
+          yield {type:"content",text:"Local reminder\\nDisplay an indicator."};
+        }
+      }`,
   };
   await require("esbuild").build({
     entryPoints: [path.join(__dirname, "missionControl.jsx")],
@@ -49,7 +58,7 @@ async function build() {
   const child = spawnSync(require("electron"), [__filename, output], {
     env,
     windowsHide: true,
-    timeout: 55000,
+    timeout: 75000,
     stdio: "inherit",
   });
   process.exitCode = child.status ?? 1;
@@ -113,6 +122,10 @@ if (!process.versions.electron) {
       await wait(75);
     };
     const count = (sel) => js("document.querySelectorAll(" + JSON.stringify(sel) + ").length");
+    const section = async (name) => {
+      await js(`[...document.querySelectorAll('nav.mc-tabs button')].find(b => b.textContent.trim() === ${JSON.stringify(name)}).click()`);
+      await wait(140);
+    };
     await wc.loadFile(path.join(output, "ui.html"));
     await wait(550);
     const body = () => js("document.body.innerText");
@@ -123,6 +136,30 @@ if (!process.versions.electron) {
       await tap(".ao-sat");
       assert.match(await body(), /Reviewing test results/);
       await tap(".ao-x");
+      await click("Awaiting review");
+      const workspace = () => js("window.workspaceRequests.at(-1)");
+      const request = await workspace();
+      assert.equal(request.id, "orchestrator");
+      assert.equal(request.section, "review");
+      assert.equal(request.run, "sample");
+      assert.equal(request.mission, true);
+      assert.equal(request.hidden, false);
+      assert.ok(request.bounds[3] >= 210);
+      assert.equal(await js("document.querySelector('.mc-project').value"), "sample");
+      await js("window.latestRun='other';document.querySelector('[aria-label=\"Refresh local records\"]').click()");
+      await wait(120);
+      assert.equal((await workspace()).run, "sample");
+      assert.equal(await js("window.workspaceRequests.includes(null)"), false);
+      await js("const tool=document.querySelector('.mc-tools select');tool.value='contributions';tool.dispatchEvent(new Event('change',{bubbles:true}))");
+      assert.equal(await js("window.where"), undefined);
+      await tap(".mc-tools button");
+      assert.equal(await js("window.where"), "contributions");
+      await js("window.latestRun='sample'");
+      await section("Overview");
+      assert.equal(await workspace(), null);
+      await click("Conversation");
+      assert.equal((await workspace()).section, "conversation");
+      await section("Overview");
       await click("Edit layout");
       await tap('[aria-label="Hide Brain"]');
       assert.equal(await count('[data-pg-id="memory"]'), 0);
@@ -164,6 +201,185 @@ if (!process.versions.electron) {
       await click("Add as idea");
       assert.match(await body(), /Ideas \(2\)/);
       await snap("workshop");
+      for (const [title, id] of [
+        ["Video skills", "skills-video"],
+        ["Blender and 3D skills", "skills-modeling"],
+        ["Coding skills", "skills-engineering"],
+      ]) {
+        await click(title);
+        assert.equal(await js("window.where"), id);
+      }
+      await click("Routines");
+      await js(`window.chatConfig = {mode:"local",model:"",provider:""};
+        window.installed = [
+          {id:"small",providerId:"qwen",name:"Small",isDownloaded:true},
+          {id:"large",providerId:"gemma",name:"Large",isDownloaded:true},
+          {id:"missing",providerId:"qwen",name:"Missing",isDownloaded:false}
+        ];
+        window.electronAPI.modelGetAll = async () => window.installed; void 0;`);
+      await click("Workshop");
+      await fill('.iw-field textarea[rows="2"]', "Local idea");
+      const picker = 'select[aria-label="Workshop model"]';
+      const reviewDisabled = () =>
+        js("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Review request')).disabled");
+      assert.equal(await reviewDisabled(), true);
+      assert.equal(await count(picker + " option"), 3);
+      const choose = async (id) => {
+        await js(`(() => { const s=document.querySelector('${picker}');s.value='${id}';s.dispatchEvent(new Event('change',{bubbles:true})) })()`);
+        await wait(70);
+      };
+      await choose("large");
+      await click("Review request");
+      await choose("small");
+      assert.equal(await count('[aria-label="Confirm AI request"]'), 0);
+      await click("Review request");
+      assert.match(await body(), /Recipient model:\s+Local · Small/);
+      await click("Approve and send");
+      assert.deepEqual(await js("window.prompts[1]"), {model:"small",provider:"qwen"});
+      assert.equal(await js("window.chatConfig.model"), "");
+      await click("Add as idea");
+      await click("Review request");
+      await js("window.installed = []");
+      await click("Approve and send");
+      assert.equal(await js("window.prompts.length"), 2);
+      assert.match(await body(), /no local models|no longer installed/i);
+      await click("Routines");
+      await click("Workshop");
+      assert.equal(await reviewDisabled(), true);
+      assert.match(await body(), /no local models/i);
+      await click("Routines");
+      await js(`(() => {
+        const k = Object.keys(localStorage).find(k => k.startsWith("idea-workshop:v1:"));
+        const board = JSON.parse(localStorage.getItem(k));
+        const [a,b,c] = board.ideas.map(i => i.id);
+        board.poll = {
+          workers: { Claude:[a,b], Codex:[b,c], Grok:[a,b], Gemini:[c,c,b] },
+          lead: { name:"ASTRA", ideaId:b }
+        };
+        localStorage.setItem(k, JSON.stringify(board));
+      })()`);
+      await js(`window.chatConfig.model = "small";
+        window.installed = [{id:"small",providerId:"qwen",name:"Small",isDownloaded:true}];`);
+      await click("Workshop");
+      assert.equal(await js(`document.querySelector('${picker}').value`), "small");
+      assert.match(await body(), /Worker votes · 8 of 8/);
+      assert.match(await body(), /3 votes · You, Claude, Grok/);
+      await click("Sort by score");
+      const voters = () => js("document.querySelector('.iw-item .iw-voters').textContent");
+      assert.equal(await voters(), "5 votes · Claude, Codex, Gemini, Grok, ASTRA (lead)");
+      await tap('.iw-item button[aria-pressed="false"]');
+      assert.equal(await voters(), "6 votes · You, Claude, Codex, Gemini, Grok, ASTRA (lead)");
+      await click("Routines");
+      await click("Workshop");
+      assert.equal(await voters(), "6 votes · You, Claude, Codex, Gemini, Grok, ASTRA (lead)");
+      await tap('.iw-item button[aria-pressed="true"]');
+      assert.equal(await voters(), "5 votes · Claude, Codex, Gemini, Grok, ASTRA (lead)");
+      await snap("workshop-ballots");
+      await click("Review request");
+      await js('window.chatConfig = {mode:"openwhispr",model:"Fixture"}');
+      await click("Approve and send");
+      assert.equal(await js("window.prompts.length"), 2);
+      assert.match(await body(), /Chat settings changed/);
+      await js('window.chatConfig = {mode:"local",model:"small",provider:"qwen"}');
+      const voice = async (type, id="") => {
+        await js("window.dispatchVoice(" + JSON.stringify({type,id}) + ")");
+        await wait(130);
+      };
+      const current = () => js("document.querySelector('.mc-tabs [aria-current]').textContent.trim()");
+      const draft = () => js("document.querySelector('[aria-label=\"Prompt draft\"]').value");
+      const sends = () => js("window.pinRequests.filter(x=>x.type==='send')");
+      await click("Track as goal");
+      assert.equal(await current(), "Goals");
+      assert.ok(await js("document.querySelector('[aria-label=\"New goal\"]').value.length"));
+      await fill('[aria-label="New goal"]', "Setup takes under five minutes");
+      await click("Add goal");
+      await click("Attach result");
+      await fill('[aria-label="Source details"]', "Trial log");
+      await fill('[aria-label="Result description"]', "3m45s on a clean profile.");
+      await click("Pass");
+      await click("Save result");
+      assert.equal(await count('.mc-goal[data-status="supported"]'), 1);
+      await fill('[aria-label="New goal"]', "People prefer this version");
+      await click("Add goal");
+      await snap("goals");
+      await voice("goals", "unproven");
+      assert.equal(await count(".mc-goal"), 1);
+      assert.match(await js("window.spoken"), /People prefer/);
+      await click("Request check");
+      assert.match(await draft(), /People prefer/);
+      assert.equal((await sends()).length, 0);
+      await click("Clear draft");
+      await section("Goals");
+      await click("Retract");
+      assert.equal(await count('.mc-goal[data-status="supported"]'), 0);
+      await voice("workflow", "project delivery");
+      assert.equal(await current(), "Workshop");
+      await section("Workflows");
+      await fill('[aria-label="Outcome note"]', "Reviewed this brief");
+      await click("Done");
+      await snap("workflows");
+      await tap('[data-testid="workflow-action"]');
+      assert.equal(await current(), "Goals");
+      await section("Workflows");
+      await click("Done");
+      await tap('[data-testid="workflow-action"]');
+      assert.match(await draft(), /Steps recorded done: 2\/4/);
+      await voice("pin", "map");
+      await click("Add run summary and dependencies");
+      assert.match(await draft(), /depends on Verify the voice pipeline/);
+      await voice("focusPin");
+      assert.equal(await current(), "Map");
+      assert.match(await body(), /Steps recorded done/);
+      await voice("reviewPin");
+      await snap("prompts");
+      await voice("sendPin");
+      assert.equal(await current(), "Map");
+      assert.match(await body(), /Local reminder/);
+      assert.equal(await js("window.prompts.length"), 3);
+      await voice("sendPin");
+      assert.equal(await js("window.prompts.length"), 3);
+      await voice("pin", "samplerepo");
+      await voice("draft", "Check XC-15.");
+      await section("Briefing");
+      await voice("focusPin");
+      assert.equal(await count(".mc-prompts"), 1);
+      assert.equal(await js("window.pinRequests.at(-1).id"), "binding");
+      await voice("reviewPin");
+      await voice("draft", "Keep v2.1!");
+      await voice("sendPin");
+      assert.equal((await sends()).length, 0);
+      await voice("reviewPin");
+      await js("window.changed=true");
+      await voice("sendPin");
+      assert.match(await body(), /Window changed/);
+      assert.equal(await draft(), "Check XC-15.\n\nKeep v2.1!");
+      await voice("sendPin");
+      assert.equal((await sends()).length, 1);
+      await js("window.changed=false");
+      await click("Refresh windows");
+      await click("Pin SampleRepo");
+      await click("Review pinned prompt");
+      await js("window.enterEnabled=false");
+      await click("Send pinned prompt");
+      assert.equal((await sends()).length, 1);
+      await click("Review pinned prompt");
+      await click("Send pinned prompt");
+      assert.equal((await sends()).length, 2);
+      assert.equal((await sends())[1].pressEnterAfterTargetPaste, false);
+      assert.match(await body(), /Pasted. Press Enter/);
+      await voice("draft", "For this run");
+      await voice("reviewPin");
+      const selectRun = async (id) => {
+        await js("(()=>{const s=document.querySelector('.mc-project');s.value="+JSON.stringify(id)+";s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await wait(140);
+      };
+      await selectRun("other");
+      assert.equal(await draft(), "");
+      await selectRun("sample");
+      assert.equal(await draft(), "For this run");
+      await voice("sendPin");
+      assert.equal((await sends()).length, 2);
+      await click("Clear draft");
       await click("Routines");
       await fill('[aria-label="Routine name"]', "Coding session");
       await click("Save routine");
@@ -179,20 +395,20 @@ if (!process.versions.electron) {
         "document.querySelector('.mcsp-q').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))"
       );
       await wait(120);
-      await tap("nav button:nth-child(4)");
+      await section("Briefing");
       await click("Read aloud");
       assert.match(await js("window.spoken"), /blocked/);
       await click("Mark caught up");
       await snap("briefing");
-      await tap("nav button:nth-child(6)");
+      await section("Team");
       await fill('[aria-label="Added weight Google"]', "18");
       assert.match(await body(), /25.42%/);
       await snap("team");
-      await tap("nav button:nth-child(7)");
+      await section("Map");
       await tap(".mcdm-node");
       assert.ok((await count(".mcdm-node")) >= 4);
       await snap("map");
-      await tap("nav button:nth-child(5)");
+      await section("Memory");
       await click("Compare locally");
       assert.match(await body(), /Input mismatch/);
       await tap('[aria-label="Next step"]');
@@ -206,22 +422,24 @@ if (!process.versions.electron) {
         await wait(130);
         for (const name of [
           "Overview",
+          "Run controls",
           "Workshop",
+          "Goals",
+          "Workflows",
+          "Prompts",
           "Routines",
           "Briefing",
           "Memory",
           "Team",
           "Map",
         ]) {
-          await tap(
-            "nav.mc-tabs button:nth-child(" +
-              (["Overview", "Workshop", "Routines", "Briefing", "Memory", "Team", "Map"].indexOf(
-                name
-              ) +
-                1) +
-              ")"
-          );
+          await section(name);
           await wait(100);
+          if (name === "Run controls") {
+            const [x, y, width, height] = (await workspace()).bounds;
+            assert.ok(x >= 0 && x + width <= w.getContentSize()[0]);
+            assert.ok(y > 0 && height >= 210 && y + height <= w.getContentSize()[1]);
+          }
           const overflow = await js("document.documentElement.scrollWidth-window.innerWidth");
           if (overflow > 1) throw new Error(name + " overflow " + overflow + " at " + width);
           if (width === 390) await snap("narrow-" + name);
@@ -229,7 +447,7 @@ if (!process.versions.electron) {
       }
       assert.deepEqual(errors, []);
       console.log(
-        "PASS 7 views, desktop + 390 + 320, layout, voice routine, search, AI preview, cancel, approval, vote, brief and review, cohort display, graph and forecast."
+        "PASS 11 views, desktop + 390 + 320, goal evidence, workflows, prompt pinning, review, changed target, isolation, pinned controls, layout, voice routine, search, AI preview, local model selection, missing models, changed route, cancel, approval, vote, brief and review, cohort display, graph and forecast."
       );
     } catch (e) {
       console.log(errors, String(e), e.stack, (await body()).slice(-650));

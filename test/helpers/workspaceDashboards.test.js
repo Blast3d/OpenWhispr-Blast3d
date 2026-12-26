@@ -138,6 +138,84 @@ test("docked shortcuts wait for the requested page without showing the desktop",
   assert.equal(messages.length, 3);
 });
 
+test("a docked shortcut acknowledges Electron's final loading event without a second layout", async () => {
+  const { desk, owner } = harness();
+  const create = desk.createView;
+  let busy = true;
+  desk.createView = () => {
+    const view = create();
+    view.webContents.isLoadingMainFrame = () => busy;
+    return view;
+  };
+  const id = "skills-video";
+  const opened = desk.openDocked(id);
+  assert.equal(desk.takeSelection(), id);
+  await desk.sync(owner, { id, bounds: [0, 0, 600, 400] });
+  assert.equal(desk.takeSelection(), id, "loadURL resolved before the main frame settled");
+  busy = false;
+  desk.view.webContents.emit("did-stop-loading");
+  assert.equal(desk.takeSelection(), null);
+  assert.deepEqual(await opened, { success: true });
+});
+
+test("a late page event cannot accept a hidden, changed or superseded shortcut", async () => {
+  const { desk, owner } = harness();
+  const layout = { id: "skills-video", bounds: [0, 0, 600, 400] };
+  await desk.sync(owner, layout);
+  const wc = desk.view.webContents;
+  wc.isLoadingMainFrame = () => true;
+  const first = desk.openDocked(layout.id);
+  assert.equal(desk.takeSelection(), layout.id);
+  await desk.sync(owner, layout);
+  wc.isLoadingMainFrame = () => false;
+  wc.url = desk.origin + "/skills?pack=video#project=agent-orchestrator";
+  wc.emit("did-stop-loading");
+  assert.equal(desk.takeSelection(), layout.id);
+  await desk.sync(owner, { ...layout, hidden: true });
+  wc.emit("did-stop-loading");
+  assert.equal(desk.takeSelection(), layout.id);
+  const next = desk.openDocked("brain");
+  assert.equal((await first).success, false);
+  assert.equal(desk.takeSelection(), "brain");
+  wc.emit("did-stop-loading");
+  assert.equal(desk.takeSelection(), "brain");
+  await desk.sync(owner, { ...layout, id: "brain" });
+  assert.deepEqual(await next, { success: true });
+});
+
+test("skill shortcuts open only the selected OpenWhispr pack", async () => {
+  const { desk, owner, loads } = harness();
+  desk.manager.createControlPanelWindow = async () => {};
+  for (const pack of ["video", "engineering", "modeling"]) {
+    const id = "skills-" + pack;
+    const result = desk.openDocked(id);
+    await new Promise(setImmediate);
+    assert.equal(desk.takeSelection(), id);
+    await desk.sync(owner, { id, bounds: [10, 20, 500, 400] });
+    assert.deepEqual(await result, { success: true });
+    assert.equal(loads.at(-1), "http://127.0.0.1:5271/skills?pack=" + pack + "#project=openwhispr");
+  }
+  for (const bad of ["skills-other", "skills-video#run=123", "skills-video?project=other"]) {
+    assert.equal((await desk.openDocked(bad)).success, false);
+  }
+});
+
+test("returning to a task pack restores the project only on explicit selection", async () => {
+  const { desk, owner } = harness();
+  const request = { id: "skills-video", bounds: [20, 20, 480, 360] };
+  await desk.sync(owner, request);
+  const wc = desk.view.webContents;
+  const target = desk.origin + "/skills?pack=video";
+  await wc.loadURL(target + "#project=video");
+  await desk.sync(owner, { ...request, bounds: [20, 20, 600, 500] });
+  assert.equal(wc.getURL(), target + "#project=video");
+  const opened = desk.openDocked(request.id);
+  assert.equal(desk.takeSelection(), request.id);
+  await desk.sync(owner, request);
+  assert.equal((await opened).success, true);
+  assert.equal(wc.getURL(), target + "#project=openwhispr");
+});
+
 test("a superseded or failed docked shortcut cannot reopen its page later", async () => {
   const { desk, owner, service } = harness();
   const older = desk.openDocked("tasks");
@@ -191,7 +269,7 @@ test("embedded dashboard cards share one restricted child view, resizing preserv
     contributions: "/contributions",
     experiments: "/experiments",
     "system-map": "/system-map",
-    skills: "/skills",
+    skills: "/skills#project=openwhispr",
     jev: "/jev",
     "team-mix": "/#team-mix",
   })) {
@@ -220,6 +298,70 @@ test("embedded dashboard cards share one restricted child view, resizing preserv
   assert.equal(blocked, true);
   await desk.sync(owner, null);
   assert.equal(children.size, 0);
+});
+
+test("Mission Control distinguishes an empty or pinned run from the standalone viewer", async () => {
+  const { desk, owner, loads } = harness();
+  const base = { id: "orchestrator", bounds: [0, 0, 500, 400], mission: true };
+  for (const extra of [
+    { section: "settings" },
+    { run: "", section: "../lead" },
+    { run: null, section: "review" },
+    { run: "../abc", section: "review" },
+    { run: "a&run=b", section: "workers" },
+    { run: "x".repeat(161), section: "conversation" },
+    { id: "tasks", run: "other", section: "workers" },
+  ]) {
+    assert.equal(await desk.sync(owner, { ...base, ...extra }), false);
+  }
+  assert.deepEqual(loads, []);
+  const request = { ...base, run: "run-a", section: "review" };
+  for (const [props, path] of [
+    [base, "/"],
+    [{ ...request, run: "" }, "/?panel=controls&run=&section=review"],
+    [request, "/?panel=controls&run=run-a&section=review"],
+    [{ ...request, section: "team-mix" }, "/?panel=controls&run=run-a&section=settings#team-mix"],
+  ]) {
+    assert.equal(await desk.sync(owner, props), true);
+    assert.equal(loads.at(-1), "http://127.0.0.1:5271" + path);
+    await desk.sync(owner, { ...props, hidden: true });
+    await desk.sync(owner, { ...props, bounds: [20, 40, 310, 430] });
+  }
+  assert.equal(loads.length, 4, "resize or overlay should preserve an unsaved review");
+});
+
+test("a dock request cannot succeed on a previous run or on the standalone root", async () => {
+  for (const wrong of ["/", "/?panel=controls&run=old&section=review"]) {
+    const { desk, owner } = harness();
+    const request = { id: "orchestrator", bounds: [0, 0, 500, 400], run: "new", section: "review" };
+    await desk.sync(owner, { ...request, run: "old" });
+    const result = desk.openDocked("orchestrator");
+    desk.takeSelection();
+    desk.view.webContents.loadURL = async function (url) {
+      this.url = new URL(wrong, url).href;
+      this.emit("did-navigate", {}, this.url, 200);
+    };
+    assert.equal(await desk.sync(owner, request), false);
+    assert.equal((await result).success, false);
+    assert.equal(desk.getDockedView(owner), null);
+  }
+});
+
+test("Workspace links return to Run controls with their exact run and settings target", async () => {
+  const { desk, owner, messages } = harness();
+  await desk.sync(owner, { id: "tasks", mission: true, bounds: [0, 0, 500, 400] });
+  const navigate = (url) => {
+    let stopped = false;
+    desk.view.webContents.emit("will-navigate", { preventDefault: () => { stopped = true; } }, url);
+    return stopped;
+  };
+  assert.equal(navigate("http://127.0.0.1:5271/memory"), false);
+  assert.equal(navigate("http://127.0.0.1:5271/?run=../bad"), true);
+  assert.equal(navigate("https://example.test/?run=other"), true);
+  assert.deepEqual(messages, []);
+  assert.equal(navigate("http://127.0.0.1:5271/?run=project-A#lead"), true);
+  assert.deepEqual(messages, [["workspace-selected"]]);
+  assert.deepEqual(desk.takeSelection(), { id: "orchestrator", run: "project-A", section: "lead" });
 });
 
 test("restoring a minimized window attaches the requested page without a connection error", async () => {

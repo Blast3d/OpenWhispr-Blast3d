@@ -26,6 +26,9 @@ test("visualizer returns counts and only one requested assignment, excluding mem
       { ...row, id: second, title: "hidden task", status: "review" },
       { status: "blocked" },
       { status: "failed" },
+      { status: "timeout" },
+      { status: "stale" },
+      { status: "rejected" },
     ],
     usage: [
       { remaining: null },
@@ -41,7 +44,7 @@ test("visualizer returns counts and only one requested assignment, excluding mem
     partial: false,
     working: 1,
     review: 1,
-    blocked: 2,
+    blocked: 4,
     memories: 0,
     questions: 1,
     lowest: { name: "Provider", model: "", remaining: 0, asOf: "sample" },

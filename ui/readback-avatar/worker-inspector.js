@@ -140,9 +140,9 @@
         const item = items.get(helper.id) || add(helper);
         point.copy(helper.root.position).project(camera);
         edge.copy(helper.root.position);
-        edge.x += helper.root.scale.x * 1.3;
+        edge.x += Math.max(helper.root.scale.x, helper.root.scale.y) * 1.3;
         edge.project(camera);
-        const size = Math.round(clamp(Math.abs(edge.x - point.x) * innerWidth, 36, 170));
+        const size = Math.round(clamp(Math.abs(edge.x - point.x) * innerWidth, 36, Math.max(170, innerHeight * .38)));
         const x = Math.round((point.x + 1) * innerWidth / 2 - size / 2);
         const y = Math.round((1 - point.y) * innerHeight / 2 - size / 2);
         const style = item.button.style, depth = Math.round((1 - point.z) * 100000);

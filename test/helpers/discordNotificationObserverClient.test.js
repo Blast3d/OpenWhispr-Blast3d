@@ -350,7 +350,8 @@ test("a different contact never reuses the call observer", async () => {
     signal: new AbortController().signal,
     authorize: () => true,
   });
-  assert.equal(verified.status, "ringing", "another contact uses a one-shot helper");
+  assert.equal(verified.status, "unavailable", "another contact cannot inherit a live pickup");
+  assert.equal(verified.reason, "connection_changed");
   assert.deepEqual(f.actions, ["call", "status"]);
   assert.equal(observer.created[0].requests, 1);
 });

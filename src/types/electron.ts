@@ -36,6 +36,7 @@ export interface TargetResponsePayload {
   responseType?: "question" | "final" | "failure";
   recovered?: boolean;
   remoteDelivery?: boolean;
+  awayReadback?: boolean;
 }
 
 export interface MainWindowInputRegion {
@@ -1146,17 +1147,35 @@ declare global {
         }
       ) => Promise<{ success: boolean; error?: string; skipped?: boolean }>;
       stopSpeech?: () => Promise<{ success: boolean; stopped?: boolean }>;
-      takeWorkspaceSelection: () => Promise<string | null>;
-      openVscodeWorkspaceDashboard: (id: "tasks" | "brain" | "orchestrator") => Promise<boolean>;
+      takeWorkspaceSelection: () => Promise<string | {
+        id: "orchestrator";
+        run?: string;
+        section: "conversation" | "lead" | "team-mix";
+      } | null>;
+      openVscodeWorkspaceDashboard: (
+        id: "tasks" | "brain" | "orchestrator" | "skills-video" | "skills-modeling" | "skills-engineering"
+      ) => Promise<boolean>;
+      onPanelActivity?: (callback: (mode: "desktop" | "mirror" | "hidden") => void) => () => void;
       missionSnapshot: (options: {
         run?: string;
         search?: string;
         patterns?: boolean;
       }) => Promise<import("../components/mission/model").Snapshot>;
       missionCommand: (action: { type: string; id: string }) => Promise<boolean>;
+      missionPin: (
+        action: import("../components/mission/model").PinAction
+      ) => Promise<import("../components/mission/model").PinReply>;
       onMissionCommand: (callback: (action: { type: string; id: string }) => void) => () => void;
       onWorkspaceSelected: (callback: () => void) => () => void;
-      setWorkspaceView: (request: {id: string; bounds: number[]; hidden?: boolean; theme?: "light" | "dark"} | null) => Promise<boolean>;
+      setWorkspaceView: (request: {
+        id: string;
+        bounds: number[];
+        hidden?: boolean;
+        theme?: "light" | "dark";
+        mission?: boolean;
+        run?: string;
+        section?: string;
+      } | null) => Promise<boolean>;
       openReadbackVisualizer?: () => Promise<{ success: boolean }>;
       setVisualizerCommands?: (request: {
         show: boolean;
@@ -1175,13 +1194,24 @@ declare global {
         text: string
       ) => Promise<{ consumed: boolean; understood?: boolean }>;
       setCompletionMode?: (mode: "off" | "call" | "message") => Promise<unknown>;
+      checkCompletionReadiness?: () => Promise<{
+        mode: "off" | "message" | "call";
+        trigger: "turn" | "project";
+        contact: boolean;
+        away: boolean;
+        canSpeak: boolean;
+        voice: boolean;
+        audio: "ready" | "return_off" | "input_muted" | "return_muted" | "mixer_stopped" | "unknown";
+        sender: "verified" | "not_pinned" | "not_configured" | "other_view" | "unverified" | "unknown";
+      }>;
+      spotifyCommand: (action: "status" | "play" | "pause" | "next" | "previous") => Promise<string>;
       canSpeakCompletion?: (id: string, verifyCall?: boolean) => Promise<boolean>;
       reportCompletionSpeech?: (id: string, status: string) => void;
       onCompletionSpeech?: (
         callback: (payload: { id: string; text: string; phase?: "greeting" | "result" }) => void
       ) => () => void;
       onCompletionConversation?: (
-        callback: (payload: { id: string; active: boolean }) => void
+        callback: (payload: { id: string; active: boolean; ringing?: boolean; listeningForHello?: boolean }) => void
       ) => () => void;
       onCompletionSpeechCancel?: (callback: (payload: { id: string }) => void) => () => void;
       onCompletionNotificationError?: (
@@ -1201,6 +1231,13 @@ declare global {
         version: number;
         targetKey?: string;
       }) => Promise<HandsFreeState | null>;
+      desktopVoice?: (request: {
+        kind: "preview" | "execute" | "cancel";
+        captureId: string;
+        body?: string;
+        sinceVoiceMs?: number;
+      }) => Promise<{ ok: boolean; error?: string; message?: string }>;
+      setDesktopVoiceEnabled?: (enabled: boolean) => Promise<void>;
       submitOrchestratorPlan?: (text: string) => Promise<{ requestId: string; reused: boolean }>;
       handsFreeAction?: (action: HandsFreeAction) => Promise<HandsFreeState>;
       canReadHandsFreeMessage?: (ref: ReadbackItem) => Promise<boolean>;

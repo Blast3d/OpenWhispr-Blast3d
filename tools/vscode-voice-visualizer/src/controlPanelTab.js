@@ -7,10 +7,23 @@ const { FeedClient } = require("./feedClient");
 
 const CONTROL_PANEL_VIEW_TYPE = "openwhispr.controlPanel";
 const ROOT = "/v1/control-panel";
-const isDockedWorkspace = (id) => id === "tasks" || id === "brain" || id === "orchestrator";
+const dockedWorkspaces = new Set(["tasks", "brain", "orchestrator", "skills-video", "skills-modeling", "skills-engineering"]);
+const isDockedWorkspace = (id) => dockedWorkspaces.has(id);
 const RECONNECTING = "Reconnecting to the OpenWhispr control panel…";
 const CONNECTION_ERRORS = new Set(["ECONNRESET", "ECONNREFUSED", "EPIPE", "invalid_link_file"]);
 const isMove = (event) => event?.kind === "pointer" && event.action === "move";
+
+// Budget the whole capture-to-paint cycle. Keep breathing room on an overrun,
+// especially when scrolling forces a full-screen encode.
+function nextDelay({ changed, unchanged, elapsed, active, interactive, incremental, full }) {
+  const cheap = incremental && !full;
+  let period = interactive ? (cheap ? 42 : 90) : active ? (cheap ? 50 : 120) : cheap ? 100 : 250;
+  if (!changed) {
+    const backoff = (active ? 50 : 100) * 2 ** Math.min(unchanged, 3);
+    period = Math.max(period, Math.min(backoff, interactive ? 80 : active ? 400 : 800));
+  }
+  return Math.max(cheap ? 12 : 40, period - Math.round(elapsed));
+}
 
 function viewportQuery({ mode, width, height }) {
   if (mode === "actual" || mode === "fit") return "?size=desktop";
@@ -58,9 +71,9 @@ body{display:flex;flex-direction:column;background:var(--vscode-editor-backgroun
 #viewport{width:100%;height:100%;display:flex;container-type:size}
 #stage[data-sizing=fit]{overflow:hidden}
 #stage:focus-within{box-shadow:inset 0 0 0 1px var(--vscode-focusBorder)}
-#surface{display:block;flex:none;margin:auto;aspect-ratio:var(--ratio);height:auto;width:max(100cqw,calc(100cqh * var(--ratio)));max-width:none;max-height:none;pointer-events:none;user-select:none}
-#stage[data-sizing=fit] #surface{width:min(100cqw,calc(100cqh * var(--ratio)))}
-#stage[data-sizing=actual] #surface{width:var(--native-width)}
+#viewport>*{display:block;flex:none;margin:auto;aspect-ratio:var(--ratio);height:auto;width:max(100cqw,calc(100cqh * var(--ratio)));max-width:none;max-height:none;pointer-events:none;user-select:none}
+#stage[data-sizing=fit] #viewport>*{width:min(100cqw,calc(100cqh * var(--ratio)))}
+#stage[data-sizing=actual] #viewport>*{width:var(--native-width)}
 #status{position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center}
 #status.retrying{inset:auto 8px 8px auto;padding:4px 8px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background));border:1px solid var(--vscode-widget-border,transparent);pointer-events:none}
 [hidden],#status:empty{display:none!important}
@@ -71,7 +84,7 @@ body{display:flex;flex-direction:column;background:var(--vscode-editor-backgroun
   <option value="actual">Actual size</option>
 </select>
 <main id="stage" tabindex="0" aria-label="OpenWhispr control panel">
-  <div id="viewport"><img id="surface" draggable="false" alt="Interactive view of the OpenWhispr desktop control panel" hidden></div>
+  <div id="viewport"><img id="surface" draggable="false" alt="Interactive view of the OpenWhispr desktop control panel" hidden><canvas id="pixels" hidden></canvas></div>
 </main><p id="status" role="status">Connecting to OpenWhispr…</p>
 <script nonce="${nonce}">${script}</script></body></html>`;
 }
@@ -96,6 +109,8 @@ class ControlPanelTab {
     this.disposed = false;
     this.generation = 0;
     this.missedRefreshes = 0;
+    this.unchanged = 0;
+    this.interactiveUntil = 0;
     this.queue = [];
     this.subscriptions = [
       panel.webview.onDidReceiveMessage((message) => this.receive(message)),
@@ -117,7 +132,11 @@ class ControlPanelTab {
 
   reset() {
     this.generation++;
+    this.paint?.finish(false);
+    this.unchanged = 0;
+    this.interactiveUntil = 0;
     clearTimeout(this.timer);
+    this.scheduledAt = null;
     this.client.controller?.abort();
     this.client.controller = null;
     this.lastFrame = null;
@@ -134,13 +153,53 @@ class ControlPanelTab {
 
   schedule(delay) {
     if (this.disposed || !this.panel.visible || !this.ready || this.polling) return;
+    const due = performance.now() + delay;
+    if (this.scheduledAt != null && this.scheduledAt <= due) return;
+    this.scheduledAt = due;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.refresh(), delay);
   }
 
+  async postPatches(frame) {
+    // postMessage delivery does not mean the PNGs were decoded. Only request a
+    // delta against the last frame the webview actually finished painting.
+    const { id, base, patches, width, height, pixelWidth, pixelHeight, instance } = frame;
+    const painted = new Promise((resolve) => {
+      const finish = (ok) => {
+        clearTimeout(timer);
+        if (this.paint?.finish === finish) this.paint = null;
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), 2000);
+      this.paint = { id, finish };
+    });
+    const pending = this.paint;
+    try {
+      const delivered = await this.panel.webview.postMessage({
+        type: "patches",
+        id,
+        base,
+        patches,
+        width,
+        height,
+        pixelWidth,
+        pixelHeight,
+        instance,
+      });
+      if (!delivered) pending.finish(false);
+      return await painted;
+    } finally {
+      pending.finish(false);
+    }
+  }
+
   async refresh() {
     if (this.disposed || !this.panel.visible || this.polling) return;
+    clearTimeout(this.timer);
+    this.scheduledAt = null;
     const generation = this.generation;
+    const started = performance.now();
+    this.lastCapture = started;
     this.polling = true;
     this.client.controller ??= new AbortController();
     let delay = 220;
@@ -148,42 +207,69 @@ class ControlPanelTab {
     try {
       link = this.client.readLink();
       // Background editors can watch the shared session without resizing it.
-      const query = this.panel.active && this.windowFocused?.() ? this.sizeQuery : "";
+      const active = this.panel.active && this.windowFocused?.();
+      const query = active ? this.sizeQuery : "";
+      const last = this.lastFrame;
+      const cursor =
+        !this.missedRefreshes &&
+        last?.link.port === link.port &&
+        last.link.token === link.token &&
+        last.id;
       const frame = await this.client.request(link, "GET", ROOT + "/frame" + query, {
         timeoutMs: 5000,
+        panelFrame: cursor ? "png:" + cursor : "png",
       });
       if (generation !== this.generation) return;
       if (
-        typeof frame?.instance !== "string" ||
-        typeof frame.data !== "string" ||
-        !frame.data.length ||
+        !frame?.instance ||
+        typeof frame.instance !== "string" ||
         !(frame.width > 0 && frame.height > 0)
       ) {
         throw new Error("Incomplete control panel frame");
       }
-      if (
-        this.missedRefreshes ||
-        this.lastFrame?.instance !== frame.instance ||
-        this.lastFrame.data !== frame.data ||
-        this.lastFrame.width !== frame.width ||
-        this.lastFrame.height !== frame.height
-      ) {
-        const delivered = await this.panel.webview.postMessage({
-          type: "frame",
-          instance: frame.instance,
-          width: frame.width,
-          height: frame.height,
-          data: frame.data,
-        });
-        if (generation !== this.generation || !delivered) return;
+      const { instance, width, height } = frame;
+      const sameView =
+        last?.instance === instance && last.width === width && last.height === height;
+      const incremental = Array.isArray(frame.patches);
+      let changed;
+      if (incremental) {
+        changed = frame.patches.length > 0;
+        if (
+          !/^[a-f0-9-]{36}$/.test(frame.id) ||
+          (frame.base !== null && (!sameView || !cursor || frame.base !== cursor)) ||
+          (!changed && (!frame.base || frame.id !== cursor))
+        ) {
+          throw new Error("Invalid frame reference");
+        }
+        if (changed && !(await this.postPatches(frame))) throw new Error("Frame was not painted");
+        if (generation !== this.generation) return;
+        this.lastFrame = { instance, width, height, id: frame.id, link };
+      } else {
+        const { data } = frame;
+        if (typeof data !== "string" || !data) throw new Error("Missing JPEG");
+        changed = !!this.missedRefreshes || !sameView || last.data !== data;
+        if (changed) {
+          const delivered = await this.panel.webview.postMessage({
+            type: "frame",
+            instance,
+            width,
+            height,
+            data,
+          });
+          if (generation !== this.generation || !delivered) return;
+        }
+        this.lastFrame = { instance, width, height, data, link };
       }
-      this.lastFrame = {
-        instance: frame.instance,
-        data: frame.data,
-        width: frame.width,
-        height: frame.height,
-        link,
-      };
+      this.unchanged = changed ? 0 : this.unchanged + 1;
+      delay = nextDelay({
+        active,
+        changed,
+        unchanged: this.unchanged,
+        incremental,
+        interactive: performance.now() < this.interactiveUntil,
+        elapsed: performance.now() - started,
+        full: !frame.base || frame.full,
+      });
       this.missedRefreshes = 0;
     } catch (error) {
       if (generation !== this.generation) return;
@@ -209,8 +295,13 @@ class ControlPanelTab {
 
   receive(message) {
     if (this.disposed || !message) return;
+    if (message.type === "painted") {
+      if (this.paint && message.id === this.paint.id) this.paint.finish(message.ok === true);
+      return;
+    }
     if (message.type === "viewport") {
       this.sizeQuery = viewportQuery(message);
+      this.schedule(0);
       return;
     }
     if (message.type === "ready") {
@@ -229,6 +320,7 @@ class ControlPanelTab {
       return;
     const { instance, event } = message;
     if (!event || !["pointer", "key", "text"].includes(event.kind)) return;
+    this.interactiveUntil = performance.now() + 350;
     if (isMove(event) && isMove(this.queue.at(-1)?.event)) this.queue.pop();
     if (this.queue.length >= 128) {
       this.reconnect();
@@ -264,7 +356,7 @@ class ControlPanelTab {
     } finally {
       this.sending = false;
       if (generation === this.generation) {
-        this.schedule(0);
+        this.schedule(Math.max(12, (this.lastCapture || 0) + 42 - performance.now()));
       } else if (!this.disposed && this.queue.length) {
         void this.sendInputs();
       }
@@ -279,4 +371,4 @@ class ControlPanelTab {
   }
 }
 
-module.exports = { ControlPanelTab, CONTROL_PANEL_VIEW_TYPE, isDockedWorkspace };
+module.exports = { ControlPanelTab, CONTROL_PANEL_VIEW_TYPE, isDockedWorkspace, nextDelay };

@@ -106,6 +106,32 @@ test("fresh Chinese browser locale survives settings hydration", async (t) => {
   );
 });
 
+test("renderer loads the selected local translation, keeps the fallback, and follows the last switch", async (t) => {
+  installNavigatorLanguage(t, "en-US");
+  installBrowserGlobals(t, { initialStorage: { uiLanguage: "fr" } });
+  const vite = await createRendererServer(t, {
+    cachePrefix: "openwhispr-locale-load-",
+  });
+  const { default: i18n, i18nReady, SUPPORTED_UI_LANGUAGES } = await vite.ssrLoadModule("/i18n.ts");
+  await i18nReady;
+  assert.equal(i18n.language, "fr");
+  assert.ok(i18n.hasResourceBundle("fr", "translation"));
+  assert.ok(i18n.hasResourceBundle("en", "translation"));
+  assert.equal(i18n.hasResourceBundle("ru", "translation"), false);
+  await Promise.all([i18n.changeLanguage("ru"), i18n.changeLanguage("en")]);
+  assert.equal(i18n.language, "en", "a delayed language load must not override the last choice");
+
+  for (const language of SUPPORTED_UI_LANGUAGES) {
+    await i18n.changeLanguage(language);
+    const translation = require("../../src/locales/" + language + "/translation.json");
+    const prompts = require("../../src/locales/" + language + "/prompts.json");
+    assert.equal(i18n.language, language);
+    assert.equal(i18n.t("settings.language.uiLabel"), translation.settings.language.uiLabel);
+    assert.equal(i18n.getResource(language, "prompts", "fullPrompt"), prompts.fullPrompt);
+  }
+  await i18n.changeLanguage("en");
+});
+
 test("main locale fallback remains implicit and yields to an explicit preference", (t) => {
   const userDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "openwhispr-ui-language-"));
   const originalEnvironment = { ...process.env };

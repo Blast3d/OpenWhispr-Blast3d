@@ -16,18 +16,21 @@ const audioWithCaptions=audio
   .replace(captionFunction,'  function setCaption(text, title, buffer) {\n    subtitleFlight.start(text, buffer, playStart);\n  }\n\n  let tbuf')
   .replace("[['level', 'Level'], ['open', 'Open'], ['wide', 'Wide'], ['round', 'Round'], ['hiss', 'Hiss']]","[['level', 'Pulse'], ['open', 'Flow'], ['wide', 'Upper'], ['round', 'Lower'], ['hiss', 'Spark']]");
 const liquid=read('liquid.js').replace('__LIQUID_MESH__',()=>read('liquid-mesh.js'))
-  .replace('__SPEAKERS__',()=>read('worker-orbits.js')+'\n'+read('speaker-state.js')+'\n'+read('speaker-visuals.js'))
+  .replace('__SPEAKERS__',()=>['worker-orbits.js','speaker-state.js','worker-physics.js','code-streams.js','speaker-visuals.js'].map(read).join('\n'))
   .replace('__SPOTIFY__',()=>['spotify-cracktro.js','spotify-styles.js','spotify-equalizer.js'].map(read).join('\n'))
   .replace('__AUDIO__',()=>audioWithCaptions)
   .replace('__SUBTITLES__',()=>read('surface-sampler.js')+'\n'+read('subtitle-timing.js')+'\n'+read('subtitle-flight.js'))
   .replace('__DASHBOARD_ORBIT__',()=>read('dashboard-orbit.js'))
   .replace('__WORKER_INSPECTOR__',()=>read('worker-inspector.js'))
+  .replace('__WORKER_PREVIEW__',()=>read('worker-preview.js'))
   .replace('__ACTIVITY__',()=>read('activity-console.js'))
   .replace('__CONTROLS__',()=>read('control-state.js'));
 new Function(liquid);
 const dashboards=read('dashboard-tabs.js');
 new Function(dashboards);
-const commands=read('voice-commands.js');
+const {voiceCommandSections}=require('../../src/helpers/voiceCommandCatalog.js');
+const commands=read('voice-commands.js').replace('__VOICE_COMMAND_SECTIONS__',
+  ()=>voiceCommandSections.toString().replace(/\r?\n/g,'\n  '));
 new Function(commands);
 const content=read('liquid-template.html')
   .replace('__COMMANDS__',()=>commands)
@@ -43,7 +46,8 @@ const idlePatterns={
   flow:/vec3 flowUnit\(vec3 p\) \{[\s\S]*?return q;\s*\}/,
   surface:/vec3 surface\(vec3 q\) \{[\s\S]*?float r=[^;]*;/,
   offsets:/vec3 p=q\*r\*vec3[\s\S]*?p\.y\+=[^;]*;/,
-  rotation:/rig\.rotation\.set\([^;]*;/,
+  // Compare the lead rig. Helpers intentionally have independent rotations.
+  rotation:/(?<![\w.])rig\.rotation\.set\([^;]*;/,
   codeRain:/float headY=[\s\S]*?float rain=[^;]*;/,
 };
 for(const [name,pattern] of Object.entries(idlePatterns)) {

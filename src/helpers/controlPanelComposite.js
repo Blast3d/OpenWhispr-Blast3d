@@ -212,4 +212,4 @@ function compositeChildImage(nativeImage, parentImage, childImage, parentDips, c
   return result;
 }
 
-module.exports = { compositeChildImage };
+module.exports = { compositeChildImage, readRaster };

@@ -465,7 +465,12 @@ class VisualizerLink {
   async controlPanelRequest(req, res, url) {
     try {
       const panel = this.options.controlPanel;
-      if (req.method === "GET") return sendJson(res, 200, await panel.frame(requestedPanelSize(url.searchParams)));
+      if (req.method === "GET") {
+        // Older clients and servers both keep the original JPEG contract.
+        const format = req.headers["x-panel-frame"];
+        const cursor = /^png(?::[a-f0-9-]{36})?$/.test(format) ? format.slice(4) : undefined;
+        return sendJson(res, 200, await panel.frame(requestedPanelSize(url.searchParams), cursor));
+      }
       const body = await this.readJson(req);
       if (url.pathname === "/v1/control-panel/workspace") {
         if (!isPlainObject(body) || Object.keys(body).length !== 1 || typeof body.id !== "string") {

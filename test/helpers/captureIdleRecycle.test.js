@@ -36,13 +36,26 @@ async function harness(cancel) {
     },
     pauseRecordingForSafety: async (reason) => calls.push(`safety:${reason}`),
   };
+  const settings = {
+    handsFreeSpokenCommands: true,
+    alwaysListeningDictation: true,
+    audioProfile: "away",
+  };
   const context = {
     useCallback: (fn) => fn,
     captureSafetyReason,
     captureBudget,
     shouldRecycleIdleCapture,
     performance: { now: () => now },
-    getSettings: () => ({ handsFreeSpokenCommands: true, alwaysListeningDictation: true }),
+    getSettings: () => settings,
+    automaticCaptureRef: { current: true },
+    callCaptureIdRef: { current: null },
+    activeCallIdRef: { current: null },
+    ringingCallRef: { current: null },
+    previewCommandTextRef: { current: "" },
+    handsFreePausedRef: { current: false },
+    startLockRef: { current: false },
+    stopLockRef: { current: false },
     window: { electronAPI: { reportHandsFreePipeline() {} } },
     logger: { info() {}, warn() {} },
     audioManagerRef: { current: manager },
@@ -55,6 +68,9 @@ async function harness(cancel) {
     },
     HANDS_FREE_AUTO_STOP_POLL_MS: 150,
     HANDS_FREE_AUTO_STOP_SPEECH_RMS: 0.05,
+    HANDS_FREE_AUTO_STOP_ACTIVE_RMS: 0.03,
+    HANDS_FREE_AUTO_STOP_MIN_RECORDING_MS: 600,
+    HANDS_FREE_AUTO_STOP_SILENCE_MS: 3000,
   };
   for (const name of [
     "autoStopIntervalRef",
@@ -89,6 +105,80 @@ async function harness(cancel) {
     },
   };
 }
+
+for (const stream of [true, false]) {
+  test(`an idle reply capture releases the microphone after hangup, streaming=${stream}`, async () => {
+    const h = await harness(() => new Promise(() => {}));
+    h.manager.isStreaming = stream;
+    h.context.callCaptureIdRef.current = h.context.activeCallIdRef.current = "call";
+    await h.tick(150);
+    assert.deepEqual(h.calls, []);
+    h.context.activeCallIdRef.current = null;
+    await h.tick(300);
+    if (stream) await h.tick(450);
+    assert.deepEqual(h.calls, [stream ? "stream-cancel" : "batch-cancel"]);
+  });
+
+  test(`ringing yields only silent automatic capture, streaming=${stream}`, async () => {
+    const h = await harness(() => new Promise(() => {}));
+    h.manager.isStreaming = stream;
+    await h.tick(150);
+    assert.deepEqual(h.calls, []);
+    h.context.ringingCallRef.current = "call";
+    await h.tick(300);
+    if (stream) await h.tick(450);
+    assert.deepEqual(h.calls, [stream ? "stream-cancel" : "batch-cancel"]);
+    assert.equal(h.active(), true);
+  });
+}
+
+test("ringing preserves speech, manual recording and uncertain capture states", async () => {
+  for (const change of [
+    (h) => {
+      h.context.automaticCaptureRef.current = false;
+    },
+    (h) => {
+      h.context.handsFreePausedRef.current = true;
+    },
+    (h) => {
+      h.context.getSettings().audioProfile = "home";
+    },
+    (h) => {
+      h.context.previewCommandTextRef.current = "hello";
+    },
+    (h) => {
+      h.context.startLockRef.current = true;
+    },
+    (h) => {
+      h.context.stopLockRef.current = true;
+    },
+    (h) => {
+      h.manager.isStreaming = undefined;
+    },
+    (h) => {
+      h.manager.isFinalizingStreaming = true;
+    },
+    (h) => {
+      h.manager.isProcessing = true;
+    },
+    (h) => {
+      h.manager.isStreamingStartInProgress = true;
+    },
+    ...[0.05, 0.5, -1, NaN, null, Infinity].map((level) => (h) => {
+      h.manager.getRecordingAudioLevel = () => level;
+    }),
+  ]) {
+    const h = await harness(() => false);
+    h.context.ringingCallRef.current = "call";
+    change(h);
+    await h.tick(150);
+    if (h.context.autoStopSpeechStartedRef.current) {
+      h.manager.getRecordingAudioLevel = () => 0;
+      await h.tick(300);
+    }
+    assert.deepEqual(h.calls, []);
+  }
+});
 
 test("silent streaming uses streaming cancellation and retains the watchdog until recording ends", async () => {
   const h = await harness((manager) => {

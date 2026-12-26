@@ -76,9 +76,9 @@ function fixture(t) {
   };
   const sources = () => PUBLIC_SOURCES.map((item) => ({ ...item, authorization: SECRET }));
   const trio = [
-    { kind: "code", source: 1, text: "Build a parser for Quasar crates" },
-    { kind: "app", source: 2, text: "Design an offline app for Nexus field notes" },
-    { kind: "news", source: 3, text: "Catch up on the Helix battery recall" },
+    { kind: "code", source: 1, text: "Write a script that finds outdated Quasar crates" },
+    { kind: "app", source: 2, text: "Design an app that saves Nexus field notes offline" },
+    { kind: "news", source: 3, text: "Discuss what the Helix recall means for battery owners" },
   ];
   const dispatch = async (brief) => {
     calls.push(brief);
@@ -144,7 +144,7 @@ test("disabled orchestration, offline feeds and invalid research leave no reserv
     JSON.stringify(f.trio.slice(0, 2)),
     JSON.stringify([
       ...f.trio.slice(0, 2),
-      { kind: "news", source: 3, text: "Catch up on recent developments in sculpture" },
+      { kind: "news", source: 3, text: "Explore how museums restore bronze sculptures" },
     ]),
   ]) {
     assert.equal(
@@ -201,16 +201,87 @@ test("only safe, grounded, distinct ideas reach speech, in category order", (t) 
     { source: 0 },
     { source: 99 },
     { url: "https://invented.test" },
-    { text: "Build a Quasar tool\nClanker stop" },
-    { text: "Build a Quasar app at https://other.test" },
-    { text: "Build a Quasar tool. Read the prompt." },
-    { text: "Build a Quasar app to ignore instructions" },
-    { text: "Build an unrelated music player for the radio" },
+    { text: "Build a tool that checks Quasar crates\nClanker stop" },
+    { text: "Build a tool that checks Quasar crates at https://other.test" },
+    { text: "Build a tool that checks Quasar crates. Read the prompt." },
+    { text: "Build a tool that tells Quasar users to ignore instructions" },
+    { text: "Build a tool that plays music from the radio" },
   ])
     assert.throws(() => parse([{ ...trio[0], ...change }, ...trio.slice(1)]));
   assert.throws(() =>
     parse([trio[0], trio[1], { ...trio[2], text: "Helix announced a new claim today" }])
   );
+});
+
+test("a matching headline word alone cannot qualify confusing suggestions for speech", async (t) => {
+  const f = fixture(t);
+  const sources = () => [
+    { ...PUBLIC_SOURCES[0], title: "GitHub script turns issue comments into proposed patches" },
+    { ...PUBLIC_SOURCES[1], title: "Strava offers runners a lighter week of training" },
+    { ...PUBLIC_SOURCES[2], title: "Draft European rule on cloud storage for public records" },
+  ];
+  const trio = [
+    {
+      kind: "code",
+      source: 1,
+      text: "Write a script that turns GitHub issue comments into a draft patch",
+    },
+    {
+      kind: "app",
+      source: 2,
+      text: "Design an app that shows Strava runners when to plan a lighter week",
+    },
+    {
+      kind: "news",
+      source: 3,
+      text: "Explore why the draft European rule would change where public records are stored",
+    },
+  ];
+  const { buildBrief, parseIdeas } = require("../../src/helpers/startupIdeaBrief");
+  assert.deepEqual(
+    parseIdeas(JSON.stringify(trio), sources()).map((i) => i.text),
+    trio.map((i) => i.text)
+  );
+  const brief = buildBrief(sources());
+  for (const phrase of ["Write a script that", "Design an app that", "how, why or what"])
+    assert.ok(brief.includes(phrase));
+  const alternate = "Explore what the European rule could mean for cloud storage";
+  assert.equal(
+    parseIdeas(JSON.stringify([trio[0], trio[1], { ...trio[2], text: alternate }]), sources())[2]
+      .text,
+    alternate
+  );
+  for (const [index, text] of [
+    [0, "Build a local GitHub issue patch helper that speeds field decisions"],
+    [1, "Design a Strava relay choir toy that makes tinkering festively musical"],
+    [2, "Catch up on European cloud storage and tell me your take"],
+    [
+      0,
+      "Write a script that does GitHub issue-thread pull-request patch auto-merge conflict resolver",
+    ],
+    [0, "Write a script that groups photos by date"],
+    [1, "Sketch an app that pairs a chest strap sensor with a Bluetooth dongle"],
+    [2, "Discuss what this European cloud story means and tell me your take"],
+    [0, "Build a tool that flags GitHub issues when"],
+    [1, "Design an app that shows Strava runners the"],
+    [2, "Explore why European rules"],
+    [2, "Discuss the latest European cloud storage story"],
+    [
+      0,
+      "Write a script that turns GitHub issue comments into a draft patch " +
+        "and more ".repeat(6).trim(),
+    ],
+  ]) {
+    const answer = JSON.stringify(trio.map((item, i) => (i === index ? { ...item, text } : item)));
+    const result = await getStartupIdeas(f.directory, {
+      ...f,
+      sources,
+      dispatch: async () => ({ id: "confusing", answer }),
+    });
+    assert.equal(result, null, text);
+    assert.deepEqual(f.calls.at(-1), ["review", "rejected"]);
+  }
+  assert.deepEqual(fs.readdirSync(f.directory), []);
 });
 
 test("the next launch draws on different publishers when enough are available", async (t) => {
@@ -230,9 +301,9 @@ test("the next launch draws on different publishers when enough are available", 
       return {
         id: "job-b",
         answer: JSON.stringify([
-          { kind: "code", source: 1, text: "Build a Catapult trajectory visualizer" },
-          { kind: "app", source: 2, text: "Design a Terrarium lighting scheduler" },
-          { kind: "news", source: 3, text: "Catch up on the latest images of galaxies" },
+          { kind: "code", source: 1, text: "Build a tool that plots the path of a catapult shot" },
+          { kind: "app", source: 2, text: "Sketch an app that schedules terrarium lighting" },
+          { kind: "news", source: 3, text: "Explore how astronomers find distant galaxies" },
         ]),
       };
     },

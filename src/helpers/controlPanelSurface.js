@@ -3,7 +3,8 @@
 const { randomUUID } = require("node:crypto");
 const { isTrustedAppNavigation } = require("./appNavigation");
 const { normalizePanelInput } = require("./controlPanelInput");
-const { compositeChildImage } = require("./controlPanelComposite");
+const { compositeChildImage, readRaster } = require("./controlPanelComposite");
+const { encodeFrame } = require("./controlPanelPatches");
 const {
   controlPanelContentSize,
   getDockedViewport,
@@ -36,6 +37,8 @@ class ControlPanelSurface {
     this.dragContents = null;
     this.detachTimer = null;
     this.invalidate = () => {
+      clearTimeout(this.rasterTimer);
+      this.previous = null;
       this.stamp = null;
       this.keyboardContents = null;
       this.dragContents = null;
@@ -153,13 +156,14 @@ class ControlPanelSurface {
     return this.stamp;
   }
 
-  frame(size) {
-    if (this.capture && size !== undefined) {
-      // Observers share the current capture. Apply a sizing request between captures.
-      return this.capture.catch(() => {}).then(() => this.frame(size));
+  frame(size, cursor) {
+    if (this.capture && (size !== undefined || cursor !== this.captureCursor)) {
+      // Only share a capture if both observers expect the same base and format.
+      return this.capture.catch(() => {}).then(() => this.frame(size, cursor));
     }
     if (!this.capture) {
-      this.capture = this.takeFrame(size).finally(() => {
+      this.captureCursor = cursor;
+      this.capture = this.takeFrame(size, cursor).finally(() => {
         this.capture = null;
       });
     }
@@ -182,7 +186,7 @@ class ControlPanelSurface {
     throw unavailable();
   }
 
-  async takeFrame(size) {
+  async takeFrame(size, cursor) {
     if (
       !this.windowManager.controlPanelWindow ||
       this.windowManager.controlPanelWindow.isDestroyed()
@@ -191,9 +195,10 @@ class ControlPanelSurface {
     }
     if (size !== undefined) {
       this.current(); // Validate and bind this document before changing its layout.
-      setDockedViewport(this.window, size);
+      setDockedViewport(this.window, size, cursor !== undefined);
     }
     const stamp = this.current();
+    this.windowManager.notePanelCapture?.();
     const options = { stayHidden: true, stayAwake: true };
     const [base, child] = await Promise.all([
       this.contents.capturePage(stamp.viewport?.crop, options),
@@ -210,12 +215,43 @@ class ControlPanelSurface {
           stamp.workspace.bounds
         )
       : base;
-    return {
-      width: stamp.width,
-      height: stamp.height,
-      instance: stamp.instance,
-      data: image.toJPEG(85).toString("base64"),
-    };
+    const { width, height, instance } = stamp;
+    if (cursor !== undefined) {
+      const raster = readRaster(image, "control panel");
+      if (raster.width * raster.height <= 16_777_216) {
+        const prior = this.previous;
+        const match =
+          prior?.id === cursor &&
+          prior.raster.width === raster.width &&
+          prior.raster.height === raster.height;
+        const patches = await encodeFrame(raster, match ? prior.raster : null);
+        if (this.stamp !== stamp || this.current() !== stamp) throw stale();
+        const id = patches.length ? randomUUID() : cursor;
+        // One bounded reference across all viewers. A lost response, resize or
+        // competing viewer simply requires a complete image on the next poll.
+        this.previous = { id, raster };
+        clearTimeout(this.rasterTimer);
+        this.rasterTimer = setTimeout(() => {
+          this.previous = null;
+          this.restoreDesktop();
+        }, 5000);
+        this.rasterTimer.unref();
+        return {
+          width,
+          height,
+          instance,
+          id,
+          base: match ? cursor : null,
+          full:
+            patches.reduce((area, patch) => area + patch.width * patch.height, 0) >
+            (raster.width * raster.height) / 2,
+          pixelWidth: raster.width,
+          pixelHeight: raster.height,
+          patches,
+        };
+      }
+    }
+    return { width, height, instance, data: image.toJPEG(85).toString("base64") };
   }
 
   inputTarget(stamp, event, params) {

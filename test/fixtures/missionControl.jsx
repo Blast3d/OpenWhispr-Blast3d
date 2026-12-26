@@ -87,8 +87,30 @@ const sample = {
     },
   ],
 };
+window.workspaceRequests = [];
+window.pinRequests = [];
+const editor = { id: "choice", project: "SampleRepo", title: "SampleRepo - Visual Studio Code", mode: "vscode-codex-chat" };
 window.electronAPI = {
-  missionSnapshot: async () => sample,
+  missionPin: async (action) => {
+    window.pinRequests.push(action);
+    switch (action.type) {
+      case "list": return { success: true, windows: [editor] };
+      case "bind": return { success: true, pin: { ...editor, id: "binding" } };
+      case "send": return window.changed
+        ? { success: false, error: "Window changed" }
+        : { success: true, pasted: true, submitted: action.pressEnterAfterTargetPaste };
+      default: return { success: true };
+    }
+  },
+  missionSnapshot: async ({ run }) => ({
+    ...sample,
+    runs: [sample.run, { ...sample.run, id: "other", title: "Second project" }],
+    run: { ...sample.run, id: run || window.latestRun || "sample" },
+  }),
+  setWorkspaceView: async (request) => {
+    window.workspaceRequests.push(request);
+    return true;
+  },
   onMissionCommand: (cb) => {
     window.dispatchVoice = cb;
     return () => {};
@@ -112,7 +134,7 @@ function App() {
     note: () => {},
   };
   return (
-    <div className="ow-panel">
+    <div className="ow-panel" style={{display:"flex", flexDirection:"column", height:"100vh"}}>
       <div className="mc-context">
         <span>
           Project <b>OpenWhispr</b>
@@ -137,12 +159,14 @@ function App() {
           close={() => home.setQuery(null)}
         />
       )}
-      <MissionHome
-        {...home}
-        actions={actions}
-        voice={{ items: [] }}
-        search={() => home.setQuery("")}
-      />
+      <div style={{flex:1, minHeight:0, overflow:"auto"}}>
+        <MissionHome
+          {...home}
+          actions={actions}
+          voice={{ items: [] }}
+          search={() => home.setQuery("")}
+        />
+      </div>
     </div>
   );
 }

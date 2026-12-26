@@ -1,6 +1,6 @@
 ---
 name: openwhispr-unified-workspace
-description: "Guides debugging and changes to OpenWhispr control-panel rendering, docking, capture, and input across its three surfaces (desktop ?panel=true, docked WebContentsView, and VS Code openwhispr.controlPanel tab). Not for: hosted API/CLI integrations, hands-free STT/TTS tuning (openwhispr-hands-free-maintenance), activity watcher readback (openwhispr-agent-watchers), or VR (pimax-pcvr-development)."
+description: "Guides debugging and changes to OpenWhispr control-panel rendering, docking, capture, and input across its three surfaces (desktop ?panel=true, docked WebContentsView, and VS Code openwhispr.controlPanel tab). Not for: hosted API or CLI use (openwhispr-integrations), hands-free STT/TTS tuning (openwhispr-hands-free-maintenance), activity watcher readback (openwhispr-agent-watchers), or VR (pimax-pcvr-development)."
 ---
 
 # OpenWhispr Unified Workspace

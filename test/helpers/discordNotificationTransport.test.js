@@ -14,6 +14,56 @@ const contact = {
   displayName: "Self",
 };
 
+test("Away route checks only inspect the mixer and the already open Discord view", async () => {
+  const actions = [];
+  let result;
+  const make = (senderDisplayName = "Local") =>
+    createDiscordNotificationTransport({
+      senderDisplayName,
+      serialize: (fn) => fn(),
+      openExternal: () => assert.fail("inspection must not change views"),
+      desktop: async (request) => {
+        actions.push(request.action);
+        if (request.action === "audio") assert.deepEqual(request, { action: "audio" });
+        return result;
+      },
+    });
+  const adapter = make();
+  const approved = { ...contact, success: true };
+  assert.equal(await make("").inspectSender(approved), "not_pinned");
+  assert.equal(await adapter.inspectSender({}), "not_configured");
+  assert.deepEqual(actions, []);
+  for (const [state, expected] of [
+    [{ errorCode: "verify_sender" }, "unverified"],
+    [{ errorCode: "verify_channel" }, "other_view"],
+    [{ status: "answered", token: "private" }, "unknown"],
+    [{ status: "idle", reason: "no_local_call" }, "verified"],
+  ]) {
+    result = state;
+    assert.equal(await adapter.inspectSender(approved), expected);
+  }
+  for (const audio of ["ready", "return_off", "return_muted", "input_muted", "mixer_stopped"]) {
+    result = { audio };
+    assert.equal(await adapter.inspectAudio(), audio);
+  }
+  result = { audio: "private desktop info" };
+  assert.equal(await adapter.inspectAudio(), "unknown");
+  assert.deepEqual([...new Set(actions)], ["status", "audio"]);
+});
+
+test("production B1 reader handles mixer layouts, mutes and API errors", {
+  skip: process.platform !== "win32",
+}, () => {
+  const result = require("node:child_process").spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+      path.resolve(__dirname, "../fixtures/away-audio-return.ps1"), desktopHelperPath()],
+    { windowsHide: true, encoding: "utf8", timeout: 15000 }
+  );
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.stdout.match(/^PASS /gm)?.length, 19);
+});
+
 test("send confirmation requires a new receipt in the exact approved DM", () => {
   const result = normalizeSendResult(
     { success: true, receipt: `chat-messages-${contact.channelId}-345678901234567890` },
@@ -179,7 +229,7 @@ test("native paste rechecks authorization, focus and draft and restores its clip
     function EmptyComposer($text) {return [string]::IsNullOrWhiteSpace($text)}
     function ConfirmOriginalClipboard($original) {$script:events.Add('confirm_original');if($script:changedOriginal){throw 'new copy'};if($original.Data -cne 'copied during UI walk'){throw 'Stale clipboard snapshot'}}
     function SetDraftClipboard($text) {$script:events.Add('write');return 42}
-    function ConfirmDraftClipboard($text,$sequence) {$script:events.Add('confirm');if($script:changedClipboard){throw 'changed'}}
+    function ConfirmDraftClipboard($text,$sequence) {$script:events.Add('confirm');if($script:changedClipboard){throw 'changed'};if($script:lateEdit){$script:value.Current.Value='new user draft'}}
     function SendDraftPaste {$script:events.Add('paste');$script:value.Current.Value=if($script:wrongDraft){'wrong text'}else{'full report'}}
     function WaitForVerifiedDraft($value,$text) {$script:events.Add('wait');if($value.Current.Value -cne $text){throw 'mismatch'}}
     function RestoreDraftClipboard($original,$sequence) {$script:events.Add('restore');if(-not $original.saved -or $sequence -ne 42){throw 'wrong restore'}}
@@ -187,7 +237,7 @@ test("native paste rechecks authorization, focus and draft and restores its clip
     $script:value=[pscustomobject]@{Current=[pscustomobject]@{Value='';IsReadOnly=$false}}
     PasteVerifiedDraft 'edit' $script:value 'full report' 'runtime' 'window'
     if(($script:events -join ',') -cne 'refresh,save,authorize:set_draft,assert,confirm_original,write,confirm,assert,paste,wait,restore'){throw 'Guard or clipboard order changed'}
-    foreach($case in @('expired','changedClipboard','changedDraft','wrongDraft','changedOriginal')){
+    foreach($case in @('expired','changedClipboard','changedDraft','wrongDraft','changedOriginal','lateEdit')){
       $script:expired=$false; $script:changedClipboard=$false; $script:changedDraft=$false; $script:wrongDraft=$false; $script:changedOriginal=$false
       Set-Variable -Scope Script -Name $case -Value $true
       $script:assertCount=0; $script:events.Clear(); $script:value.Current.Value=''
@@ -195,6 +245,7 @@ test("native paste rechecks authorization, focus and draft and restores its clip
       try{PasteVerifiedDraft 'edit' $script:value 'full report' 'runtime' 'window'}catch{$refused=$true}
       if(-not $refused){throw 'Unsafe paste accepted'}
       if($case -ne 'wrongDraft' -and $script:events.Contains('paste')){throw 'Paste bypassed a guard'}
+      if($case -eq 'lateEdit' -and $script:value.Current.Value -cne 'new user draft'){throw 'User text lost during clipboard check'}
       if($case -in @('changedDraft','changedOriginal')){
         if($script:events.Contains('write')){throw 'Pre-existing clipboard or draft overwritten'}
         if($case -eq 'changedDraft' -and $script:value.Current.Value -cne 'user draft'){throw 'User draft changed'}
@@ -208,6 +259,97 @@ test("native paste rechecks authorization, focus and draft and restores its clip
     { encoding: "utf8", windowsHide: true }
   );
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test("Discord can wait for focus and a busy clipboard without retrying input or accepting a changed copy", () => {
+  if (process.platform !== "win32") return;
+  const { spawnSync } = require("node:child_process");
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../src/helpers/windows-discord-notification.ps1"),
+    "utf8"
+  );
+  const functions = ["WaitForDiscordWindow", "WaitForComposerFocus", "ConfirmDraftClipboard", "DraftMatches"].map((name) => {
+    const fn = source.match(new RegExp(`function ${name}[^\\n]*\\{[\\s\\S]*?\\r?\\n\\}`))?.[0];
+    assert.ok(fn, name);
+    return fn
+      .replaceAll("[NotificationWindow]", "[FixtureWindow]")
+      .replaceAll("[System.Windows.Forms.Clipboard]", "[FixtureClipboard]")
+      .replaceAll("[System.Windows.Forms.TextDataFormat]::UnicodeText", "1");
+  });
+  const script = `
+    $ErrorActionPreference='Stop'
+    Add-Type @'
+    public static class FixtureWindow {
+      public static int Active = 7;
+      public static int PendingReads;
+      public static int GetForegroundWindow(){return PendingReads-- > 0 ? 5 : Active;}
+      public static uint Sequence = 42;
+      public static uint GetClipboardSequenceNumber(){return Sequence;}
+    }
+    public static class FixtureClipboard {
+      public static int Reads;
+      public static int Locks;
+      public static bool Changed;
+      public static string GetText(int format) {
+        Reads++;
+        if (Reads <= Locks) throw new System.Runtime.InteropServices.ExternalException("busy", -2147221040);
+        if (Changed) FixtureWindow.Sequence++;
+        return "list";
+      }
+    }
+'@
+    ${functions.join("\n")}
+    $script:polls=0
+    $edit=[pscustomobject]@{}
+    $edit | Add-Member -MemberType ScriptMethod -Name GetRuntimeId -Value {return @(42,7)}
+    function FocusedComposer { $script:polls++;if($script:polls -ge 2){return $edit} }
+    $script:authorizationExpiresAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()+5000
+    [FixtureWindow]::PendingReads=2
+    WaitForDiscordWindow 5 7
+    if([FixtureWindow]::PendingReads -ne -1){throw 'Did not wait for foreground'}
+    [FixtureWindow]::PendingReads=1
+    $refused=$false
+    try{WaitForDiscordWindow 6 7}catch{$refused=$true}
+    if(-not $refused -or [FixtureWindow]::PendingReads -ne 0){throw 'Ignored a third foreground window'}
+    $script:authorizationExpiresAt=0
+    $refused=$false
+    try{WaitForDiscordWindow 7 7}catch{$refused=$true}
+    if(-not $refused){throw 'Accepted expired focus grant'}
+    WaitForComposerFocus '42.7' 7
+    if($script:polls -ne 2){throw 'Did not wait for focus'}
+    [FixtureWindow]::Active=8
+    $refused=$false
+    try{WaitForComposerFocus '42.7' 7}catch{$refused=$true}
+    if(-not $refused -or $script:polls -ne 2){throw 'Followed focus to another window'}
+    $script:authorizationExpiresAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()+5000
+    [FixtureClipboard]::Locks=1
+    ConfirmDraftClipboard 'list' 42
+    if([FixtureClipboard]::Reads -ne 2){throw 'Transient contention not handled'}
+    foreach($case in @('locked','expired','mismatch','changed','replaced')){
+      [FixtureClipboard]::Reads=0; [FixtureClipboard]::Locks=0; [FixtureClipboard]::Changed=$false
+      [FixtureWindow]::Sequence=42
+      $script:authorizationExpiresAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()+5000
+      $expected='list'; $limit=1
+      switch($case){
+        'locked' {[FixtureClipboard]::Locks=10;$limit=3}
+        'expired' {[FixtureClipboard]::Locks=1;$script:authorizationExpiresAt=0}
+        'mismatch' {$expected='List'}
+        'changed' {[FixtureClipboard]::Changed=$true}
+        'replaced' {[FixtureWindow]::Sequence=43;$limit=0}
+      }
+      $refused=$false
+      try{ConfirmDraftClipboard $expected 42}catch{$refused=$true}
+      if(-not $refused -or [FixtureClipboard]::Reads -ne $limit){throw "Unexpected clipboard result for $case"}
+    }
+    'passed'
+  `;
+  const result = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { encoding: "utf8", windowsHide: true }
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /passed/);
 });
 
 test("native clipboard restoration preserves a newer user copy", () => {
@@ -596,8 +738,8 @@ test(
           : []),
       ]);
     const definitions = [
-      ["answered handle", {}, "answered"],
-      ["changed presence badge", { badgeId: [42, 1000] }, "answered"],
+      ["peer tile alone cannot prove pickup", {}, "present"],
+      ["changed presence badge", { badgeId: [42, 1000] }, "present"],
       ["local Voice Connected alone", { localOnly: true }, "unknown"],
       ["presence and DM header only", { noRegion: true }, "unknown"],
       ["wrong active voice target", { otherCall: true }, "unknown"],
@@ -606,7 +748,7 @@ test(
       [
         "visible muted avatar with offscreen focus label",
         { muted: true, hiddenPeer: true, avatar: true },
-        "answered",
+        "present",
       ],
       [
         "hidden participant row remains rejected",
@@ -661,6 +803,10 @@ test(
     definitions.forEach(([name, , expected], i) =>
       assert.equal(actual[i].result.status, expected, name)
     );
+    assert.equal(actual[0].result.canLeave, true);
+    assert.equal(actual[2].result.canLeave, true, "the PC can be left alone in its own call");
+    for (const i of [3, 4, 5, 6, 8, 9, 10])
+      assert.notEqual(actual[i].result.canLeave, true, definitions[i][0]);
     assert.equal(
       actual[0].result.token,
       actual[1].result.token,
@@ -727,12 +873,13 @@ test(
   }
 );
 
-test("desktop helper contains no automatic disconnect or token-based Discord API", () => {
+test("desktop helper restricts disconnect to the owned call and uses no token-based Discord API", () => {
   const source = fs.readFileSync(
     path.join(__dirname, "../../src/helpers/windows-discord-notification.ps1"),
     "utf8"
   );
   assert.equal(source.includes("cancel-ringing"), false);
+  assert.match(source, /Authorize 'finish_call'/);
   assert.equal(source.includes("discord.com/api"), false);
   assert.equal(source.includes("SendWait('{ENTER}')"), true);
   assert.match(source, /draft preserved unsent/);

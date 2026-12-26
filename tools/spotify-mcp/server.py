@@ -1,14 +1,12 @@
-"""Control the local Windows Spotify player through MCP over stdio."""
+"""Control the local Windows Spotify player through MCP or a single voice action."""
 
 import asyncio
+import sys
 from typing import Literal
 
-from mcp.server.fastmcp import FastMCP
-from mcp.types import ToolAnnotations
 from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
 
 
-mcp = FastMCP("Spotify Desktop")
 SPOTIFY_IDS = {"spotify.exe", "spotify", "spotifyab.spotifymusic_zpdnekdrzrea0!spotify"}
 Action = Literal["play", "pause", "next", "previous"]
 
@@ -23,7 +21,6 @@ async def spotify_session():
     return sessions[0]
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 async def spotify_status() -> dict[str, str]:
     """Read Spotify Desktop's playback state and the selected track on this PC."""
     async with asyncio.timeout(8):
@@ -37,7 +34,6 @@ async def spotify_status() -> dict[str, str]:
         }
 
 
-@mcp.tool()
 async def spotify_playback(action: Action) -> str:
     """Play or resume the selected track, pause, skip to the next track or go to the previous one."""
     try:
@@ -63,5 +59,31 @@ async def spotify_playback(action: Action) -> str:
         raise ValueError("Spotify timed out. Check spotify_status before repeating a playback command.") from None
 
 
-if __name__ == "__main__":
-    mcp.run(transport="stdio")
+async def voice_response(action: str) -> str:
+    try:
+        if action == "status":
+            info = await spotify_status()
+            track = " by ".join(part for part in (info["title"], info["artist"]) if part)
+            return f"Spotify is {info['state']}. {track}".strip()
+        if action in ("play", "pause", "next", "previous"):
+            return await spotify_playback(action)
+        raise ValueError("Unknown Spotify action.")
+    except ValueError as error:
+        return str(error)
+    except TimeoutError:
+        return "Spotify did not respond in time."
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--voice"]:
+    print(asyncio.run(voice_response(sys.argv[2] if len(sys.argv) == 3 else "")))
+else:
+    # Keep the single-action path independent of MCP startup and its event loop.
+    from mcp.server.fastmcp import FastMCP
+    from mcp.types import ToolAnnotations
+
+    mcp = FastMCP("Spotify Desktop")
+    mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))(spotify_status)
+    mcp.tool()(spotify_playback)
+
+    if __name__ == "__main__":
+        mcp.run(transport="stdio")

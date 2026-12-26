@@ -186,6 +186,37 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
   body:has(#status[data-state="idle"]) .hud.bottom{display:none;}
   .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
   .rail[hidden]{display:none!important;}
+  .rail{grid-template-columns:minmax(0,1fr);scrollbar-width:thin;scrollbar-color:#6383a1 transparent;}
+  @media(max-width:1150px), (max-height:850px){
+    .rail{max-height:calc(100dvh - 136px);}
+  }
+  @media(max-width:530px) and (min-height:475px){
+    .rail{bottom:112px;max-height:calc(100dvh - 182px);}
+  }
+  @media(max-width:640px){
+    body:has(#controlsPanel:not([hidden])) #workerList{visibility:hidden;}
+  }
+  .wt-panel{--wt-line:#92cebc3d;--wt-accent:#86d8bd;min-width:0;padding:3px 4px 10px;display:grid;
+    grid-template-columns:minmax(0,1fr);gap:7px;color:#c2ebdd;border-bottom:1px solid var(--wt-line);}
+  .wt-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .wt-head h2{margin:0;font-size:13px;font-weight:600;letter-spacing:.02em;color:#ddf6ef;}
+  .wt-reset{min-height:26px;padding:2px 9px;border:1px solid var(--wt-line);border-radius:6px;
+    background:transparent;color:#a8d8ca;font:inherit;font-size:12px;cursor:pointer;}
+  .wt-reset:hover{color:#dcfff4;border-color:var(--wt-accent);background:#86d8bd1f;}
+  .wt-stage{position:sticky;top:0;z-index:2;border-radius:9px;overflow:hidden;
+    background:radial-gradient(ellipse at 50% 100%,#10242d,#050b12 80%);box-shadow:0 0 0 1px var(--wt-line);}
+  .wt-canvas{display:block;width:100%;height:clamp(84px,20dvh,140px);}
+  .wt-controls{margin:0;padding:0;border:0;min-width:0;display:grid;gap:4px;}
+  .wt-row{display:grid;grid-template-columns:70px minmax(0,1fr) 42px;align-items:center;gap:8px;scroll-margin-top:155px;}
+  .wt-row label{font-size:12px;color:#b4d6d2;}
+  .wt-row output{text-align:right;font:11px 'JetBrains Mono',Consolas,monospace;color:#c2ebdd;}
+  .wt-row input[type=range]{min-width:0;height:26px;cursor:pointer;accent-color:var(--wt-accent);}
+  .wt-reset:focus-visible,.wt-row input:focus-visible{outline:2px solid #aef0d9;outline-offset:2px;border-radius:4px;}
+  @media(max-height:480px){
+    .wt-controls,.wt-panel{gap:2px;}
+    .wt-canvas{height:clamp(58px,18dvh,84px);}
+    .wt-row{scroll-margin-top:100px;}
+  }
   #spotifyControl[hidden],#spotifyControl:has(#spotify:not(:checked)) .music-style{display:none;}
   .music-style{display:grid;gap:7px;margin-top:10px;font-size:12px;color:var(--muted);}
   .music-style select{width:100%;border:1px solid var(--rule);border-radius:8px;color:var(--accent);background:#08141d;font:inherit;padding:9px 10px;}
@@ -362,7 +393,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 
 
   @font-face{font-family:'JetBrains Mono';src:url('./JetBrainsMono.woff2') format('woff2');font-weight:500;font-display:swap;}
-  .rail .block:nth-child(2){display:none;}
+  .rail .block:has(#clips){display:none;}
   #openDashboard{justify-content:center;}
 #vrEntryControls{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:20;display:flex;gap:9px}#vrEntryControls button{padding:12px 20px;border:1px solid #62df9e;border-radius:24px;background:#071b12;color:#d3ffe8;font:500 16px sans-serif;cursor:pointer;white-space:nowrap}#vrEntryControls button:disabled{opacity:.55;cursor:default}#vrEntryControls button:focus-visible{outline:2px solid #c6ffe0;outline-offset:3px}#vrStatus{position:fixed;right:18px;bottom:64px;z-index:10;max-width:340px;padding:8px 12px;background:#071b12dd;color:#c4e8d5;border-radius:8px;font:13px sans-serif;pointer-events:none}#vrEntryControls{flex-wrap:wrap;justify-content:center;max-width:96vw}#vrEntryControls button[aria-pressed="true"]{background:#58182a;border-color:#ff6b87;color:#ffe5eb}#vrRecordingStatus{position:absolute;bottom:60px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:7px 12px;border-radius:8px;background:#071b12ee;color:#d3ffe8;font:13px sans-serif;text-align:center}</style>
 <div class="workspace-tabs" id="workspaceTabs" role="toolbar" aria-label="Visualizer view">
@@ -429,6 +460,37 @@ Claude Code</span><small>Silent</small></div>
     </section>
     </div>
     <aside class="rail" id="controlsPanel" aria-label="Visualizer controls" hidden>
+      <section class="wt-panel" aria-labelledby="wtTitle">
+        <div class="wt-head">
+          <h2 id="wtTitle">Workers</h2>
+          <button class="wt-reset" id="workerReset" type="button" aria-label="Reset worker settings">Reset</button>
+        </div>
+        <div class="wt-stage">
+          <canvas class="wt-canvas" id="workerPreview" width="278" height="140" role="img" aria-label="Live worker preview"></canvas>
+        </div>
+        <fieldset class="wt-controls" aria-label="Settings for all workers">
+          <div class="wt-row">
+            <label for="workerSize">Size</label>
+            <input id="workerSize" type="range" min="50" max="150" value="100">
+            <output id="workerSizeOut" for="workerSize">1.00×</output>
+          </div>
+          <div class="wt-row">
+            <label for="workerSpeed">Orbit speed</label>
+            <input id="workerSpeed" type="range" min="15" max="180" value="100">
+            <output id="workerSpeedOut" for="workerSpeed">1.00×</output>
+          </div>
+          <div class="wt-row">
+            <label for="workerLiquid">Fluidity</label>
+            <input id="workerLiquid" type="range" min="20" max="160" value="100">
+            <output id="workerLiquidOut" for="workerLiquid">1.00×</output>
+          </div>
+          <div class="wt-row">
+            <label for="workerFlow">Flow speed</label>
+            <input id="workerFlow" type="range" min="20" max="180" value="100">
+            <output id="workerFlowOut" for="workerFlow">1.00×</output>
+          </div>
+        </fieldset>
+      </section>
       <section class="block"><h2 id="color-h">Color</h2><div class="faces" id="palettes" role="radiogroup" aria-labelledby="color-h"></div></section>
       <section class="block"><h2>Voice</h2><p class="voice">Piper · Original sample clips</p><div class="clips" id="clips"></div><div class="actions"><input id="file" type="file" accept="audio/*,.wav,.mp3"><label class="btn" for="file">Play your own WAV or MP3</label><button class="btn" id="stop" type="button" aria-disabled="true">Stop</button></div></section>
       <section class="block"><h2>Movement</h2>
@@ -540,7 +602,7 @@ Claude Code</span><small>Silent</small></div>
     updateLabel("orchestrator", total(working, "working"), runLabel);
     updateLabel("openwhispr", counted(questions, questions === 1 ? "question" : "questions"), "Project voice inbox");
     const attention = total(review, "to review");
-    const issue = total(blocked, "held");
+    const issue = total(blocked, blocked === 1 ? "issue" : "issues");
     const flagged = blocked ? total(review + blocked, "for attention") : attention;
     updateLabel("tasks", flagged, [runLabel, attention, issue].filter(Boolean).join(" · "));
     const usage = Number.isFinite(lowest?.remaining)
@@ -677,7 +739,8 @@ Claude Code</span><small>Silent</small></div>
   const dialog = byId("voiceCommands"), list = byId("commandList"), search = byId("commandSearch");
   let sequence = -1;
   let preferences = null;
-  const sections = (settings) => {
+  const sections = function voiceCommandSections(settings) {
+    // The optional third field is the fixed part of a command with user-supplied text.
     const state = name => settings ? (settings[name] ? " · On" : " · Off") : "";
     const playback = settings && !(settings.feedback && settings.readback)
       ? "Enable spoken feedback and agent readback first." : "Requires a recent agent response.";
@@ -693,14 +756,37 @@ Claude Code</span><small>Silent</small></div>
         ["Clanker home audio", "Use the Home audio profile."],
         ["Clanker away audio", "Use the Away audio profile."],
       ]],
+      ["Desktop control", "Enable in Hands Free on Windows. Use Home audio. Escape stops a sequence.", [
+        ["Clanker desktop show controls", "Number accessible controls in the active app for 20 seconds."],
+        ["Clanker desktop click number two", "Use a number you can see, or name a button.", "desktop click"],
+        ["Clanker desktop point to Options", "Highlight one matching control.", "desktop point to"],
+        ["Clanker desktop focus Search", "Focus the named control.", "desktop focus"],
+        ["Clanker desktop type hello into Search", "Fill an empty text box without pressing Enter.", "desktop type"],
+        ["Clanker desktop scroll down", "Scroll one step down. You can also say scroll up."],
+        ["Clanker desktop hide controls", "Dismiss the numbers."],
+        ["Clanker desktop stop", "Stop desktop control. Press Escape for immediate cancellation."],
+      ]],
       ["Workspace", "Keep the control panel open for Mission Control, search and routines.", [
         ["Clanker open tasks", "Show Tasks in VS Code."],
+        ["Clanker open video skills", "Browse video and audio tools in VS Code."],
+        ["Clanker open Blender skills", "Browse 3D tools in VS Code."],
+        ["Clanker open coding skills", "Browse engineering tools in VS Code."],
         ["Clanker open memory", "Show Memory in VS Code."],
         ["Clanker open orchestrator", "Show the Orchestrator in VS Code."],
         ["Clanker open mission control", "Open the Mission Control overview."],
         ["Clanker open workshop", "Open Workshop."],
-        ["Clanker search workspace routing", "Replace routing with your search terms."],
-        ["Clanker run routine coding session", "Replace coding session with a saved routine."],
+        ["Clanker open goals", "Track project goals and attach results."],
+        ["Clanker show me unproven goals", "Show and read goals that still need proof."],
+        ["Clanker open workflows", "Choose or edit a project workflow."],
+        ["Clanker run workflow Project delivery", "Replace Project delivery with a workflow name.", "run workflow"],
+        ["Clanker open prompts", "Open the draft for the selected run."],
+        ["Clanker pin this prompt to the map", "Name a Mission Control view or an open editor project.", "pin this prompt to"],
+        ["Clanker draft prompt Check the results", "Append the words after draft prompt.", "draft prompt"],
+        ["Clanker focus pinned window", "Focus the pinned view or editor composer."],
+        ["Clanker review pinned prompt", "Preview the destination and exact text."],
+        ["Clanker send pinned prompt", "Send the reviewed draft within one minute."],
+        ["Clanker search workspace routing", "Replace routing with your search terms.", "search workspace"],
+        ["Clanker run routine coding session", "Replace coding session with a saved routine.", "run routine"],
         ["Clanker what did I miss", "Hear the selected run’s briefing."],
       ]],
       ["Switch destination", "The target app or integration must be available.", [
@@ -719,9 +805,9 @@ Claude Code</span><small>Silent</small></div>
         ["Clanker switch to Chrome", "Select Chrome."],
         ["Clanker switch to browser", "Select an available browser."],
         ["Clanker switch to Edge", "Select Edge."],
-        ["Clanker switch to buddy", "Open an approved Discord contact without sending. Replace buddy with their alias."],
-        ["Clanker message buddy Are you free?", "Send a message using an approved alias."],
-        ["Here is my message. Clanker send to VS Code", "Route the words before the command."],
+        ["Clanker switch to buddy", "Open an approved Discord contact without sending. Replace buddy with their alias.", "switch to"],
+        ["Clanker message buddy Are you free?", "Send a message using an approved alias.", "message"],
+        ["Here is my message. Clanker send to VS Code", "Route the words before the command.", "send to VS Code"],
       ]],
       ["Readback", "Say start or stop. Use Page Down to interrupt speech before speaking.", [
         ["Clanker start readback", "Agent responses"+state("readback")],
@@ -747,12 +833,12 @@ Claude Code</span><small>Silent</small></div>
         ["Clanker call when done", "Enable completion calls."],
         ["Clanker notifications off", "Turn off completion notifications."],
       ]],
-      ["Spotify via MCP", "Dictate these requests to a connected agent. They are not local voice commands.", [
-        ["What is playing on Spotify?", "Check the local track and playback state."],
-        ["Resume Spotify", "Play the current queue and show the equalizer."],
-        ["Pause Spotify", "Pause playback and return to the blob."],
-        ["Next track on Spotify", "Skip forward."],
-        ["Previous track on Spotify", "Go back."],
+      ["Spotify Desktop", "Requires the Windows Spotify helper and a selected track on this PC.", [
+        ["Clanker what is playing on Spotify?", "Hear the selected track and playback state."],
+        ["Clanker resume Spotify", "Resume the current queue."],
+        ["Clanker pause Spotify", "Pause music. Say Clanker pause to pause dictation."],
+        ["Clanker next track on Spotify", "Skip forward."],
+        ["Clanker previous track on Spotify", "Go back."],
       ]],
     ];
   };
@@ -820,6 +906,7 @@ Claude Code</span><small>Silent</small></div>
   const canvas = $('view');
   function showControls(open) {
     $('controlsPanel').hidden=!open;
+    if(open)$('controlsPanel').scrollTop=0;
     $('toggleControls').setAttribute('aria-expanded',String(open));
   }
   $('toggleControls').addEventListener('click',()=>showControls($('controlsPanel').hidden));
@@ -840,10 +927,10 @@ Claude Code</span><small>Silent</small></div>
   const rig = new THREE.Group();
   scene.add(rig);
   const uniforms = {
-    uTime:{value:0},uPulse:{value:0},uFlow:{value:0},uSpark:{value:0},uSpikes:{value:1},uSpikeEnergy:{value:0},
+    uTime:{value:0},uBend:{value:new THREE.Vector3()},uPulse:{value:0},uFlow:{value:0},uSpark:{value:0},uSpikes:{value:1},uSpikeEnergy:{value:0},
     uMorph:{value:.8},uSize:{value:1},uViewH:{value:700},uPixelRatio:{value:1},uCameraScale:{value:1},
     uRain:{value:1},uAtlas:{value:null},uDepth:{value:null},uNucleusPulse:{value:0},uCaptionClock:{value:0},uModelScale:{value:1},
-    uColor:{value:new THREE.Color('#42ed98')},uHighlight:{value:new THREE.Color('#c6ffe0')},
+    uColor:{value:new THREE.Color('#42ed98')},uHighlight:{value:new THREE.Color('#c6ffe0')},uBodyLimit:{value:0},
   };
 
   // Both the visible characters and their depth mask use this same fluid surface.
@@ -897,13 +984,26 @@ Claude Code</span><small>Silent</small></div>
     attribute vec3 aAxis,aEdgeA,aEdgeB,aWeights;
     attribute float aCell;
     float morphAmount() { return smoothstep(.04,.88,uSpikeEnergy)*min(1.,uSpikes)*(.30+.45*max(0.,uSpikes-1.)); }
-    vec3 morphPoint(vec3 weights) {
+    uniform float uBodyLimit;
+    uniform vec3 uBend;
+    vec3 rawMorphPoint(vec3 weights) {
       vec3 q=flowUnit(normalize(aAxis*weights.x+aEdgeA*weights.y+aEdgeB*weights.z));
       if(morphAmount()<=0.)return surface(q);
       vec3 axis=flowUnit(aAxis);
       vec3 tip=surface(axis)+normalize(axis*vec3(1.06,1.,.98))*needleLength(aCell)*uSpikes;
       vec3 spike=tip*weights.x+surface(flowUnit(aEdgeA))*weights.y+surface(flowUnit(aEdgeB))*weights.z;
       return mix(surface(q),spike,morphAmount()*smoothstep(.0,.88,weights.x));
+    }
+    // Only a helper approaching a neighbor or a screen edge compresses its longest tips.
+    vec3 morphPoint(vec3 weights) {
+      vec3 p=rawMorphPoint(weights);
+      if(uBodyLimit<=0.)return p;
+      // Bend opposing lobes on each axis independently, before edge compression.
+      vec3 q=p/max(1.,length(p));
+      p+=uBend*(q.yzx*q.yzx-q.zxy*q.zxy);
+      float r=length(p),start=.8*uBodyLimit,tail=uBodyLimit-start;
+      if(r<=start)return p;
+      return p*((start+tail*(1.-exp((start-r)/tail)))/r);
     }
   `;
   const VERT = SHAPE + `
@@ -1216,10 +1316,11 @@ Claude Code</span><small>Silent</small></div>
     tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;
     return tex;
   }
-  let restingCameraDistance=7.5;
+  let restingCameraDistance=7.5,hasViewport=false;
   function resize() {
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(!w||!h) return;
+    hasViewport=w>0&&h>0;
+    if(!hasViewport)return;
     renderer.setSize(w,h,false);
     const drawingSize=renderer.getDrawingBufferSize(new THREE.Vector2());
     depthTarget.setSize(drawingSize.x,drawingSize.y);
@@ -1266,10 +1367,20 @@ Claude Code</span><small>Silent</small></div>
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(event,()=>{drag.active=false;canvas.classList.remove('dragging');});
 
-    // Every worker circles the main body inside its own latitude lane of one tilted shell.
+    // Integrate the easing rate exactly. Dragging a speed slider must not rescale
+  // time already elapsed or change a worker's phase.
+  function advanceWorkerClock(state,target,dt) {
+    if(dt<=0)return 0;
+    const difference=state.rate-target,change=Math.expm1(-16*dt);
+    const elapsed=target*dt-difference*change/16;
+    state.rate+=difference*change;
+    state.time+=elapsed;
+    return elapsed;
+  }
+  // Every worker circles the main body inside its own latitude lane of one tilted shell.
   // Lanes stay apart for any mix of orbit clocks, so a speaking worker can stop while the rest fly on.
   const WORKER_ORBIT={slots:4,helperRadius:.7,gap:.25,radialDrift:.12,latitudeDrift:.05,
-    latitudes:[.3,-.3,.92,-.92],entries:[.5,2.7,3.9,5.6],turn:[.95,.9,1.2,1.15],surge:.5,tilt:.5,roll:0,rock:[.12,.16]};
+    latitudes:[.3,-.3,.92,-.92],entries:[.5,2.7,3.9,5.6],turn:[.51,.43,.62,.52],surge:.24,tilt:.5,roll:0,rock:[.055,.065]};
   function workerSurfaceRadius({morph=1,response=1,spikes=1,size=1,spikeEnergy=1}={}) {
     const surface=(1.06*(1.27+.61*morph*(1+.45*response)+.07*response)+Math.hypot(.12*morph,.08*morph))*(1+.055*response);
     const energy=Math.max(0,Math.min(1,(spikeEnergy-.025)/.875));
@@ -1309,7 +1420,7 @@ Claude Code</span><small>Silent</small></div>
       +surge*(Math.sin(clock*surgeRate+phase)-Math.sin(phase)));
     const latitude=latitudes[lane]+latitudeDrift*(.6*wave(4,.5,.8)+.4*wave(5,.23,.37));
     const radius=m.radius+band*m.band+radialDrift*(1+.6*wave(6,.4,.7)+.4*wave(7,.17,.29));
-    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
+    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*t*(10+t*(6*t-15));};
     const point=(distance,elevation)=>workerOrbitPoint(distance,elevation,angle,nod,lean);
     // The inner shell is born straight out along its own lane, which no other lane crosses.
     if(band===0)return point(radius*smooth(progress/.8),latitude);
@@ -1336,15 +1447,18 @@ Claude Code</span><small>Silent</small></div>
     let progress=0,present=false,workerId='',initialized=false,lastClock=0;
     let idleUntil=null,recallStartedAt=null,recallProgress=0,recallDeferred=false;
     function now() {const value=clock();if(Number.isFinite(value))lastClock=Math.max(lastClock,value);return lastClock;}
-    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
+    const smooth=value=>{const t=Math.max(0,Math.min(1,value));return Math.min(1,t*t*t*(10+t*(6*t-15)));};
     const division={growth:0,stretch:0,waist:0,neck:0};
     function pose() {
       state.split=smooth(progress);
       state.progress=progress;
-      division.growth=smooth(progress/.68);
-      division.stretch=Math.sin(Math.PI*state.split);
-      division.waist=.28*smooth(progress/.32)*(1-smooth((progress-.43)/.48));
-      division.neck=reducedMotion?0:smooth(progress/.12)*(1-smooth((progress-.88)/.08));
+      // Every channel runs off one clock so renewal can reverse a merge in place.
+      division.growth=smooth(progress/.76);
+      division.depth=1-.5*smooth((progress-.22)/.78);
+      division.stretch=smooth(progress/.5)*(1-smooth((progress-.5)/.36));
+      division.recoil=smooth((progress-.71)/.14)*(1-smooth((progress-.85)/.15));
+      division.waist=smooth(progress/.34)*(1-smooth((progress-.47)/.39));
+      division.neck=reducedMotion?0:smooth(progress/.18)*(1-smooth((progress-.74)/.2));
     }
     function choosePalette(mainColor) {
       const choices=paletteOptions.filter(p=>p.color!==mainColor);
@@ -1400,11 +1514,279 @@ Claude Code</span><small>Silent</small></div>
     return state;
   }
 
+// Integrate contacts on the camera-facing plane through the lead. The foreground
+// helpers are rendered at different depths, so use their projected silhouettes.
+function stepCellContacts(main,helpers,speaker,distance,dt,moving,view) {
+  const bodies=[];
+  for(const cell of [main,...helpers]) {
+    const anchor=cell===main;
+    if(!moving||(!anchor&&!cell.root.visible)) {
+      cell.contact=null;
+      continue;
+    }
+    const p=cell.root.position,zoom=distance/(distance-p.z);
+    const s=cell.contact??={x:0,y:0,vx:0,vy:0,jiggle:0,rate:0};
+    s.baseX=p.x*zoom;s.baseY=p.y*zoom;s.zoom=zoom;
+    s.radius=anchor?1.27:1.27*cell.root.scale.x*zoom;
+    s.cell=cell;s.fixed=anchor||cell===speaker;
+    s.transit=!anchor&&cell.state.progress<1;
+    bodies.push(s);
+  }
+  if(!bodies.length)return;
+  // Cap catch-up after a hidden tab, then use short semi-implicit spring steps.
+  const elapsed=Math.min(.08,dt),steps=Math.max(1,Math.ceil(elapsed*120)),h=elapsed/steps;
+  for(let step=0;step<steps;step++) {
+    for(const a of bodies){a.fx=0;a.fy=0;a.squeeze=0;}
+    for(let i=1;i<bodies.length;i++)for(let j=0;j<i;j++) {
+      const a=bodies[i],b=bodies[j];
+      if(a.transit||b.transit)continue;
+      const dx=a.baseX+a.x-b.baseX-b.x,dy=a.baseY+a.y-b.baseY-b.y;
+      const radii=a.radius+b.radius,sq=dx*dx+dy*dy;
+      if(sq>=radii*radii)continue;
+      // Taper the normal near a projected crossing. A unit normal would flip
+      // the whole restoring force within a frame as one center passes the other.
+      const d=Math.sqrt(sq),small=Math.max(.01,Math.min(a.radius,b.radius));
+      const normal=Math.sqrt(sq+(.36*small)**2),nx=dx/normal,ny=dy/normal;
+      const speed=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;
+      const pressure=Math.tanh((radii-d)/small);
+      const force=pressure*Math.max(0,Math.min(18,14-3*speed));
+      a.fx+=nx*force;a.fy+=ny*force;
+      b.fx-=nx*force;b.fy-=ny*force;
+      // Signed compression squashes along the stronger axis and bulges across it.
+      const stress=pressure*(nx*nx-ny*ny);
+      a.squeeze+=stress;b.squeeze+=stress;
+    }
+    for(const a of bodies) {
+      if(!a.fixed) {
+        a.vx+=(a.fx-34*a.x-7*a.vx)*h;a.x+=a.vx*h;
+        a.vy+=(a.fy-34*a.y-7*a.vy)*h;a.y+=a.vy*h;
+      } else {a.vx=0;a.vy=0;}
+      const target=(a.cell===main ? .035 : .15)*Math.tanh(a.squeeze);
+      a.rate+=(132*(target-a.jiggle)-9*a.rate)*h;
+      a.jiggle+=a.rate*h;
+    }
+  }
+  // Leave space for the worker at the edge of the window or activity panel.
+  const soften=(x,room)=>room>0?room*Math.tanh(x/room):0;
+  for(const a of bodies) {
+    const {position,scale}=a.cell.root;
+    const margin=a.radius*.65;
+    const t=a.transit?Math.max(0,(a.cell.state.progress-.65)/.35):1;
+    const fade=t*t*(3-2*t);
+    a.shiftX=fade*(view?soften(a.x,(a.x>0?view.right-a.baseX:a.baseX-view.left)-margin):a.x);
+    a.shiftY=fade*(view?soften(a.y,view.top-Math.sign(a.y)*a.baseY-margin):a.y);
+    position.x+=a.shiftX/a.zoom;position.y+=a.shiftY/a.zoom;
+    const stretch=Math.exp(a.jiggle*fade);
+    scale.x/=stretch;scale.y*=stretch;
+  }
+}
+
+// A working or speaking helper exchanges synthetic glyphs with the lead. Only
+// completed inputs to a verified synthesis get a directional peer handoff.
+function communicationLinks(main,helpers,speaker) {
+  const links=[];
+  const ready=helper=>helper.root.visible&&helper.state.progress===1;
+  for(const target of helpers) {
+    const job=target.dispatch;
+    if(!ready(target)||(!job?.active&&target!==speaker))continue;
+    if(main.root.visible)links.push({from:main,to:target,seed:target.index+1,
+      color:target.uniforms.uHighlight.value,oneWay:false});
+    if(!job?.active||job.teamRole!=='synthesis'||!job.teamId||job.restored)continue;
+    for(const source of helpers) {
+      const child=source.dispatch;
+      if(!ready(source)||source.id===target.id||child?.teamId!==job.teamId||
+        child.teamRole!=='child'||child.status!=='finished'||child.restored||
+        !(Date.parse(child.startedAt)<=Date.parse(job.startedAt)))continue;
+      links.push({from:source,to:target,seed:100+source.index,
+        color:source.uniforms.uHighlight.value,oneWay:true});
+    }
+  }
+  return links;
+}
+
+// Desktop shares the subtitle overlay. Allocate the spatial point buffer only in a headset.
+function createCodeStreams(THREE, scene, camera, atlas) {
+  const symbols='01<>{}[]=+*/#;:~|$%';
+  const tracks=new Map();
+  let spatial,now=0;
+  function reset() {
+    tracks.clear();
+    spatial?.reset();
+  }
+  function update(links,time,height,immersive) {
+    if(!links.length){reset();return;}
+    if(immersive) {
+      tracks.clear();
+      spatial??=createSpatialCodeStreams(THREE,scene,camera,atlas);
+      spatial.update(links,time,height);
+      return;
+    }
+    spatial?.reset();
+    now=time;
+    const live=new Set();
+    for(const link of links.slice(0,48)) {
+      const key=(link.from.id||'lead')+':'+link.to.id;
+      live.add(key);
+      if(!tracks.has(key))tracks.set(key,{link,next:now+(link.seed*.137)%.55,count:0,reverse:false,flights:[]});
+    }
+    // End a transfer immediately when its job stops or its peer is no longer eligible.
+    for(const key of tracks.keys())if(!live.has(key))tracks.delete(key);
+  }
+  function draw(context,subtitles,size) {
+    let painted=false;
+    for(const track of tracks.values()) {
+      const {link,reverse,flights}=track;
+      const from=reverse?link.to:link.from,to=reverse?link.from:link.to;
+      if(now>=track.next) {
+        const char=symbols[Math.floor(Math.random()*symbols.length)];
+        const anchor=subtitles.destination(char,to);
+        const letter=anchor&&subtitles.makeFlight(char,anchor,now,now+subtitles.duration,from,true);
+        if(letter)flights.push({letter,to,accent:'#'+from.uniforms.uColor.value.getHexString()});
+        track.next=now+.08;
+        if(++track.count===5) {
+          track.count=0;
+          if(!link.oneWay)track.reverse=!reverse;
+          track.next=now+.8;
+        }
+      }
+      for(let i=flights.length-1;i>=0;i--) {
+        const {letter,to:target,accent}=flights[i];
+        // Show the actual landing frame, but never replay expired letters on resume.
+        if(now<=letter.end+.05) {
+          subtitles.follow(letter,target);
+          subtitles.drawFlight(context,letter,now,size,accent);
+          painted=true;
+        }
+        if(now>=letter.end)flights.splice(i,1);
+      }
+    }
+    return painted;
+  }
+  return {update,reset,draw,get layer(){return spatial?.layer;},get pending(){return tracks.size>0;}};
+}
+
+function createSpatialCodeStreams(THREE, scene, camera, atlas) {
+  const MAX = 48, DIRS = 2, G = 6, N = MAX * DIRS * G;
+  const SYMS = '01<>{}[]=+*/#;:~|$%';
+  const TRAVEL = 1.1, PAUSE = 1.55, S0 = 0.08, S1 = 0.92;
+  const geo = new THREE.BufferGeometry();
+  const attr = (name, n) => {
+    const a = new THREE.BufferAttribute(new Float32Array(N * n), n);
+    a.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute(name, a);
+    return a;
+  };
+  const aPos = attr('position', 3), aCol = attr('aColor', 3);
+  const aChr = attr('aChar', 1), aAlp = attr('aAlpha', 1), aLead = attr('aLead', 1);
+  const all = [aPos, aCol, aChr, aAlp, aLead];
+  geo.setDrawRange(0, 0);
+  const uniforms = { uAtlas: atlas, uPx: { value: 14 } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthTest: false, depthWrite: false,
+    vertexShader: `
+      attribute vec3 aColor; attribute float aChar; attribute float aAlpha; attribute float aLead;
+      uniform float uPx;
+      varying vec3 vColor; varying float vChar; varying float vAlpha; varying float vLead;
+      void main() {
+        vColor = aColor; vChar = aChar; vAlpha = aAlpha; vLead = aLead;
+        gl_PointSize = uPx * (1.0 + 0.3 * aLead);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform sampler2D uAtlas;
+      varying vec3 vColor; varying float vChar; varying float vAlpha; varying float vLead;
+      void main() {
+        vec2 pc = gl_PointCoord;
+        vec2 uv = (vec2(mod(vChar, 16.0), floor(vChar / 16.0)) + pc) / vec2(16.0, 8.0);
+        uv.y = 1.0 - uv.y;
+        float g = texture2D(uAtlas, uv).a;
+        float d = length(gl_PointCoord - 0.5);
+        float glow = exp(-d * d * 14.0) * (0.10 + 0.22 * vLead);
+        vec3 ink = mix(vColor, vec3(1.0), 0.6 * vLead) * g * (0.8 + 0.7 * vLead);
+        float halo = .62 * exp(-d * d * 11.0);
+        gl_FragColor = vec4(ink + vColor * glow, vAlpha * min(1., halo + g * 2.));
+      }`
+  });
+  const layer = new THREE.Points(geo, mat);
+  layer.frustumCulled = false;
+  layer.visible = false;
+  layer.renderOrder = 10;
+  scene.add(layer); // added once at creation; afterwards only buffer contents and visibility change
+
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), P = new THREE.Vector3();
+  const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+  const bez = (s) => {
+    const u = 1 - s;
+    return P.set(0, 0, 0).addScaledVector(A, u * u).addScaledVector(C, 2 * u * s).addScaledVector(B, s * s);
+  };
+
+  function update(links, t, viewHeightPx) {
+    const n = links ? Math.min(links.length, MAX) : 0;
+    if (!n) { reset(); return; }
+    const px = Math.min(38, Math.max(24, viewHeightPx / 29));
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5);
+    uniforms.uPx.value = px;
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      const L = links[i], seed = L.seed || 0;
+      const cycle = TRAVEL + PAUSE + hash(seed) * 0.5;
+      for (let d = 0; d < (L.oneWay ? 1 : DIRS); d++) {
+        const tt = t + hash(seed + 7) * cycle + d * cycle * 0.5;
+        const ci = Math.floor(tt / cycle), u = (tt - ci * cycle) / TRAVEL;
+        if (u >= 1) continue; // pause between pulses
+        A.copy((d?L.to:L.from).root.position); B.copy((d?L.from:L.to).root.position);
+
+        const plane = camera.position.z * .5;
+        // Project both endpoints onto a shared drawing plane. Avoid a burst of
+        // nearly coincident letters when the worker is above the lead in depth.
+        for (const p of [A, B]) {
+          p.multiplyScalar(plane / (camera.position.z - p.z));
+          p.z = plane;
+        }
+        const len = A.distanceTo(B);
+        if (len < 0.035) continue;
+        const dx = B.x - A.x, dy = B.y - A.y;
+        const bend = .14 + .08 * hash(seed + 3);
+        // Reversed endpoints flip the perpendicular, so return pulses arc on the other side.
+        C.addVectors(A, B).multiplyScalar(0.5);
+        C.x -= dy * bend; C.y += dx * bend; C.z += len * 0.04;
+        const wpp = 2 * C.distanceTo(camera.position) * tanHalf / Math.max(viewHeightPx, 1);
+        const gap = px * 0.63 * wpp / len;
+        const env = Math.min(1, u * 6) * Math.min(1, (1 - u) * 5);
+        const lead = S0 + (S1 - S0) * (u + .24 * u * (1 - u));
+        for (let g = 0; g < G; g++) {
+          const s = lead - g * gap;
+          if (s < S0) break;
+          bez(s);
+          aPos.setXYZ(k, P.x, P.y, P.z);
+          aCol.setXYZ(k, L.color.r, L.color.g, L.color.b);
+          const j = Math.floor(hash(seed * 13.1 + ci * 7.3 + g * 1.7 + d * 31) * SYMS.length);
+          aChr.array[k] = SYMS.charCodeAt(j) - 33;
+          aAlp.array[k] = env * (1 - 0.105 * g);
+          aLead.array[k] = g === 0 ? 1 : 0;
+          k++;
+        }
+      }
+    }
+    geo.setDrawRange(0, k);
+    if (k) for (const a of all) { a.updateRange.offset = 0; a.updateRange.count = k * a.itemSize; a.needsUpdate = true; }
+    layer.visible = k > 0;
+  }
+
+  function reset() {
+    geo.setDrawRange(0, 0);
+    layer.visible = false;
+  }
+
+  return { layer, update, reset };
+}
+
   const speakerVisuals=(()=>{
     const root=new THREE.Group();scene.add(root);root.add(rig,nucleus);
     const main={root,rig,geometry,uniforms,glyphs,glow,mask,skin,nucleus,orbits};
     const helpers=[],workers=new Map(),resetListeners=new Set(),baseFar=camera.far;
-    function makeHelper(id,name) {
+    const streams=createCodeStreams(THREE,scene,camera,uniforms.uAtlas);
+    function makeHelper(id,name,sample=false) {
       const helperGeometry=new THREE.BufferGeometry();
       for(const [key,attribute] of Object.entries(geometry.attributes)) {
         if(key!=='aPluckedAt')helperGeometry.setAttribute(key,attribute);
@@ -1435,14 +1817,59 @@ Claude Code</span><small>Silent</small></div>
         for(const child of original.children)copy.add(copyObject(child));
         return copy;
       }
-      const helperRoot=copyObject(root);scene.add(helperRoot);helperRoot.visible=false;
-      const helper={id,name,index:helpers.length,state:createSpeakerState(palettes,reduced),
+      const helperRoot=copyObject(root);helperRoot.visible=false;
+      const helper={id,name,index:sample?0:helpers.length,state:createSpeakerState(palettes,reduced),
         root:helperRoot,rig:objectCopies.get(rig),geometry:helperGeometry,
         uniforms:Object.fromEntries(Object.entries(uniforms).map(([key,value])=>[key,copyUniform(value)])),
         glyphs:objectCopies.get(glyphs),glow:objectCopies.get(glow),mask:objectCopies.get(mask),skin:objectCopies.get(skin),
         nucleus:objectCopies.get(nucleus),orbits:objectCopies.get(orbits),uniformCopies,objectCopies,
-        updatedAt:performance.now(),orbitClock:0,orbitPace:{value:0,speed:0},view:'',reach:0};
-      helpers.push(helper);workers.set(id,helper);return helper;
+        updatedAt:performance.now(),orbitClock:0,orbitPace:{value:0,speed:0},view:'',reach:0,
+        bend:new THREE.Vector3()};
+      if(!sample) {
+        scene.add(helperRoot);
+        helpers.push(helper);
+        workers.set(id,helper);
+      }
+      return helper;
+    }
+    // The flow dial advances one shared timebase. Each body has its own
+    // wave speeds, lobe directions and roll, independent of its flight clock.
+    function prepareSurface(helper) {
+      for(const [original,copy] of helper.uniformCopies) {
+        if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
+      }
+      helper.uniforms.uColor.value.set(helper.state.palette.color);
+      helper.uniforms.uHighlight.value.set(helper.state.palette.highlight);
+      for(const [original,copy] of helper.objectCopies)if(original!==rig)copy.quaternion.copy(original.quaternion);
+      if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
+      const phase=(helper.index+1)*2.399963;
+      const t=phase*3.7+flowClock.time*(.94+.21*Math.sin(phase));
+      helper.uniforms.uTime.value=t+.24*Math.sin(.63*t+phase);
+      helper.uniforms.uMorph.value*=liquidity;
+      const bend=.19*helper.uniforms.uMorph.value;
+      helper.uniforms.uBend.value=helper.bend.set(
+        bend*Math.sin(t*.78+phase),
+        bend*Math.cos(t*(.65+.16*Math.cos(phase))-phase),
+        bend*Math.sin(t*1.04+phase*2));
+      // Follow user drags without inheriting the lead's automatic rotation.
+      helper.rig.rotation.set(drag.pitch+.55*Math.cos(phase+.34*t),
+        drag.yaw+t*.23*Math.cos(phase),phase+.37*Math.sin(.46*t+phase));
+    }
+    // A sample owns the same materials as a worker but has no activity,
+    // speech identity, inspector entry, idle timer or collision slot.
+    function createSample() {
+      const sample=makeHelper('preview','Worker preview',true);
+      sample.state.begin('helper',sample.id,'#'+uniforms.uColor.value.getHexString(),2);
+      sample.root.visible=true;
+      return sample;
+    }
+    function prepareSample(sample) {
+      sample.state.ensureContrast('#'+uniforms.uColor.value.getHexString());
+      prepareSurface(sample);
+      sample.uniforms.uBodyLimit.value=2.3;
+      sample.root.scale.setScalar(workerSize*.94);
+      const angle=flightClock.time*.85;
+      sample.root.position.set(.87*Math.sin(angle),.18*Math.sin(2*angle),.24*Math.cos(angle));
     }
     // One reusable sleeve joins the two code surfaces until its waist closes.
     const neckRoot=new THREE.Group();scene.add(neckRoot);neckRoot.visible=false;
@@ -1474,8 +1901,10 @@ Claude Code</span><small>Silent</small></div>
       uniform float uWaist;
       vec3 neckPoint() {
         float t=position.x;
-        float waist=pow(sin(t*3.14159265),2.);
-        float radius=mix(mix(uShoulders.x,uShoulders.y,t),uWaist,waist);
+        float middle=clamp(.5+.22*(uShoulders.x-uShoulders.y)/max(.001,uShoulders.x+uShoulders.y),.32,.68);
+        float s=pow(t,-.69314718/log(middle));
+        float pinch=pow(max(0.,sin(s*3.14159265)),1.35);
+        float radius=mix(uShoulders.x,uShoulders.y,smoothstep(0.,1.,t))*(1.-pinch*(1.-uWaist));
         return mix(uStart,uEnd,t)+(uSide*position.y+uUp*position.z)*radius;
       }
     `;
@@ -1532,6 +1961,12 @@ Claude Code</span><small>Silent</small></div>
       const offset=state.value-target,pull=(state.speed+stiffness*offset)*seconds,fade=Math.exp(-stiffness*seconds);
       state.value=target+(offset+pull)*fade;state.speed=(state.speed-stiffness*pull)*fade;
     }
+    // Round the crossover when a different surface becomes the nearest limit.
+    // The blend stays below both bounds and never extrapolates through an edge.
+    function softLimit(a,b,width) {
+      const overlap=Math.max(0,width-Math.abs(a-b));
+      return Math.min(a,b)-overlap*overlap/(4*width);
+    }
     function showHelper(workerId,name,offset=0) {
       offset=Number.isFinite(offset)?Math.max(0,offset):0;
       let helper=workers.get(workerId);
@@ -1540,7 +1975,7 @@ Claude Code</span><small>Silent</small></div>
         helper=helpers.find(item=>item.dispatch&&!item.state.present);
         if(helper) {
           workers.delete(helper.id);helper.state.reset();
-          helper.id=workerId;helper.name=name;helper.dispatch=null;helper.orbitClock=0;
+          helper.id=workerId;helper.name=name;helper.dispatch=null;helper.orbitClock=0;helper.contact=null;
           helper.orbitPace.value=helper.orbitPace.speed=0;workers.set(workerId,helper);
         }
       }
@@ -1572,16 +2007,26 @@ Claude Code</span><small>Silent</small></div>
         const id='orchestrator:'+job.id;
         const active=job.status==='in_progress';
         if(!active&&job.status!=='finished'&&job.status!=='failed')continue;
-        if(active)running.add(id);
         let helper=workers.get(id);
+        const prior=helper?.dispatch;
+        if(prior&&(Date.parse(job.updatedAt)<Date.parse(prior.updatedAt)||
+            (active&&prior.status!=='in_progress'&&job.updatedAt===prior.updatedAt))) {
+          if(prior.active)running.add(id);
+          continue;
+        }
+        if(active)running.add(id);
         if(!helper) {
           // Recover running work on connection. Only animate a first-seen terminal job if it
           // actually started between live snapshots (a fast job can finish between two polls).
           if(!active&&(job.restored||!(Date.parse(job.startedAt)>=observedSince)))continue;
           helper=showHelper(id,name);
         } else if(active&&!helper.dispatch?.active)showHelper(id,name);
-        if(helper.dispatch?.active===active&&helper.dispatch.status===job.status&&helper.dispatch.updatedAt===job.updatedAt)continue;
-        helper.dispatch={provider,active,status:job.status,startedAt:job.startedAt,updatedAt:job.updatedAt,
+        const teamId=/^[a-f0-9]{32}$/.test(job.teamId||'')?job.teamId:null;
+        const teamRole=teamId?job.teamRole:null;
+        if(prior?.active===active&&prior.status===job.status&&prior.updatedAt===job.updatedAt&&
+           prior.teamId===teamId&&prior.teamRole===teamRole)continue;
+        helper.dispatch={provider,active,status:job.status,startedAt:job.startedAt,updatedAt:job.updatedAt,teamId,teamRole,
+          restored:!!job.restored,
           pulseAt:job.restored||!Number.isFinite(observedSince)?-Infinity:now};
         if(!active&&helper!==activeHelper)helper.state.end();
       }
@@ -1595,14 +2040,21 @@ Claude Code</span><small>Silent</small></div>
     }
     let lastUpdate=performance.now(),workerFit=null,shellClock=0;
     const shellPace={value:1,speed:0};
+    const flightClock={time:0,rate:1},flowClock={time:0,rate:1};
+    let workerSize=1,liquidity=1;
     function update() {
       const now=performance.now(),frameSeconds=Math.max(0,(now-lastUpdate)/1000);lastUpdate=now;
       const orbitMotion=!reduced&&$('motion').checked;
+      const dt=orbitMotion?Math.min(frameSeconds,.065):0;
+      const travel=advanceWorkerClock(flightClock,$('workerSpeed').value/100,dt);
+      advanceWorkerClock(flowClock,$('workerFlow').value/100,dt*$('flow').value/100);
+      workerSize=$('workerSize').value/100;
+      liquidity=$('workerLiquid').value/100;
       // The lanes' shared rocking pauses with a speaking worker, so that worker holds truly still.
       const rocking=shellPace.value;
       ease(shellPace,activeHelper?0:1,activeHelper?9:3.5,frameSeconds);
       if(activeHelper&&shellPace.value<.002){shellPace.value=0;shellPace.speed=0;}
-      if(orbitMotion)shellClock+=frameSeconds*(rocking+shellPace.value)/2;
+      shellClock+=travel*(rocking+shellPace.value)/2;
       const mainColor='#'+uniforms.uColor.value.getHexString();
       const envelope=workerSurfaceRadius({morph:uniforms.uMorph.value,response:$('response').value/100,
         spikes:uniforms.uSpikes.value,size:uniforms.uSize.value});
@@ -1626,15 +2078,9 @@ Claude Code</span><small>Silent</small></div>
         const flying=helper!==activeHelper&&helper.state.present,pace=helper.orbitPace,before=pace.value;
         ease(pace,flying?1:0,flying?3.5:9,frameSeconds);
         if(!flying&&pace.value<.002){pace.value=0;pace.speed=0;}
-        if(orbitMotion)helper.orbitClock+=frameSeconds*(before+pace.value)/2;
+        helper.orbitClock+=travel*(before+pace.value)/2;
         if(!forming&&helper.state.progress>0&&helper.state.progress<1)forming=helper;
-        for(const [original,copy] of helper.uniformCopies) {
-          if(original.value?.isColor)copy.value.copy(original.value);else copy.value=original.value;
-        }
-        helper.uniforms.uColor.value.set(helper.state.palette.color);
-        helper.uniforms.uHighlight.value.set(helper.state.palette.highlight);
-        for(const [original,copy] of helper.objectCopies)copy.quaternion.copy(original.quaternion);
-        if(helper!==activeHelper)for(const key of energyKeys)helper.uniforms[key].value=0;
+        prepareSurface(helper);
         if(helper.dispatch&&!reduced&&orbitMotion) {
           const pulse=Math.max(0,1-(now-helper.dispatch.pulseAt)/700);
           helper.uniforms.uNucleusPulse.value=Math.max(helper.uniforms.uNucleusPulse.value,pulse*.65);
@@ -1648,14 +2094,15 @@ Claude Code</span><small>Silent</small></div>
       const centerOffset=z=>panelFraction*z*viewHalfWidth;
       const consoleOffset=centerOffset(camera.position.z);
       root.position.set(consoleOffset,0,0);
-      const stretch=.10*(division?.stretch||0);
-      root.scale.set(1-stretch*.45,1+stretch,1-stretch*.25);
+      const stretch=division?.stretch*.085-division?.recoil*.04||0;
+      root.scale.set(Math.exp(-stretch/2),Math.exp(stretch),Math.exp(-stretch/2));
       for(const helper of helpers) {
         const point=workerOrbitPosition(helper.index,helper.orbitClock,helper.state.progress,mainRadius,true,shellClock);
         helper.root.position.set(root.position.x+point.x,root.position.y+point.y,root.position.z+point.z);
-        const scale=Math.min(.45,WORKER_ORBIT.helperRadius/envelope)*(.04+.96*helper.state.division.growth);
-        helper.root.scale.setScalar(scale);helper.root.visible=helper.state.progress>0;
-        helper.uniforms.uModelScale.value=scale;
+        helper.root.visible=helper.state.progress>0;
+        // Grow the visible body independently of the orbit. Increasing the lane radius
+        // would make the camera fit zoom the entire change back out.
+        helper.scaleTarget=5*workerSize*Math.min(.45,WORKER_ORBIT.helperRadius/envelope)*helper.state.division.growth;
       }
       if(suppressMainSpeech)for(const key of energyKeys)uniforms[key].value=0;
       const speechDistance=camera.position.z,body=WORKER_ORBIT.helperRadius;
@@ -1685,35 +2132,68 @@ Claude Code</span><small>Silent</small></div>
       if(visible)fitted=Math.max(fitted,workerFit.value,present)*1.04;
       // Contract only the satellites into the current view. Moving them toward
       // the camera by the same ratio preserves their projected orbit and size.
-      const foreground=.5,renderScale=foreground*speechDistance/fitted;
       for(const helper of helpers)if(helper.root.visible) {
+        // Start inside the parent. Change depth and radius together to preserve
+        // the projected path while the daughter eases into the foreground.
+        const pose=helper.state.division;
+        const foreground=pose.depth,renderScale=foreground*speechDistance/fitted;
         helper.root.position.x=root.position.x*foreground+(helper.root.position.x-root.position.x)*renderScale;
         helper.root.position.y*=renderScale;
         helper.root.position.z=speechDistance*(1-foreground)+helper.root.position.z*renderScale;
-        helper.root.scale.multiplyScalar(renderScale);
-        helper.uniforms.uModelScale.value=helper.root.scale.x;
-        helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value*renderScale;
+        helper.root.scale.setScalar(helper.scaleTarget*renderScale);
+        const pull=(pose.stretch*.19-pose.recoil*.115)*Math.cos(2*Math.atan2(helper.root.position.y,
+          helper.root.position.x-root.position.x*foreground));
+        helper.root.scale.x*=Math.exp(pull);helper.root.scale.y*=Math.exp(-pull);
+        // Model scale already includes the fitted scale. Keep small glyphs legible.
+        helper.uniforms.uCameraScale.value=uniforms.uCameraScale.value*Math.pow(renderScale,.2);
+      }
+      const left=(2*panelFraction-1)*viewHalfWidth;
+      stepCellContacts(main,helpers,activeHelper,speechDistance,frameSeconds,orbitMotion,
+        {left:left*speechDistance,right:viewHalfWidth*speechDistance,top:halfHeight*speechDistance});
+      // Actual world-space clearance to each frustum plane and neighboring cell.
+      // Reserve room for the code itself and soften peaks before shrinking a whole body.
+      for(const helper of helpers)if(helper.root.visible) {
+        const p=helper.root.position,d=speechDistance-p.z;
+        let room=Math.min((halfHeight*d-Math.abs(p.y))/Math.hypot(1,halfHeight),
+          (viewHalfWidth*d-p.x)/Math.hypot(1,viewHalfWidth),(p.x-left*d)/Math.hypot(1,left),
+          d-camera.near);
+        for(const other of helpers)if(other!==helper&&other.root.visible)
+          room=softLimit(room,.49*p.distanceTo(other.root.position),.04);
+        const padding=.12*uniforms.uSize.value;
+        const size=helper.root.scale;
+        const span=Math.max(size.x,size.y,size.z);
+        if(span>0)size.multiplyScalar(softLimit(1,Math.max(0,room)/((1.6+padding)*span),.16));
+        const scale=Math.max(size.x,size.y,size.z);
+        helper.uniforms.uModelScale.value=scale;
+        helper.uniforms.uBodyLimit.value=scale>0?room/scale-padding:0;
       }
       neckRoot.visible=!!division&&division.neck>0;
       if(neckRoot.visible) {
         axis.copy(forming.root.position).sub(root.position);
-        if(axis.lengthSq()<.0001)axis.set(0,0,1);else axis.normalize();
-        const daughterRadius=1.27*forming.root.scale.x;
-        neckUniforms.uStart.value.copy(root.position).addScaledVector(axis,.96*(1+stretch));
-        neckUniforms.uEnd.value.copy(forming.root.position).addScaledVector(axis,-daughterRadius*.55);
+        const length=axis.length();
+        if(length<.0001)axis.set(0,0,1);else axis.normalize();
+        const daughterRadius=1.27*forming.root.scale.z;
+        // Ease both ends into their surfaces without inverting the neck when close.
+        const start=.86*(1+stretch),end=daughterRadius*.55;
+        const tuck=Math.pow(1+Math.pow((start+end)/Math.max(.0001,.85*length),4),-.25);
+        neckUniforms.uStart.value.copy(root.position).addScaledVector(axis,start*tuck);
+        neckUniforms.uEnd.value.copy(forming.root.position).addScaledVector(axis,-end*tuck);
         side.crossVectors(forward,axis);
         if(side.lengthSq()<.0001)side.set(1,0,0);else side.normalize();
         up.crossVectors(axis,side);
         neckUniforms.uSide.value.copy(side);neckUniforms.uUp.value.copy(up);
-        neckUniforms.uShoulders.value.set(.46,daughterRadius*.64);
+        neckUniforms.uShoulders.value.set(.72*division.neck,daughterRadius*.85*division.neck);
         neckUniforms.uWaist.value=division.waist;neckUniforms.uOpacity.value=division.neck;
         neckUniforms.uDaughterColor.value.copy(forming.uniforms.uColor.value);
         neckUniforms.uDaughterHighlight.value.copy(forming.uniforms.uHighlight.value);
       }
       if(camera.far!==baseFar){camera.far=baseFar;camera.updateProjectionMatrix();}
       scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+      streams.update(orbitMotion?communicationLinks(main,helpers,activeHelper):[],now/1000,
+        (uniforms.uViewH?.value||700)*(uniforms.uPixelRatio?.value||1),renderer.xr.isPresenting);
     }
     function depthPass(depth) {
+      if(streams.layer)streams.layer.visible=!depth&&streams.layer.geometry.drawRange.count>0;
       for(const speaker of [main,...helpers]) {
         speaker.glyphs.visible=speaker.glow.visible=!depth;
         // Quiet workers keep their code bodies, not invisible inner-effect draws.
@@ -1724,6 +2204,7 @@ Claude Code</span><small>Silent</small></div>
       neckGlyphs.visible=neckGlow.visible=!depth;neckMask.visible=depth;
     }
     function reset() {
+      streams.reset();main.contact=null;
       for(const helper of helpers) {
         helper.state.reset();helper.root.visible=false;
         scene.remove(helper.root);
@@ -1736,7 +2217,8 @@ Claude Code</span><small>Silent</small></div>
       camera.far=baseFar;camera.updateProjectionMatrix();
       for(const listener of resetListeners)listener();
     }
-    return {main,helpers,neck:{root:neckRoot,uniforms:neckUniforms},begin,end,syncWorkers,update,depthPass,reset,
+    return {main,helpers,streams,neck:{root:neckRoot,uniforms:neckUniforms},begin,end,syncWorkers,update,depthPass,reset,
+      createSample,prepareSample,
       onReset(listener){resetListeners.add(listener);return()=>resetListeners.delete(listener);},
       get helper(){return helpers[0]||null;},
       get active(){return activeHelper||main;},
@@ -1744,6 +2226,82 @@ Claude Code</span><small>Silent</small></div>
     };
   })();
 
+
+  // Keep the sample out of the activity list and the main camera's fit calculation.
+function createWorkerPreview(THREE,canvas,createBody,prepare) {
+  const halfFov=Math.tan(16*Math.PI/180);
+  let view,body,scene,camera,depth,frame,observer,intersection;
+  let width=0,height=0,onScreen=true,dirty=true,disabled=false;
+  function initialize() {
+    view=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true});
+    if(!view.capabilities.isWebGL2&&!view.getContext().getExtension('WEBGL_depth_texture'))
+      throw new Error('Depth textures unavailable');
+    view.setClearColor(0,0);
+    scene=new THREE.Scene();
+    scene.autoUpdate=false;
+    camera=new THREE.PerspectiveCamera(32,1,1,20);
+    camera.position.z=9;
+    body=createBody();
+    frame=new THREE.Group().add(body.root);
+    scene.add(frame);
+    // The live body can have either pass active when it's cloned. Set both
+    // layers explicitly so the sample never inherits a hidden depth mask.
+    body.root.traverse(node=>node.layers.set(0));
+    for(const part of [body.glyphs,body.glow,body.skin,body.mask]) {
+      part.visible=true;
+      part.layers.set(part===body.mask?1:2);
+    }
+    depth=new THREE.WebGLRenderTarget(1,1);
+    depth.depthTexture=new THREE.DepthTexture(1,1);
+    observer=new ResizeObserver(()=>{dirty=true;});
+    observer.observe(canvas);
+    intersection=new IntersectionObserver(([entry])=>{onScreen=entry.isIntersecting;});
+    intersection.observe(canvas);
+  }
+  function draw(dt) {
+    const ratio=Math.min(2,window.devicePixelRatio||1);
+    if(dirty||ratio!==view.getPixelRatio()) {
+      width=canvas.clientWidth;height=canvas.clientHeight;
+      if(!width||!height)return;
+      dirty=false;
+      view.setPixelRatio(ratio);
+      view.setSize(width,height,false);
+      const buffer=view.getDrawingBufferSize(new THREE.Vector2());
+      depth.setSize(buffer.x,buffer.y);
+      camera.aspect=width/height;camera.updateProjectionMatrix();
+      // Fit the largest allowed body and its lateral drift on narrow rails.
+      const tan=halfFov*camera.aspect;
+      frame.scale.setScalar(Math.min(1,camera.position.z*tan/Math.hypot(1,tan)/3.2));
+    }
+    prepare(body,dt);
+    scene.updateMatrixWorld();
+    const u=body.uniforms;
+    u.uViewH.value=height;u.uPixelRatio.value=ratio;
+    u.uCameraScale.value=1;u.uModelScale.value=body.root.matrixWorld.getMaxScaleOnAxis();
+    u.uBodyLimit.value=Math.min(2.3,2.1/body.root.scale.x);
+    u.uDepth.value=null;
+    camera.layers.set(1);view.setRenderTarget(depth);view.render(scene,camera);
+    u.uDepth.value=depth.depthTexture;
+    camera.layers.set(2);view.setRenderTarget(null);view.render(scene,camera);
+  }
+  function update(visible,dt) {
+    if(!visible||disabled||!onScreen)return;
+    try {
+      if(!view)initialize();
+      draw(dt);
+    } catch(error) {
+      // A preview failure must leave the live scene and its shared assets intact.
+      disabled=true;
+      observer?.disconnect();intersection?.disconnect();
+      depth?.dispose();view?.dispose();
+      canvas.parentElement.textContent='Worker preview unavailable';
+      console.warn('Worker preview disabled',error);
+    }
+  }
+  return {update};
+}
+
+  const workerPreview=createWorkerPreview(THREE,$('workerPreview'),speakerVisuals.createSample,speakerVisuals.prepareSample);
 
     // ---------- Audio and lip sync ----------
 
@@ -1942,7 +2500,16 @@ Claude Code</span><small>Silent</small></div>
       const length=size*movement*(1.1+.45*uniforms.uFlow.value+.20*uniforms.uSpark.value)*uniforms.uSpikes.value;
       const tip=surface(axis).addScaledVector(axis.clone().multiply(new THREE.Vector3(1.06,1,.98)).normalize(),length);
       const spike=tip.multiplyScalar(weights.x).addScaledVector(surface(a),weights.y).addScaledVector(surface(b),weights.z);
-      return surface(q).lerp(spike,smooth(.04,.88,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value)*(.30+.45*Math.max(0,uniforms.uSpikes.value-1))*smooth(0,.88,weights.x));
+      const p=surface(q).lerp(spike,smooth(.04,.88,uniforms.uSpikeEnergy.value)*Math.min(1,uniforms.uSpikes.value)*(.30+.45*Math.max(0,uniforms.uSpikes.value-1))*smooth(0,.88,weights.x));
+      const limit=uniforms.uBodyLimit?.value;
+      if(limit>0) {
+        const bend=uniforms.uBend.value;
+        const inv=1/Math.max(1,p.lengthSq()),x=p.x*p.x,y=p.y*p.y,z=p.z*p.z;
+        p.x+=bend.x*(y-z)*inv;p.y+=bend.y*(z-x)*inv;p.z+=bend.z*(x-y)*inv;
+        const r=p.length(),start=.8*limit,tail=limit-start;
+        if(r>start)p.multiplyScalar((start+tail*(1-Math.exp((start-r)/tail)))/r);
+      }
+      return p;
     };
   }
 
@@ -2058,7 +2625,7 @@ function planSubtitle(text, buffer) {
 
   const subtitleFlight=(()=>{
     const overlay=$('subtitleFlights'),context=overlay.getContext('2d');
-    const plucks=new Map(),samplers=new Map();
+    const plucks=new Map(),samplers=new Map(),duration=.48;
     function attach(speaker) {
       if(plucks.has(speaker))return;
       let attribute=speaker.geometry.attributes.aPluckedAt;
@@ -2078,14 +2645,16 @@ function planSubtitle(text, buffer) {
     }
     const vector=(name,index)=>new THREE.Vector3().fromBufferAttribute(geometry.attributes[name],index);
     let previousOrigin=null;
-    function origin(char,speaker=speakerVisuals.active) {
+    function origin(char,speaker=speakerVisuals.active,mode='subtitle') {
       attach(speaker);
       ({geometry,uniforms,rig}=speaker);taken=plucks.get(speaker);
       const point=samplers.get(speaker);
       const candidates=buckets.get(char)||buckets.get(char.toLowerCase())||buckets.get('e');
-      speaker.root.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+      // The worker update has already refreshed both matrices for code transfers.
+      const code=mode!=='subtitle';
+      if(!code){speaker.root.updateMatrixWorld(true);camera.updateMatrixWorld(true);}
       let found=null;
-      for(let attempt=0;attempt<72;attempt++) {
+      for(let attempt=0;attempt<(code?16:72);attempt++) {
         const index=candidates[Math.floor(Math.random()*candidates.length)];
         if(uniforms.uCaptionClock.value-taken.getX(index)<.8)continue;
         const weights=vector('aWeights',index),p=point(index,weights);
@@ -2093,17 +2662,29 @@ function planSubtitle(text, buffer) {
         const dq=point(index,weights.clone().add(new THREE.Vector3(-.001,0,.001))).sub(p);
         const normal=dp.cross(dq).normalize().transformDirection(rig.matrixWorld);
         const world=p.clone().applyMatrix4(rig.matrixWorld);
-        if(normal.dot(camera.position.clone().sub(world).normalize())<.25)continue;
+        if(normal.dot(camera.position.clone().sub(world).normalize())<(mode==='target'?.5:.25))continue;
         const screen=world.clone().project(camera),x=(screen.x*.5+.5)*innerWidth,y=(.5-screen.y*.5)*innerHeight;
-        if(x<12||x>innerWidth-12||y<12||y>innerHeight-115)continue;
+        if(x<12||x>innerWidth-12||y<12||y>innerHeight-(code?12:115))continue;
+        if(mode==='target')return {x,y,index};
         const depth=-world.clone().applyMatrix4(camera.matrixWorldInverse).z;
         found={x,y,size:clamp(.054*uniforms.uSize.value*camera.projectionMatrix.elements[5]*innerHeight*.5/depth*uniforms.uCameraScale.value*.7,7,20)*uniforms.uModelScale.value,index};
-        if(!previousOrigin||Math.hypot(x-previousOrigin.x,y-previousOrigin.y)>innerWidth*.12*uniforms.uModelScale.value)break;
+        if(code||!previousOrigin||Math.hypot(x-previousOrigin.x,y-previousOrigin.y)>innerWidth*.12*uniforms.uModelScale.value)break;
       }
       if(!found)return null;
-      previousOrigin=found;taken.setX(found.index,uniforms.uCaptionClock.value);taken.needsUpdate=true;
+      if(!code)previousOrigin=found;
+      taken.setX(found.index,uniforms.uCaptionClock.value);taken.needsUpdate=true;
       return found;
     }
+    function destination(char,speaker) {return origin(char,speaker,'target');}
+    function follow(flight,speaker) {
+      // Keep the landing tangent attached to the same glyph as the body moves and bends.
+      const {to,c2}=flight;
+      const p=samplers.get(speaker)(to.index).applyMatrix4(speaker.rig.matrixWorld).project(camera);
+      const x=(p.x*.5+.5)*innerWidth,y=(.5-p.y*.5)*innerHeight;
+      c2.x+=x-to.x;c2.y+=y-to.y;
+      to.x=x;to.y=y;
+    }
+    let codeVisible=false;
     let letters=[],pages=[],pageIndex=-1,nodes=new Map(),flights=new Map(),startTime=0,layoutDirty=false,font='',targetSize=32;
     function clear() {
       window.openWhisprSpatialSubtitle?.clearSubtitleGlyphs();letters=[];pages=[];pageIndex=-1;nodes.clear();flights.clear();captionEl.replaceChildren();captionEl.style.opacity='0';
@@ -2113,7 +2694,7 @@ function planSubtitle(text, buffer) {
         if(!retained.has(speaker)){plucks.delete(speaker);samplers.delete(speaker);continue;}
         attribute.array.fill(-100);attribute.needsUpdate=true;
       }
-      context.clearRect(0,0,innerWidth,innerHeight);
+      context.clearRect(0,0,innerWidth,innerHeight);codeVisible=false;
     }
     function layout() {
       const style=getComputedStyle(captionEl);font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
@@ -2158,6 +2739,8 @@ function planSubtitle(text, buffer) {
     }
     function resizeOverlay() {
       const ratio=Math.min(devicePixelRatio||1,2);
+      // A dispatch can start before the first spoken caption ever lays out.
+      targetSize=parseFloat(getComputedStyle(captionEl).fontSize);
       overlay.width=Math.round(innerWidth*ratio);overlay.height=Math.round(innerHeight*ratio);
       context.setTransform(ratio,0,0,ratio,0,0);layoutDirty=true;
     }
@@ -2166,8 +2749,8 @@ function planSubtitle(text, buffer) {
       const n=1-t;
       return {x:n*n*n*f.from.x+3*n*n*t*f.c1.x+3*n*t*t*f.c2.x+t*t*t*f.to.x,y:n*n*n*f.from.y+3*n*n*t*f.c1.y+3*n*t*t*f.c2.y+t*t*t*f.to.y};
     }
-    function makeFlight(char,to,start,end,speaker=speakerVisuals.active) {
-      const from=origin(char,speaker);if(!from)return null;
+    function makeFlight(char,to,start,end,speaker=speakerVisuals.active,code=false) {
+      const from=origin(char,speaker,code?'source':'subtitle');if(!from)return null;
       const bend=(Math.random()<.5?-1:1)*(45+Math.random()*Math.min(150,innerWidth*.18));
       return {letter:{char},from,to,start,end,c1:{x:from.x+bend,y:from.y-30-Math.random()*110},c2:{x:to.x-bend*.55,y:to.y-50-Math.random()*100},turn:(Math.random()-.5)*1.1};
     }
@@ -2179,9 +2762,11 @@ function planSubtitle(text, buffer) {
       ctx.fillText(flight.letter.char,0,0);ctx.restore();
     }
     function update(clockTime) {
-      context.clearRect(0,0,innerWidth,innerHeight);
-      if(!letters.length)return;
-      if(layoutDirty)layout();
+      if(codeVisible||letters.length)context.clearRect(0,0,innerWidth,innerHeight);
+      if(letters.length&&layoutDirty)layout();
+      const streams=speakerVisuals.streams;
+      codeVisible=streams.pending&&streams.draw(context,subtitleFlight,targetSize);
+      if(!letters.length||clockTime===null)return;
       const time=clockTime-startTime;
       let page=0;while(page<pages.length-1&&time>=pages[page+1].switchAt)page++;
       if(page!==pageIndex)showPage(page,time);
@@ -2191,7 +2776,7 @@ function planSubtitle(text, buffer) {
         const node=nodes.get(letter.index);
         if(/\s/u.test(letter.char))continue;
         if(time>=letter.arrival) {if(!node.textContent)node.textContent=letter.char;flights.delete(letter.index);continue;}
-        if(reduced||time<letter.arrival-.48||flights.has(letter.index))continue;
+        if(reduced||time<letter.arrival-duration||flights.has(letter.index))continue;
         const rect=node.getBoundingClientRect(),to={x:rect.x+rect.width/2,y:rect.y+rect.height/2};
         const flight=makeFlight(letter.char,to,time,letter.arrival);if(flight)flights.set(letter.index,flight);window.openWhisprSpatialSubtitle?.emitSubtitleGlyph({char:letter.char,node,remaining:letter.arrival-time,surfaceIndex:flight?.from.index});
       }
@@ -2201,7 +2786,7 @@ function planSubtitle(text, buffer) {
       }
     }
     speakerVisuals.onReset(clear);
-    return {start,clear,update,makeFlight,drawFlight};
+    return {start,clear,update,makeFlight,drawFlight,destination,follow,duration};
   })();
 
 
@@ -2492,9 +3077,9 @@ function planSubtitle(text, buffer) {
         const item = items.get(helper.id) || add(helper);
         point.copy(helper.root.position).project(camera);
         edge.copy(helper.root.position);
-        edge.x += helper.root.scale.x * 1.3;
+        edge.x += Math.max(helper.root.scale.x, helper.root.scale.y) * 1.3;
         edge.project(camera);
-        const size = Math.round(clamp(Math.abs(edge.x - point.x) * innerWidth, 36, 170));
+        const size = Math.round(clamp(Math.abs(edge.x - point.x) * innerWidth, 36, Math.max(170, innerHeight * .38)));
         const x = Math.round((point.x + 1) * innerWidth / 2 - size / 2);
         const y = Math.round((1 - point.y) * innerHeight / 2 - size / 2);
         const style = item.button.style, depth = Math.round((1 - point.z) * 100000);
@@ -2681,8 +3266,10 @@ function planSubtitle(text, buffer) {
 
 
     const visualizerControls=(()=>{
-    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,motion:null,spotify:true,spotifyStyle:'vesper',spotifyTarget:'both',controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
-    const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150]};
+    const workerDefaults={workerSize:100,workerSpeed:100,workerLiquid:100,workerFlow:100};
+    const defaults={palette:'vesper',flow:80,morph:100,response:100,spikes:100,size:100,...workerDefaults,motion:null,spotify:true,spotifyStyle:'vesper',spotifyTarget:'both',controlsOpen:false,activityOpen:true,claudeActivityOpen:true,antigravityActivityOpen:true,grokActivityOpen:true};
+    const ranges={flow:[20,180],morph:[30,140],response:[0,180],spikes:[0,160],size:[65,150],
+      workerSize:[50,150],workerSpeed:[15,180],workerLiquid:[20,160],workerFlow:[20,180]};
     const settingsBridge=window.openWhisprVisualizer;
     const storageKey='openwhispr.visualizer.controls.v1';
     const dirty=new Set(),unsaved=new Set(),latestRequest=new Map();
@@ -2752,6 +3339,7 @@ function planSubtitle(text, buffer) {
       for(const [key,item] of Object.entries(patch)) {
         dirty.add(key);
         state[key]=item;
+        if(Object.hasOwn(workerDefaults,key))apply(key,item);
       }
       if(!Object.keys(patch).length)return pending;
       const request=++requestSequence;
@@ -2812,6 +3400,7 @@ function planSubtitle(text, buffer) {
     document.addEventListener('click',event=>{
       const id=event.target?.closest?.('button')?.id;
       if(palettes.some(p=>p.id===id))void save({palette:id});
+      else if(id==='workerReset')void save(workerDefaults);
       else if(id==='toggleControls')void save({controlsOpen:!$('controlsPanel').hidden});
       else if(id==='toggleActivity')void save({activityOpen:!$('activityPanel').hidden});
       else if(id==='claudeToggleActivity')void save({claudeActivityOpen:!$('claudeActivityPanel').hidden});
@@ -4979,7 +5568,25 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
   }
   const signal={...QUIET};
   let liquidTime=0,frameNumber=0,speechEnv=0,spikeEnergy=0,nucleusPulse=0;
+  const consoles=[activityConsole,claudeActivityConsole,antigravityActivityConsole,grokActivityConsole];
+  let lastDraw=null;
+  function desktopFrameDue(now,preview) {
+    if(document.hidden||!hasViewport){lastDraw=null;return false;}
+    const phase=$('dashboardsWorkspace').dataset.phase;
+    const active=speaking||drag.active||preview||phase==='opening'||phase==='closing'||
+      (canvas.dataset.music&&canvas.dataset.music!=='blob')||
+      speakerVisuals.helpers.some(helper=>helper.state.present)||consoles.some(panel=>panel.pending);
+    // Carry fractional display frames forward (e.g. 144 Hz) without replaying a backlog.
+    const interval=1000/(active?60:30);
+    if(lastDraw!==null&&now-lastDraw<interval-.5)return false;
+    lastDraw=lastDraw===null||now-lastDraw>=2*interval?now:lastDraw+interval;
+    return true;
+  }
   function frame(_time,xrFrame) {
+    // The VR builder replaces this callback with the headset's animation loop.
+
+    const preview=!$('controlsPanel').hidden&&!window.visualizerDashboardMenu?.open;
+    if(!renderer.xr.isPresenting&&!desktopFrameDue(arguments[0],preview))return;
     const dt=Math.min(clock.getDelta(),.05);
     const target=speaking&&analyser?analyse():QUIET;
     for(const key of Object.keys(signal)) {
@@ -5019,15 +5626,14 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
       if($('motion').checked)orbit.head.value=(orbit.head.value+dt*($('flow').value/100)*orbit.travel*(1.+uniforms.uNucleusPulse.value*.55))%(Math.PI*2);
     }
     speakerVisuals.update(dt);
+    workerPreview.update(preview,dt);
     spotifyEqualizer.update(dt);
     workerInspector.update();
     dashboardOrbit.update(performance.now());
-    if(speaking&&actx)subtitleFlight.update(actx.currentTime);
-    activityConsole.update(performance.now()/1000);
-    claudeActivityConsole.update(performance.now()/1000);
-    antigravityActivityConsole.update(performance.now()/1000);
-    grokActivityConsole.update(performance.now()/1000);
-    if(++frameNumber%3===0)for(const [key] of METERS) {
+    subtitleFlight.update(speaking&&actx?actx.currentTime:null);
+    // update() clears a full-screen canvas. Its final flight also clears the last glyph.
+    for(const panel of consoles)if(panel.pending)panel.update(performance.now()/1000);
+    if(preview&&++frameNumber%3===0)for(const [key] of METERS) {
       meterEls[key].bar.style.transform=`scaleX(${signal[key].toFixed(3)})`;
       meterEls[key].v.textContent=signal[key].toFixed(2);
     }
@@ -5039,7 +5645,6 @@ function createVisualizerVR({THREE,renderer,scene,camera,speakerVisuals,uniforms
     speakerVisuals.depthPass(false);
     renderer.setRenderTarget(null);renderer.render(scene,camera);
     }
-
   }
   async function boot() {
     await visualizerControls.ready;

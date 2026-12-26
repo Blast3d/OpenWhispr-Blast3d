@@ -10,6 +10,7 @@ const MainWindowPlacementCoordinator = require("./mainWindowPlacementCoordinator
 const MenuManager = require("./menuManager");
 const DevServerManager = require("./devServerManager");
 const { isTrustedAppNavigation } = require("./appNavigation");
+const { trackPanelActivity } = require("./controlPanelActivity");
 const { isExternalOpenUrl } = require("./navigationGuard");
 const dockManager = require("./dockManager");
 const { i18nMain } = require("./i18nMain");
@@ -1347,6 +1348,7 @@ class WindowManager {
     this._controlPanelCreatedHidden = !show;
     this.controlPanelWindow = new BrowserWindow(CONTROL_PANEL_CONFIG);
     const panel = this.controlPanelWindow;
+    this.notePanelCapture = trackPanelActivity(panel);
     // The native child outlives a renderer reload. Invalidate the old document's
     // layout on commit, even if its first request is still waiting for the viewer.
     panel.webContents.on("did-navigate", () => {
@@ -1379,6 +1381,7 @@ class WindowManager {
       this._clearControlPanelVisibilityTimer();
       this.endOnboardingDemo();
       this.controlPanelWindow = null;
+      this.notePanelCapture = null;
       this._onboardingActive = true;
       this._hideNormalAppSurfaces();
       this._onboardingRestoreBounds = null;

@@ -3,10 +3,76 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { ControlPanelTab } = require("../../tools/vscode-voice-visualizer/src/controlPanelTab");
+const {
+  ControlPanelTab,
+  nextDelay,
+} = require("../../tools/vscode-voice-visualizer/src/controlPanelTab");
 
 const extensionPath = path.join(__dirname, "../../tools/vscode-voice-visualizer");
 const disposable = { dispose() {} };
+
+test("the frame budget includes capture time, slows when still and never spins on overrun", () => {
+  const delay = (options) =>
+    nextDelay({
+      active: true,
+      interactive: true,
+      incremental: true,
+      full: false,
+      changed: true,
+      unchanged: 0,
+      elapsed: 15,
+      ...options,
+    });
+  assert.equal(delay(), 27);
+  assert.equal(delay({ elapsed: 6 }), 36);
+  assert.equal(delay({ elapsed: 200 }), 12);
+  assert.equal(delay({ elapsed: 170, full: true }), 40);
+  assert.equal(delay({ interactive: false }), 35);
+  assert.ok(delay({ changed: false, unchanged: 8 }) <= 80);
+  const idle = { changed: false, interactive: false, elapsed: 0 };
+  assert.equal(delay({ ...idle, unchanged: 1 }), 100);
+  assert.equal(delay({ ...idle, unchanged: 4 }), 400);
+  assert.equal(delay({ ...idle, unchanged: 99, active: false }), 800);
+  assert.equal(delay({ ...idle, changed: true, active: false, incremental: false }), 250);
+});
+
+test("only a painted frame can be a delta base, and a rejected paint requests a new image", async (t) => {
+  const { tab, receive, frame, requests, messages } = setup(t);
+  delete frame.data;
+  const id = "a".repeat(36);
+  Object.assign(frame, {
+    id,
+    base: null,
+    patches: [{ x: 0, y: 0, data: "YQ==" }],
+    pixelWidth: 800,
+    pixelHeight: 500,
+  });
+  receive({ type: "ready" });
+  const pending = tab.refresh();
+  await new Promise(setImmediate);
+  assert.equal(requests[0].panelFrame, "png");
+  assert.equal(messages[0].type, "patches");
+  assert.ok(!JSON.stringify(messages).includes("private-capability"));
+  receive({ type: "painted", id: "unrelated", ok: true });
+  await tab.refresh();
+  assert.equal(requests.length, 1);
+  receive({ type: "painted", id, ok: true });
+  await pending;
+  Object.assign(frame, { base: id, patches: [] });
+  await tab.refresh();
+  assert.equal(requests[1].panelFrame, "png:" + id);
+  assert.equal(messages.length, 1);
+  Object.assign(frame, { id: "b".repeat(36), patches: [{ x: 2, y: 1, data: "YQ==" }] });
+  const update = tab.refresh();
+  await new Promise(setImmediate);
+  receive({ type: "painted", id: frame.id, ok: false });
+  await update;
+  assert.equal(messages.at(-1).type, "status");
+  const retry = tab.refresh();
+  assert.equal(requests.at(-1).panelFrame, "png");
+  await retry;
+  assert.equal(messages.at(-1).type, "status", "an orphan delta cannot be displayed");
+});
 function setup(t) {
   const messages = [];
   const requests = [];
@@ -112,10 +178,13 @@ test("moving windows refreshes identical pixels at the new size and cancels old 
   receive({ type: "input", instance: frame.instance, event: { kind: "text", text: "late" } });
   receive({ type: "viewport", mode: "fill", width: 1920, height: 1080 });
   await tab.refresh();
-  assert.deepEqual(requests.map(({ route }) => route), [
-    "/v1/control-panel/frame?width=640&height=400",
-    "/v1/control-panel/frame?width=1920&height=1080",
-  ]);
+  assert.deepEqual(
+    requests.map(({ route }) => route),
+    [
+      "/v1/control-panel/frame?width=640&height=400",
+      "/v1/control-panel/frame?width=1920&height=1080",
+    ]
+  );
   assert.equal(messages.length, 2);
   assert.deepEqual(messages[1], messages[0]);
   changeView();

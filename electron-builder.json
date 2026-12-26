@@ -89,6 +89,8 @@
     "!**/node_modules/**/.github/**"
   ],
   "asarUnpack": [
+    "src/helpers/windows-desktop-voice.ps1",
+    "src/helpers/LiveDesktop.cs",
     "src/helpers/windows-discord-notification.ps1",
     "src/helpers/windows-relay-desktop.ps1",
     "**/node_modules/ffmpeg-static/**/*",
@@ -187,6 +189,10 @@
       "publisherName": "CN=Gizmo Labs Inc., O=Gizmo Labs Inc., L=Wilmington, S=Delaware, C=US"
     },
     "extraResources": [
+      {
+        "from": "tools/spotify-mcp/server.py",
+        "to": "spotify-mcp/server.py"
+      },
       {
         "from": "resources/bin/nircmd.exe",
         "to": "bin/nircmd.exe"

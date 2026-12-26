@@ -86,6 +86,11 @@ function hookHarness(stage) {
   };
   for (const name of [
     "appServicesShuttingDownRef",
+    "handsFreePausedRef",
+    "automaticCaptureRef",
+    "ringingCallRef",
+    "activeCallIdRef",
+    "callCaptureIdRef",
     "startLockRef",
     "stopRequestedDuringStartRef",
     "previewCommandTextRef",
@@ -133,6 +138,20 @@ for (const stage of ["recovery", "visual-frame", "target-capture", "stt-config"]
     assert.equal(h.context.startLockRef.current, false);
   });
 }
+
+test("ringing prevents an automatic start but manual capture still reaches preparation", async () => {
+  const h = hookHarness("visual-frame");
+  h.context.ringingCallRef.current = h.context.activeCallIdRef.current = "outgoing";
+  assert.equal(await h.context.start({ automatic: true }), false);
+  assert.deepEqual(h.calls, []);
+  const pending = h.context.start();
+  await h.entered.promise;
+  assert.equal(h.context.automaticCaptureRef.current, false);
+  assert.equal(h.context.callCaptureIdRef.current, null);
+  await h.context.cancel();
+  h.gate.resolve();
+  assert.equal(await pending, false);
+});
 
 test("shutdown while awaiting target capture prevents later streaming startup", async () => {
   const h = hookHarness("target-capture");

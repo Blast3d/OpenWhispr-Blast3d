@@ -9,7 +9,7 @@ test("dashboard renders exact contact, measured zero, queue controls and source 
   const vite = await createRendererServer(t, {
     mockModules: {
       "/stores/settingsStore":
-        "export const useSettingsStore = fn => fn({ handsFreeSpokenCommands: true, spokenFeedbackEnabled: true, responseReadbackEnabled: true, discordReadbackEnabled: false });",
+        "export const settings = { audioProfile: 'home', handsFreeSpokenCommands: true, spokenFeedbackEnabled: true, responseReadbackEnabled: true, discordReadbackEnabled: false }; export const useSettingsStore = fn => fn(settings);",
     },
   });
   const { HandsFreeStatusStrip, default: Dashboard } = await vite.ssrLoadModule(
@@ -84,5 +84,32 @@ test("dashboard renders exact contact, measured zero, queue controls and source 
     assert.ok(!page.includes(">" + control + "<"));
   }
   assert.doesNotMatch(helperPage, /worker-private-id/);
+  const desktopPage = (desktopVoice) => renderToStaticMarkup(
+    React.createElement(Dashboard, {
+      state: { ...state, desktopVoice },
+      onAction: async () => {},
+      onOpenSettings() {},
+    })
+  );
+  assert.doesNotMatch(page, /desktop-voice-heading/);
+  assert.match(desktopPage({ enabled: false }), /Enable for this session/);
+  const enabled = desktopPage({ enabled: true, elapsedMs: 0, message: "Controls numbered." });
+  assert.match(enabled, /aria-pressed="true"/);
+  assert.match(enabled, /Clanker desktop show controls/);
+  assert.match(enabled, /0 ms after recognition/);
+  assert.match(enabled, /Home audio selected/);
+  const { settings } = await vite.ssrLoadModule("/stores/settingsStore");
+  settings.audioProfile = "away";
+  const paused = desktopPage({ enabled: true, message: "Controls numbered." });
+  assert.match(paused, /Desktop control is paused/);
+  assert.match(paused, /Switch to Home audio/);
+  assert.doesNotMatch(paused, /Clanker desktop show controls|Controls numbered/);
+  assert.match(paused, /<button(?![^>]* disabled=)[^>]*>Turn off<\/button>/);
+  assert.match(
+    desktopPage({ enabled: false }),
+    /<button[^>]* disabled=""[^>]*>Enable for this session<\/button>/
+  );
+  settings.audioProfile = "custom";
+  assert.match(desktopPage({ enabled: true }), /Clanker desktop show controls/);
   assert.doesNotMatch(page, /· helper ·/);
 });

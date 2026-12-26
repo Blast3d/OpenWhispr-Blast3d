@@ -4,8 +4,74 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { ControlPanelSurface } = require("../../src/helpers/controlPanelSurface");
+const { trackPanelActivity } = require("../../src/helpers/controlPanelActivity");
+const {
+  setDockedViewport,
+  clearDockedViewport,
+} = require("../../src/helpers/controlPanelContentSize");
 
 const page = "http://localhost:8190/?panel=true";
+
+test("a hidden panel animates only during a mirror lease and always resumes on show", (t) => {
+  const { win, contents } = fixture(t);
+  let visible = false;
+  const modes = [];
+  win.isVisible = () => visible;
+  contents.send = (channel, mode) => {
+    assert.equal(channel, "panel-activity");
+    modes.push(mode);
+  };
+  const capture = trackPanelActivity(win);
+  const timers = [];
+  t.mock.method(global, "setTimeout", (cb) => {
+    const timer = { cb, refresh: t.mock.fn(), unref() {} };
+    timers.push(timer);
+    return timer;
+  });
+  contents.emit("did-finish-load");
+  capture();
+  capture();
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].refresh.mock.callCount(), 1);
+  timers[0].cb();
+  visible = true;
+  win.emit("show");
+  capture();
+  timers[1].cb();
+  assert.deepEqual(modes, ["hidden", "mirror", "hidden", "desktop"]);
+});
+
+test("the tray backs a large pane at native size and restores desktop bounds", (t) => {
+  const { win, contents } = fixture(t);
+  const desktop = { x: 124, y: 300, width: 1200, height: 800 };
+  let bounds = desktop;
+  win.getBounds = () => bounds;
+  win.setBounds = (value) => {
+    bounds = value;
+  };
+  win.setContentSize = (width, height) => {
+    bounds = { ...bounds, width, height };
+  };
+  win.getContentSize = () => [bounds.width, bounds.height];
+  win.isVisible = () => false;
+  win.isResizable = () => true;
+  let scale;
+  contents.enableDeviceEmulation = (v) => {
+    scale = v.scale;
+  };
+  contents.disableDeviceEmulation = () => {};
+  const pane = { width: 1920, height: 1080 };
+  setDockedViewport(win, pane, true);
+  assert.deepEqual(win.getContentSize(), [1920, 1080]);
+  assert.equal(scale, 1);
+  clearDockedViewport(win);
+  assert.deepEqual(bounds, desktop);
+  win.isMinimized = () => true;
+  setDockedViewport(win, pane, true);
+  assert.ok(scale < 1);
+  assert.deepEqual(bounds, desktop);
+  clearDockedViewport(win);
+});
 
 function fixture(t, { cold = false } = {}) {
   const debuggerAPI = Object.assign(new EventEmitter(), {
@@ -62,6 +128,36 @@ function fixture(t, { cold = false } = {}) {
   t.after(() => surface.dispose());
   return { surface, contents, win, manager, debuggerAPI };
 }
+
+test("delta capture recovers dropped frames and releases the raster on navigation", async (t) => {
+  const { surface, contents } = fixture(t);
+  const pixels = Buffer.alloc(32 * 32 * 4, 255);
+  contents.capturePage = async () => ({
+    isEmpty: () => false,
+    getScaleFactors: () => [1],
+    getSize: () => ({ width: 32, height: 32 }),
+    toBitmap: () => Buffer.from(pixels),
+  });
+  const first = await surface.frame(undefined, "");
+  assert.equal(first.base, null);
+  const still = await surface.frame(undefined, first.id);
+  assert.equal(still.id, first.id);
+  assert.deepEqual(still.patches, []);
+  pixels[4] = 0;
+  const delta = await surface.frame(undefined, first.id);
+  assert.equal(delta.base, first.id);
+  assert.equal(delta.patches[0].x, 1);
+  assert.equal(delta.patches[0].width, 1);
+  assert.equal(delta.full, false);
+  const recovered = await surface.frame(undefined, first.id);
+  assert.equal(recovered.base, null);
+  assert.equal(recovered.full, true);
+  contents.emit("did-navigate");
+  assert.equal(surface.previous, null);
+  const fresh = await surface.frame(undefined, recovered.id);
+  assert.notEqual(fresh.instance, first.instance);
+  assert.equal(fresh.base, null);
+});
 
 test("a cold hidden control panel supplies pixels and scoped input", async (t) => {
   const { surface, contents, debuggerAPI } = fixture(t, { cold: true });

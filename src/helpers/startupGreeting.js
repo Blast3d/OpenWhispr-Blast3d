@@ -36,6 +36,14 @@ const appNames = new Map([
   ["brave", "Brave"],
 ]);
 
+function describeIdeas(ideas) {
+  const transitions = ["First", "Second", "Third"];
+  const sentences = ideas.map(
+    (idea, index) => `${transitions[index]}, ${idea[0].toLowerCase()}${idea.slice(1)}.`
+  );
+  return `Here are three ideas. ${sentences.join(" ")}`;
+}
+
 function describeStartupGreeting(ideas, foreground, launchFocus) {
   const projectName = "OpenWhispr";
   const ownWindow = foreground?.exeName?.toLowerCase() === "openwhispr.exe";
@@ -63,7 +71,7 @@ function describeStartupGreeting(ideas, foreground, launchFocus) {
     : "Chat focus is unavailable.";
   return {
     text: ideas.length
-      ? `Here are three ideas to get started. ${ideas.join(". ")}.`
+      ? describeIdeas(ideas)
       : `Hey Jacob. Project is ${projectName}. ${focusLine} How can I help you today?`,
     projectName,
     focusLabel,

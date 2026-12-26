@@ -335,6 +335,9 @@ export default function HandsFreeDashboard({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const commands = useSettingsStore((settings) => settings.handsFreeSpokenCommands);
+  const audioProfile = useSettingsStore((settings) => settings.audioProfile);
+  const setAudioProfile = useSettingsStore((settings) => settings.setAudioProfile);
+  const away = audioProfile === "away";
   const feedback = useSettingsStore((settings) => settings.spokenFeedbackEnabled);
   const agents = useSettingsStore((settings) => settings.responseReadbackEnabled);
   const discord = useSettingsStore((settings) => settings.discordReadbackEnabled);
@@ -376,6 +379,74 @@ export default function HandsFreeDashboard({
         </div>
       </header>
       {!state && <p role="status">Waiting for hands-free status…</p>}
+      {state?.desktopVoice && (
+        <section className="ow-card space-y-2" aria-labelledby="desktop-voice-heading">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="ow-heading" id="desktop-voice-heading">Desktop control</h3>
+            <Button
+              size="sm"
+              variant={state.desktopVoice.enabled ? "default" : "outline"}
+              aria-pressed={state.desktopVoice.enabled}
+              disabled={busy || ((!commands || away) && !state.desktopVoice.enabled)}
+              onClick={async () => {
+                setBusy(true);
+                setError("");
+                try {
+                  await window.electronAPI.setDesktopVoiceEnabled?.(!state.desktopVoice?.enabled);
+                } catch (err) {
+                  setError(errorMessage(err));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {state.desktopVoice.enabled ? "Turn off" : "Enable for this session"}
+            </Button>
+          </div>
+          {away && (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="status" className="text-sm font-medium">
+                Desktop control is paused. Away audio uses the Discord virtual cable.
+                Switch to Home to use your Arctis headset.
+              </p>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setAudioProfile("home")}>
+                Switch to Home audio
+              </Button>
+            </div>
+          )}
+          {!commands && (
+            <p className="text-xs text-muted-foreground">
+              Turn on spoken commands in Voice settings first.
+            </p>
+          )}
+          {commands && !away && (
+            <p className="text-xs text-muted-foreground">
+              {audioProfile === "home" && "Home audio selected. "}
+              Say “Clanker desktop show controls” in the app you want to control, then
+              “Clanker desktop click number two”. Press Escape to stop.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Windows reads the active app’s controls locally. A spoken click can change the app.
+            Your usual speech recognition settings still apply.
+          </p>
+          {commands && !away && state.desktopVoice.message && (
+            <p role="status" className="text-xs font-medium">
+              {state.desktopVoice.message}
+              {state.desktopVoice.speechToResultMs != null && (
+                <span className="ms-2 text-muted-foreground">
+                  ~{state.desktopVoice.speechToResultMs} ms from last detected speech
+                </span>
+              )}
+              {state.desktopVoice.elapsedMs != null && (
+                <span className="ms-2 text-muted-foreground">
+                  {state.desktopVoice.elapsedMs} ms after recognition
+                </span>
+              )}
+            </p>
+          )}
+        </section>
+      )}
       {state && (
         <section className="space-y-3" aria-labelledby="readback-inbox-heading">
           <div className="ow-card space-y-3">

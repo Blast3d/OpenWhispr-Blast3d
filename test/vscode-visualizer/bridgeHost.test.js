@@ -106,14 +106,15 @@ const results = (webview) => webview.messages.filter((m) => m.type === "result")
 const events = (webview, channel) =>
   webview.messages.filter((m) => m.type === "event" && (!channel || m.channel === channel));
 
-test("only Tasks, Memory and Orchestrator use the docked workspace route", async () => {
+test("only named dashboards and fixed task packs use the docked workspace route", async () => {
   const docked = [];
   const { client, host } = setup({
     openDockedWorkspace: (id) => { docked.push(id); return { success: true }; },
     openDashboard: () => "control panel",
   });
   client.state = "disconnected";
-  for (const id of ["tasks", "brain", "orchestrator"]) {
+  const allowed = ["tasks", "brain", "orchestrator", "skills-video", "skills-modeling", "skills-engineering"];
+  for (const id of allowed) {
     assert.deepEqual(await host.execute("openWorkspaceDashboard", [id]), { success: true });
   }
   assert.equal(await host.execute("openWorkspaceDashboard", ["openwhispr"]), "control panel");
@@ -123,7 +124,7 @@ test("only Tasks, Memory and Orchestrator use the docked workspace route", async
   for (const id of ["usage", "skills", "team-mix", "unrecognized"]) {
     assert.equal(await host.execute("openWorkspaceDashboard", [id]), "existing route");
   }
-  assert.deepEqual(docked, ["tasks", "brain", "orchestrator"]);
+  assert.deepEqual(docked, allowed);
   assert.deepEqual(client.calls.map((call) => call.args[0]), ["usage", "skills", "team-mix", "unrecognized"]);
   host.dispose();
 });

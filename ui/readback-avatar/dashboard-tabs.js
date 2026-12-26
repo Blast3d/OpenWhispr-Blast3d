@@ -32,7 +32,7 @@
     updateLabel("orchestrator", total(working, "working"), runLabel);
     updateLabel("openwhispr", counted(questions, questions === 1 ? "question" : "questions"), "Project voice inbox");
     const attention = total(review, "to review");
-    const issue = total(blocked, "held");
+    const issue = total(blocked, blocked === 1 ? "issue" : "issues");
     const flagged = blocked ? total(review + blocked, "for attention") : attention;
     updateLabel("tasks", flagged, [runLabel, attention, issue].filter(Boolean).join(" · "));
     const usage = Number.isFinite(lowest?.remaining)

@@ -16,6 +16,10 @@ const {
 } = require("../../src/helpers/completionNotificationRuntime");
 const { broadcastToWindows } = require("../../src/helpers/windowBroadcast");
 const { handsFreeSession } = require("../../src/helpers/handsFreeSession");
+const { completionQuestion } = require("../../src/helpers/completionQuestion");
+const { toSpokenText } = require("../../src/helpers/speechTextSanitizer");
+const { spokenUpdate } = require("../../src/helpers/spokenUpdate");
+const { canReadAwayReply } = require("../../src/helpers/awayReadback");
 Module._load = originalLoad;
 
 async function waitFor(predicate) {
@@ -64,12 +68,14 @@ function fixture(t, options = {}) {
   const runtime = registerCompletionNotifications({
     directory,
     speech: options.speech,
-    windowManager: { mainWindow: win },
+    windowManager: { mainWindow: win, controlPanelWindow: options.panel },
     ipcMain: {
       handle: (key, fn) => handlers.set(key, fn),
       on: (key, fn) => listeners.set(key, fn),
     },
     transport: {
+      inspectAudio: options.inspectAudio,
+      inspectSender: options.inspectSender,
       call: async (...args) => {
         calls.push("call");
         return options.call ? options.call(...args) : { status: "answered", token: "connection" };
@@ -93,6 +99,56 @@ function fixture(t, options = {}) {
   invoke("completion-context", { away: true, canSpeak: true });
   return { directory, runtime, invoke, handlers, listeners, frame, emitted, messages, calls };
 }
+
+test("readiness accepts only trusted top frames and shares a private, read-only snapshot", async (t) => {
+  const panel = { isDestroyed: () => false, webContents: { mainFrame: {} } };
+  const panelEvent = { sender: panel.webContents, senderFrame: panel.webContents.mainFrame };
+  let checks = 0;
+  const f = fixture(t, {
+    panel,
+    speech: { available: () => true },
+    inspectAudio: async () => { checks++; return "return_off"; },
+    inspectSender: async (contact) => contact.success ? "verified" : "unverified",
+  });
+  f.runtime.configure({ mode: "call", trigger: "project", contactAlias: "self" });
+  const before = f.runtime.status();
+  const inspect = f.handlers.get("completion-readiness");
+  for (const invalid of [{}, { ...panelEvent, senderFrame: {} }, { ...f.frame, senderFrame: {} }])
+    assert.throws(() => inspect(invalid), /Unauthorized/);
+  assert.equal(checks, 0);
+  const a = inspect(panelEvent);
+  assert.equal(a, inspect(f.frame));
+  assert.deepEqual(await a, {
+    mode: "call", trigger: "project", away: true, canSpeak: true, contact: true,
+    voice: true, audio: "return_off", sender: "verified",
+  });
+  assert.equal(checks, 1);
+  assert.deepEqual(f.runtime.status(), before);
+  assert.equal(f.calls.length + f.messages.length + f.emitted.length, 0);
+  const pending = inspect(f.frame);
+  f.runtime.configure({ mode: "off" });
+  await assert.rejects(pending, /settings changed/);
+  assert.equal((await inspect(panelEvent)).mode, "off");
+});
+
+test("a known silent built-in route falls back to Discord while custom output stays independent", async (t) => {
+  let checked = 0;
+  const f = fixture(t, {
+    speech: { available: () => true },
+    inspectAudio: () => { checked++; return "return_muted"; },
+    call: async () => ({ status: "unanswered" }),
+  });
+  f.runtime.configure({ mode: "call", trigger: "project", contactAlias: "self" });
+  for (const device of ["Voicemeeter Input", "Custom"]) {
+    f.invoke("completion-context", { away: true, canSpeak: true, piperOutputDevice: device });
+    f.runtime.submit({ id: device, text: "Ready." });
+    await waitFor(() => f.messages.length === (device === "Custom" ? 2 : 1));
+    if (device !== "Custom")
+      assert.equal(f.runtime.status().deliveries[0].callReason, "return_muted");
+  }
+  assert.equal(checked, 1);
+  assert.equal(f.calls.length, 1);
+});
 
 for (const scenario of ["matching", "other_id", "other_text", "helper", "finished", "cancelled"]) {
   test(`greeting playback tracking: ${scenario}`, async (t) => {
@@ -214,7 +270,7 @@ test("speech completion and spoken busy answer must come from the actual dictati
   f.runtime.submit({ id: "c", text: "Complete result" });
   await waitFor(() => f.emitted.some((e) => e.channel === "completion-speech"));
   const greeting = f.emitted.find((e) => e.channel === "completion-speech").payload;
-  assert.equal(greeting.text, "Hey, are you busy?");
+  assert.equal(greeting.text, "Hey Jake, it's Clanker. Your answer is ready. Should I read it?");
   assert.equal(greeting.phase, "greeting");
   assert.equal(f.emitted.find((e) => e.channel === "completion-conversation").payload.active, true);
   assert.equal(await f.handlers.get("completion-can-speak")({}, greeting.id), false);
@@ -357,6 +413,81 @@ test("atomic private store preserves valid old data when serialization fails", (
   circular.self = circular;
   assert.throws(() => store.save(circular));
   assert.deepEqual(store.load(), { version: 1, value: "original" });
+});
+
+test("project Call mode speaks live conversational finals without dialing or sending", async (t) => {
+  const f = fixture(t);
+  f.runtime.configure({ mode: "call", contactAlias: "self", trigger: "project" });
+  for (const kind of ["codex", "claude-code", "cursor", "antigravity"]) {
+    const data = { text: "All set.", sessionId: "s", sourceEventId: "reply-" + kind };
+    broadcastToWindows(kind + "-response-ready", data);
+    const copy = f.emitted.at(-1).payload;
+    assert.equal(copy.awayReadback, true, kind);
+    assert.equal(copy.remoteDelivery, undefined);
+    assert.equal(canReadAwayReply(copy), true);
+    assert.equal(copy.text, data.text);
+    const count = f.emitted.length;
+    broadcastToWindows(kind + "-response-ready", data);
+    assert.equal(f.emitted.length, count);
+  }
+  const queued = f.emitted.at(-1).payload;
+  assert.equal(spokenUpdate("The first part is ready. The end is here."), "The first part is ready. The end is here.");
+  f.invoke("completion-context", { away: false, canSpeak: true });
+  assert.equal(canReadAwayReply(queued), false);
+  assert.equal(spokenUpdate("The first part is ready. The end is here."), "The first part is ready.");
+  f.invoke("completion-context", { away: true, canSpeak: false });
+  assert.equal(canReadAwayReply(queued), false);
+  f.invoke("completion-context", { away: true, canSpeak: true });
+  f.runtime.configure({ mode: "message" });
+  assert.equal(canReadAwayReply(queued), false);
+  assert.equal(f.runtime.status().deliveries.length, 0);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.messages, []);
+});
+
+test("Away speaks all numbered questions and choices and delivers exactly one matching DM", async (t) => {
+  const f = fixture(t);
+  f.runtime.configure({ mode: "call", contactAlias: "self", trigger: "project" });
+  const q = completionQuestion({
+    type: "response_item",
+    payload: {
+      type: "function_call", name: "request_user_input_async", call_id: "one",
+      arguments: { questions: [
+        { title: "Which window?", options: ["Left", { label: "Right", description: "metadata" }] },
+        { title: "When should it open?", options: ["Now", "After lunch"] },
+        { title: "Anything else?" },
+      ] },
+    },
+  });
+  assert.equal(q.count, 3);
+  assert.equal(q.prompt, "Which window?");
+  assert.equal(q.text, [
+    "Question 1 of 3. Which window?", "Choice 1. Left", "Choice 2. Right", "",
+    "Question 2 of 3. When should it open?", "Choice 1. Now", "Choice 2. After lunch", "",
+    "Question 3 of 3. Anything else?",
+  ].join("\n"));
+  const event = {
+    text: toSpokenText(q.text), fullText: q.text, sessionId: "s", responseType: "question",
+    questionPrompt: q.prompt, questionCount: q.count, sourceEventId: "codex-question:s:one",
+  };
+  broadcastToWindows("codex-response-ready", event);
+  broadcastToWindows("codex-response-ready", event);
+  await waitFor(() => f.runtime.status().deliveries[0]?.status === "messaged");
+  const spoken = f.emitted.filter((e) => e.channel === "codex-response-ready");
+  assert.equal(spoken.length, 1);
+  const { payload } = spoken[0];
+  assert.equal(payload.remoteDelivery, true);
+  assert.equal(payload.awayReadback, true);
+  assert.equal(payload.questionCount, 3);
+  assert.match(payload.text, /Question 1 of 3.*Choice 2. Right.*Question 2 of 3.*After lunch.*Question 3 of 3. Anything else\?/);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.messages, ["Question\n" + q.text]);
+  assert.equal(f.runtime.status().deliveries[0].receiptVerified, true);
+  f.runtime.configure({ mode: "message" });
+  broadcastToWindows("codex-response-ready", { ...event, sourceEventId: "codex-question:s:two" });
+  await waitFor(() => f.messages.length === 2);
+  assert.equal(f.emitted.at(-1).payload.awayReadback, undefined);
+  assert.equal(f.emitted.at(-1).payload.remoteDelivery, true);
 });
 
 test("project trigger keeps turn finals in the inbox and admits one explicit report plus questions", async (t) => {

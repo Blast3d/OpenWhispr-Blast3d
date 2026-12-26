@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Loader2, RefreshCw } from "./icons";
+import type { ControlSection } from "./mission/model";
 
-export default function WorkspacePanel({ id }: { id: string }) {
+export default function WorkspacePanel({
+  id,
+  run,
+  section,
+  mission = false,
+}: {
+  id: string;
+  run?: string;
+  section?: ControlSection;
+  mission?: boolean;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [attempt, setAttempt] = useState(0);
@@ -33,7 +44,7 @@ export default function WorkspacePanel({ id }: { id: string }) {
       last = signature;
       const request = ++sequence;
       window.electronAPI
-        .setWorkspaceView({ id, bounds, hidden, theme })
+        .setWorkspaceView({ id, bounds, hidden, theme, mission, ...(run !== undefined && { run, section }) })
         .then((ok) => {
           if (active && request === sequence) setStatus(ok ? "ready" : "failed");
         })
@@ -85,7 +96,7 @@ export default function WorkspacePanel({ id }: { id: string }) {
       document.removeEventListener("scroll", schedule, true);
       void window.electronAPI.setWorkspaceView(null).catch(() => {});
     };
-  }, [id, attempt]);
+  }, [id, run, section, mission, attempt]);
 
   return (
     <div

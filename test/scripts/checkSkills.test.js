@@ -16,7 +16,23 @@ test("repository OpenWhispr skills pass hygiene, frontmatter, and byte-parity ch
   const { checkRepoSkills } = await loadValidator();
   const res = await checkRepoSkills(path.resolve(__dirname, "../.."));
   assert.deepEqual(res.errors, []);
-  assert.ok(res.checked.length >= 9, "expected all 9 OpenWhispr repo skills to be checked");
+  const names = res.checked.map((skill) => skill.name);
+  for (const name of [
+    "lean-skill-authoring",
+    "openwhispr-agent-watchers",
+    "openwhispr-hands-free-maintenance",
+    "openwhispr-integrations",
+    "openwhispr-unified-workspace",
+    "pimax-pcvr-development",
+    "relay-request-triage",
+    "windows-uia-composer-target",
+  ]) {
+    assert.ok(names.includes(name), "Missing project skill " + name);
+  }
+  assert.equal(new Set(names).size, names.length);
+  for (const retired of ["openwhispr-cli", "openwhispr-api"]) {
+    assert.ok(!names.includes(retired), retired + " was merged into openwhispr-integrations");
+  }
 });
 
 test("checkRepoSkills detects mirror drift, missing boundaries, and forbidden Cursor leaks", async (t) => {

@@ -62,7 +62,14 @@ const registerListener = (channel, handlerFactory) => {
   };
 };
 
+// The first visibility event can precede the lazy Mission Control mount.
+let panelActivity = "desktop";
+ipcRenderer.on("panel-activity", (_event, mode) => { panelActivity = mode; });
 contextBridge.exposeInMainWorld("electronAPI", {
+  onPanelActivity: (callback) => {
+    callback(panelActivity);
+    return registerListener("panel-activity", (cb) => (_event, mode) => cb(mode))(callback);
+  },
   setOnboardingWindowMode: (mode) => ipcRenderer.invoke("onboarding-set-window-mode", mode),
   setOnboardingActive: (active) => ipcRenderer.invoke("onboarding-set-active", active),
   markMacAccessibilityFeaturesReady: (expectedAccountScope) =>
@@ -83,6 +90,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   stopSpeech: () => ipcRenderer.invoke("stop-speech"),
   missionSnapshot: (options) => ipcRenderer.invoke("mission-snapshot", options),
   missionCommand: (action) => ipcRenderer.invoke("mission-command", action),
+  missionPin: (action) => ipcRenderer.invoke("mission-pin", action),
+  spotifyCommand: (action) => ipcRenderer.invoke("spotify-command", action),
   onMissionCommand: registerListener("mission-command", (cb) => (_event, action) => cb(action)),
   takeWorkspaceSelection: () => ipcRenderer.invoke("workspace-selection"),
   openVscodeWorkspaceDashboard: (id) => ipcRenderer.invoke("open-vscode-workspace-dashboard", id),
@@ -91,6 +100,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   openReadbackVisualizer: () => ipcRenderer.invoke("readback-visualizer-open"),
   setVisualizerCommands: (request) => ipcRenderer.invoke("readback-visualizer-commands", request),
   updateCompletionContext: (value) => ipcRenderer.invoke("completion-context", value),
+  checkCompletionReadiness: () => ipcRenderer.invoke("completion-readiness"),
   answerCompletionAvailability: (text) => ipcRenderer.invoke("completion-transcript", text),
   setCompletionMode: (mode) => ipcRenderer.invoke("completion-mode", mode),
   canSpeakCompletion: (id, verifyCall = true) =>
@@ -119,6 +129,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   resolveStartupGreeting: (ideasOnly) =>
     ipcRenderer.invoke("resolve-startup-greeting", ideasOnly === true),
   getHandsFreeState: (since) => ipcRenderer.invoke("hands-free-state", since),
+  desktopVoice: (request) => ipcRenderer.invoke("desktop-voice", request),
+  setDesktopVoiceEnabled: (enabled) => ipcRenderer.invoke("desktop-voice-enabled", enabled),
   getHelperReadbackSettings: () => ipcRenderer.invoke("helper-readback-settings"),
   setHelperReadbackEnabled: (enabled) => ipcRenderer.invoke("helper-readback-set-enabled", enabled),
   onHelperReadbackSettingsChanged: registerListener(

@@ -6,6 +6,7 @@ const { createDiscordNotificationTransport } = require("./discordNotificationTra
 const { resolveApprovedContact } = require("./approvedContacts");
 const { toSpokenText } = require("./speechTextSanitizer");
 const { setCompletionNotificationObserver } = require("./windowBroadcast");
+const { bindReadbackContext, canReadAwayReply } = require("./awayReadback");
 
 function createStore(file) {
   return {
@@ -64,15 +65,17 @@ function registerCompletionNotifications({
     typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
   const context = () =>
     Date.now() - voiceContext.updatedAt < 10000 ? voiceContext : { away: false, canSpeak: false };
-  const frame = (event) => {
-    const win = windowManager.mainWindow;
+  const fromWindow = (event, win) => {
     return (
       !!win &&
       !win.isDestroyed() &&
+      !!win.webContents &&
+      !!event.senderFrame &&
       event.sender === win.webContents &&
       event.senderFrame === win.webContents.mainFrame
     );
   };
+  const frame = (event) => fromWindow(event, windowManager.mainWindow);
   const requireFrame = (event) => {
     if (!frame(event)) throw new Error("Unauthorized notification request");
   };
@@ -95,6 +98,13 @@ function registerCompletionNotifications({
     transport,
     context,
     resolveContact: (alias) => resolveApprovedContact(alias, "discord"),
+    checkAudio: () => {
+      if (speech.available?.() === false) return "voice_missing";
+      // Only gate the built-in Away device. A custom output does not establish
+      // any dependency on Voicemeeter's first virtual input.
+      if (context().piperOutputDevice !== "Voicemeeter Input") return "unknown";
+      return transport.inspectAudio?.() ?? "unknown";
+    },
     onConversation: (payload) => send("completion-conversation", payload),
     // Same text and output device the renderer will request, so the gated
     // greeting finds the prepared audio instead of starting Piper cold.
@@ -199,6 +209,37 @@ function registerCompletionNotifications({
     requireFrame(event);
     return notifier.configure({ mode });
   });
+  let inspection = null;
+  ipcMain.handle("completion-readiness", (event) => {
+    if (!frame(event) && !fromWindow(event, windowManager.controlPanelWindow))
+      throw new Error("Unauthorized notification request");
+    if (inspection) return inspection;
+    // This is a read-only, local snapshot. Never give the settings page
+    // aliases, account names, channel IDs, transcripts or delivery history.
+    inspection = (async () => {
+      const settings = notifier.settings;
+      const contact = resolveApprovedContact(settings.contactAlias, "discord");
+      const [audio, sender] = await Promise.all([
+        transport.inspectAudio?.(),
+        transport.inspectSender?.(contact),
+      ]);
+      if (settings !== notifier.settings) throw new Error("Notification settings changed");
+      const current = context();
+      return {
+        mode: settings.mode,
+        trigger: settings.trigger === "project" ? "project" : "turn",
+        contact: !!(contact.success && contact.channelId),
+        away: current.away,
+        canSpeak: current.canSpeak,
+        voice: speech.available?.() === true,
+        audio: audio ?? "unknown",
+        sender: sender ?? "unknown",
+      };
+    })().finally(() => {
+      inspection = null;
+    });
+    return inspection;
+  });
   ipcMain.handle("completion-can-speak", async (event, id, verifyCall = true) => {
     const allowed = () =>
       frame(event) &&
@@ -212,6 +253,12 @@ function registerCompletionNotifications({
   ipcMain.on("completion-speech-result", (event, id, status) => {
     if (frame(event)) speeches.get(id)?.finish(status === "read");
   });
+  const releaseReadbackContext = bindReadbackContext(() => ({
+    ...context(),
+    mode: notifier.settings.mode,
+    trigger: notifier.settings.trigger,
+    deliveringReport: notifier.activeRecord?.type === "result",
+  }));
   setCompletionNotificationObserver((kind, payload, item) => {
     if (
       !["codex", "claude-code", "cursor", "antigravity", "orchestrator", "relay"].includes(kind) ||
@@ -220,9 +267,13 @@ function registerCompletionNotifications({
     )
       return false;
     if (notifier.settings.mode === "off" || !context().away) return false;
-    // In project mode only the explicit completed-project producer calls.
-    // Keep intermediate final turns in the inbox without duplicate speech.
-    if (notifier.settings.trigger === "project" && item.responseType !== "question") return true;
+    // The project trigger controls outbound delivery, independently of
+    // ordinary conversational speech on the user's selected audio route.
+    const localCopy = !payload.notificationOnly && !payload.remoteDelivery && canReadAwayReply(item);
+    if (notifier.settings.trigger === "project" && item.responseType !== "question") {
+      if (localCopy) item.awayReadback = true;
+      return !localCopy;
+    }
     const text = typeof payload.fullText === "string" ? payload.fullText : payload.text;
     const id =
       payload.sourceEventId ||
@@ -232,7 +283,7 @@ function registerCompletionNotifications({
     try {
       if (payload.completionTextTooLong)
         throw new Error("Complete result exceeds notification limit");
-      return notifier.submit(
+      const result = notifier.submit(
         {
           id,
           text,
@@ -240,8 +291,11 @@ function registerCompletionNotifications({
           project: item.project,
         },
         { automatic: true }
-      ).accepted;
+      );
+      if (localCopy && !result.duplicate) item.awayReadback = true;
+      return result.accepted;
     } catch {
+      if (localCopy) item.awayReadback = true;
       // Busy mode must not turn a delivery failure into unsolicited speech.
       // The normal inbox retains the reply for explicit replay.
       send("completion-notification-error", {
@@ -265,6 +319,7 @@ function registerCompletionNotifications({
         /* shutdown continues */
       }
       setCompletionNotificationObserver(null);
+      releaseReadbackContext();
       notifier.stop();
       for (const pending of speeches.values()) pending.abort();
       try {

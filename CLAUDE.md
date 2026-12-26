@@ -1,335 +1,107 @@
 # OpenWhispr technical reference
 
-Start with [AGENTS.md](AGENTS.md) for this fork's project skills, lessons and
-[lead reply guidance](docs/lead-responses.md). Check the [current handoff](CLAUDE_HANDOFF.md)
-and [user manual](docs/USER_MANUAL.md) for behavior. Follow the
-[collaboration workflow](docs/AI_ORCHESTRATION.md) for startup and validation.
+Start with [AGENTS.md](AGENTS.md), [lead replies](docs/lead-responses.md), the [current handoff](CLAUDE_HANDOFF.md) and [user manual](docs/USER_MANUAL.md). Follow the [collaboration workflow](docs/AI_ORCHESTRATION.md) for startup and validation.
 
 ## Architecture Overview
 
 ### Core Technologies
 
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Vite
-- **Desktop Framework**: Electron with context isolation. Check [package.json](package.json) for dependency versions.
-- **Database**: better-sqlite3 for local transcription history
-- **UI Components**: shadcn/ui with Radix primitives
-- **Speech Processing**: whisper.cpp + NVIDIA Parakeet (via sherpa-onnx) + OpenAI API
-- **Audio Processing**: FFmpeg (bundled via ffmpeg-static)
-- **Node.js**: 24 (pinned in `.nvmrc` — CI uses Node 24, do NOT regenerate `package-lock.json` with a different major version)
+Electron with context isolation, React 19, TypeScript, Vite, Tailwind v4, shadcn/ui and Radix. Local history uses better-sqlite3. Speech routes include whisper.cpp, Parakeet via sherpa-onnx and OpenAI. FFmpeg ships via ffmpeg-static. Check [package.json](package.json). **Use Node 24 (.nvmrc and CI) for lockfile changes.**
 
 ### Local Orchestrator workspace
 
-The [Workspace panel](src/components/WorkspacePanel.tsx) sends the selected
-page, view bounds and theme through `setWorkspaceView`.
-[WorkspaceDashboards](src/helpers/workspaceDashboards.js) hosts a sandboxed
-`WebContentsView` for the desktop and docked control panel.
-[WorkspaceService](src/helpers/workspaceService.js) starts or reuses the Python
-viewer. Agent Orchestrator owns the routes, Brain data and team rules.
-
-The optional [voice target](src/helpers/orchestratorTarget.js) talks to the
-separate voice gateway. A successful Workspace page load verifies neither
-voice admission nor playback. See the [manual](docs/USER_MANUAL.md#orchestrator-workspace)
-for setup and reviewed task plans.
+[WorkspacePanel](src/components/WorkspacePanel.tsx) passes page, bounds and theme through `setWorkspaceView` to [WorkspaceDashboards](src/helpers/workspaceDashboards.js), which hosts a sandboxed WebContentsView on desktop and docked panels. [WorkspaceService](src/helpers/workspaceService.js) starts/reuses the Python viewer. Orchestrator owns routes, Brain and team policy. Verify [voice gateway](src/helpers/orchestratorTarget.js) admission and playback independently. See [setup and task plans](docs/USER_MANUAL.md#orchestrator-workspace).
 
 ### Key Architectural Decisions
 
-1. **Dual Window Architecture**:
-   - Main Window: Minimal overlay for dictation (draggable, always on top)
-   - Control Panel: Full settings interface (normal window)
-   - Both use same React codebase with URL-based routing
-
-2. **Process Separation**:
-   - Main Process: Electron main, IPC handlers, database operations
-   - Renderer Process: React app with context isolation
-   - Preload Script: Secure bridge between processes
-   - ONNX Utility Process: hosts all `onnxruntime-node` inference (text embeddings, speaker embeddings, fbank). Lazy-spawned on first use via `src/helpers/onnxWorkerClient.js` → `src/workers/onnxWorker.js`. Native crashes (e.g., ORT `bad_alloc`) confine to the worker; main process rejects in-flight requests and respawns with backoff. Stopped in `will-quit`.
-
-3. **Audio Pipeline**:
-   - MediaRecorder API → Blob → ArrayBuffer → IPC → File → whisper.cpp
-   - Automatic cleanup of temporary files after processing
+URL routing shares React across the draggable always-on-top dictation overlay and normal Control Panel. Main owns IPC and SQLite. Preload isolates renderer access. For embeddings and fbank, `src/helpers/onnxWorkerClient.js` lazily starts `src/workers/onnxWorker.js` in an isolated utility process. Native failure rejects pending requests and triggers backoff. Stop on `will-quit`.
 
 ## File Structure and Responsibilities
 
 ### Main Process Files
 
-- **main.js**: Application entry point, initializes all managers
-- **preload.js** exposes renderer IPC methods through `window.electronAPI`.
+`main.js` initializes managers. `preload.js` exposes `window.electronAPI`.
 
 ### Native Resources (resources/)
 
-- **windows-key-listener.c**: C source for Windows low-level keyboard hook (Push-to-Talk)
-- **windows-mic-listener.c**: C source for WASAPI mic session monitor (event-driven mic detection)
-- **windows-system-audio-helper.c**: C source for WASAPI process-loopback system audio capture (meeting transcription). Excludes OpenWhispr's own process tree, so it hears every app on every output device. Requires Windows 10 2004+; falls back to Chromium display-media loopback when unavailable, and mid-session when the helper emits a `capture_silent` warning (its own stream is silent while a render endpoint is metering output — activation success cannot detect that). Outputs 24 kHz mono s16le PCM on stdout, line-delimited JSON events on stderr (same protocol as linux-system-audio-helper)
-- **macos-mic-listener.swift**: Swift source for the CoreAudio process-object microphone listener (event-driven mic detection); falls back to aggregate device activity and retries PID monitoring from its heartbeat
-- **macos-globe-listener.swift**: Swift source for macOS Globe/Fn key detection
-- **bin/**: Directory for compiled native binaries (whisper-cpp, nircmd, key/mic listeners)
+- `windows-key-listener.c` hooks keys. `windows-mic-listener.c` monitors WASAPI sessions.
+- `windows-system-audio-helper.c` captures all render endpoints excluding OpenWhispr's process tree on Windows 10 2004+. Use Chromium display-media loopback on failure or mid-session `capture_silent` despite metered output. Windows/Linux stdout carries 24 kHz mono s16le, stderr carries JSON lines.
+- `macos-mic-listener.swift` monitors CoreAudio process/device activity. `macos-globe-listener.swift` handles Fn/Globe. Compiled tools live in `bin/`.
 
 ### Helper Modules (src/helpers/)
 
-- **audioManager.js**: Handles audio device management
-- **clipboard.js**: Cross-platform clipboard operations
-  - macOS: AppleScript-based paste with accessibility permission check
-  - Windows: PowerShell SendKeys with nircmd.exe fallback
-  - Linux: compositor-aware Wayland paste (Hyprland sendshortcut, wlroots wtype, GNOME/KDE portal keysyms) with native uinput/XTest and system-tool fallbacks
-- **database.js**: SQLite operations for transcription history
-- **debugLogger.js**: Debug logging system with file output
-- **devServerManager.js**: Vite dev server integration
-- **dockManager.js**: Single owner of the macOS Dock icon
-  - The icon follows the control panel: it appears when the panel opens and goes away when the panel closes to the tray, so no other caller (in particular the dictation panel's hide path) can resurrect it
-  - Every path that surfaces or hides the control panel (tray, app menu, deep links, `activate`, `ready-to-show`, `hideControlPanelToTray`) reports that state explicitly
-  - Never derive that state from the window's `show`/`hide` events: on macOS those are occlusion events, so they also fire when the panel is merely covered by another window, minimized, or on another Space, and the icon flickers as the user switches windows
-  - Decision logic lives in `dockPolicy.js` (pure, unit-tested in `test/helpers/dockPolicy.test.js`)
-- **dragManager.js**: Window dragging functionality
-- **environment.js**: Environment variable and OpenAI API management
-- **hotkeyManager.js**: Global hotkey registration and management
-  - Named hotkey slots: `dictation`, `voiceAgent` (voice assistant — dictation routed to the assistant panel), `translation`, `meeting`
-  - Handles platform-specific defaults (GLOBE on macOS, Control+Super on Windows/Linux)
-  - Auto-fallback to F8/F9 if default hotkey is unavailable
-  - Notifies renderer via IPC when hotkey registration fails
-  - Integrates with GnomeShortcutManager for GNOME Wayland support
-  - Integrates with HyprlandShortcutManager for Hyprland Wayland support
-  - Integrates with KDEShortcutManager for KDE Wayland support
-- **gnomeShortcut.js**: GNOME Wayland global shortcut integration
-  - Uses D-Bus service to receive hotkey toggle commands
-  - Registers shortcuts via gsettings (visible in GNOME Settings → Keyboard → Shortcuts)
-  - Converts Electron hotkey format to GNOME keysym format
-  - Only active on Linux + Wayland + GNOME desktop
-  - D-Bus transport: `@homebridge/dbus-native` (pure JavaScript, no native addons)
-- **hyprlandShortcut.js**: Hyprland Wayland global shortcut integration
-  - Uses D-Bus service to receive hotkey toggle commands (same `com.openwhispr.App` service)
-  - Registers shortcuts via `hyprctl keyword bind` (runtime keybinding)
-  - Converts Electron hotkey format to Hyprland bind format (`MODS, key`)
-  - Only active on Linux + Wayland + Hyprland (detected via `HYPRLAND_INSTANCE_SIGNATURE`)
-  - D-Bus transport: `@homebridge/dbus-native` (pure JavaScript, no native addons)
-- **kdeShortcut.js**: KDE Wayland global shortcut integration
-  - Uses D-Bus to communicate with KGlobalAccel for global hotkey registration
-  - Registers hotkeys via `setShortcut`/`doRegister` D-Bus calls on the KGlobalAccel interface
-  - Listens for `globalShortcutPressed` signals to trigger callbacks
-  - Converts Electron hotkey format to Qt key codes
-  - Only active on Linux + KDE desktop (detected via `XDG_CURRENT_DESKTOP`)
-  - D-Bus transport: `@homebridge/dbus-native` (pure JavaScript, no native addons)
-- **autoStart.js**: Single entry point for launch at login, used by `ipcHandlers.js` and `main.js`
-  - Dispatches to `setLoginItemSettings()` on macOS/Windows and to `linuxAutostart.js` on Linux
-  - `getAutoStartState()` returns `{ enabled, requiresApproval }`; `requiresApproval` is macOS-only and means SMAppService registered the item but the user has not allowed it under System Settings → General → Login Items yet
-  - `wasLaunchedAtLoginHidden()` decides whether this launch should go straight to the tray
-  - `syncAutoStartEntry()` runs from `initializeCoreManagers()` and repairs entries written by older builds
-  - Decision logic lives in `autoStartPolicy.js` (pure, unit-tested in `test/helpers/autoStartPolicy.test.js`)
-- **autoStartPolicy.js**: Electron-free launch-at-login and relaunch decisions
-  - `HIDDEN_LAUNCH_FLAG` (`--hidden`) is how a login launch tells the app to start in the tray. Windows has no native equivalent (`openAsHidden` is macOS-only and a no-op on macOS 13+), so the flag rides on the login item's `args`; Linux puts it on the autostart entry's `Exec`; macOS uses `wasOpenedAtLogin` instead
-  - On Windows, read the state from `executableWillLaunchAtLogin`, never from `openAtLogin`: `openAtLogin` only compares the `Run` value against the current executable and args and ignores the `StartupApproved` key that Task Manager and Settings write when a user disables a startup app
-  - Reads and writes must pass identical `args`, or `openAtLogin` always reports false
-  - `getRelaunchOptions()` and `getRelaunchWaiter()` shape the `relaunch-app` IPC that follows `cleanup-app` (Reset app data; Delete account with device erase): the relaunch drops `--hidden` and any cold-start deep link, and an AppImage or Windows portable build is started again from its on-disk file (`$APPIMAGE`, `$PORTABLE_EXECUTABLE_FILE`) by a detached waiter, since both run from a directory that disappears when the app exits. The handler in `ipcHandlers.js` only quits under `npm run dev` and, on macOS with an update Squirrel already holds, hands the restart to the updater
-- **linuxAutostart.js**: Launch-at-login on Linux via an XDG autostart entry
-  - `app.setLoginItemSettings()` is a no-op on Linux, so the entry is written directly to `$XDG_CONFIG_HOME/autostart/open-whispr.desktop`, matching the executable name electron-builder packages under
-  - `Exec` resolves from `$APPIMAGE` first: `process.execPath` is the ephemeral AppImage FUSE mount
-  - `isAutostartEnabled()` honors `X-GNOME-Autostart-enabled=false` and `Hidden=true`, which GNOME Tweaks and KDE's autostart editor write in place instead of deleting the file
-  - `Exec` carries `--hidden` (see `autoStartPolicy.js`), and `syncAutostartEntry()` compares against the full value including that flag — comparing against the bare path would make every launch look stale
-  - `syncAutostartEntry()` runs from `autoStart.syncAutoStartEntry()` in `initializeCoreManagers()` and re-points a stale `Exec` after the executable moves (renamed or auto-updated AppImage); it never re-enables an entry the user disabled, and no-ops in development
-  - Unit-tested in `test/helpers/linuxAutostart.test.js`
-- **ipcHandlers.js**: Centralized IPC handler registration
-- **windowsKeyManager.js**: Windows Push-to-Talk support with native key listener
-  - Spawns native `windows-key-listener.exe` binary for low-level keyboard hooks
-  - Supports compound hotkeys (e.g., `Ctrl+Shift+F11`, `CommandOrControl+Space`)
-  - Emits `key-down` and `key-up` events for push-to-talk functionality
-  - Graceful fallback if binary unavailable
-- **meetingDetectionEngine.js**: Orchestrates meeting detection from all sources
-  - Gates notifications during recording (tap-to-talk and push-to-talk)
-  - Post-recording cooldown (2.5s) before showing queued notifications
-  - Priority-based coalescing (process > audio) — one notification, not three
-- **meetingProcessDetector.js**: Detects running meeting apps
-  - macOS: Event-driven via `systemPreferences.subscribeWorkspaceNotification` (zero CPU)
-  - Windows/Linux: Shared `processListCache` polling (30s interval)
-- **audioActivityDetector.js**: Detects microphone usage for unscheduled meetings
-  - macOS: Event-driven via `macos-mic-listener` binary (CoreAudio process objects; aggregate device activity prompts only while a known meeting app is running)
-  - Windows: Event-driven via `windows-mic-listener.exe` (WASAPI sessions, self-PID exclusion)
-  - Linux: Event-driven via `pactl subscribe` (PulseAudio source-output events)
-  - Windows/Linux: Graceful fallback to polling if the native approach fails; macOS has no safe polling signal and respawns the listener with backoff instead
-- **processListCache.js**: Shared singleton process list cache (5s TTL, `ps-list` npm)
-- **meetingEchoLeakDetector.js**: Audio-layer echo analysis for meeting recordings — correlates each mic chunk against the recent system-audio tap (lag search 0–500 ms in 5 ms steps) and classifies it `clean_local` / `suspected_render_bleed` / `double_talk`; drives chunk muting and per-segment suppression flags. PCM-driven tests in `test/helpers/meetingEchoLeakDetector.test.js`
-- **meetingMicGate.js**: Pure RMS/peak chunk stats + the meeting mic gate verdict (`send` / `zero` for streaming, `send` / `skip` for local) with the exported silence and bleed thresholds; `ipcHandlers.js` (`dispatchMeetingAudioBuffer`, `transcribeLocalMeetingChunk`) only applies the verdict. Unit-tested in `test/helpers/meetingMicGate.test.js`
-- **meetingMicHoldback.js**: Pure holdback/retract policy for risky mic finals — pending-final partition, retract window, risky-profile classifier, text-layer duplicate check, racing-retract candidate selection, pending-overlap partition. `ipcHandlers.js` keeps thin adapters over its closure state (`meetingDiarizationSegments`, `meetingPendingMicFinals`, `hasNearbyTranscriptMatch`). Unit-tested in `test/helpers/meetingMicHoldback.test.js`
-- **googleCalendarManager.js**: Google Calendar sync (REST, OAuth via `googleCalendarOAuth.js`)
-  - 10s socket timeout on API requests
-  - Incremental sync via `syncToken`; full re-sync on 410 prunes stale events (note-linked rows retained)
-  - Sync tokens pin the `timeMin`/`timeMax` window of the full sync that created them (incremental syncs never roll it forward), so tokens are discarded after 1 day to keep the 33-day lookahead covering the availability tool's 31-day horizon
-- **microsoftCalendarManager.js**: Microsoft Calendar sync via Graph API (OAuth via `microsoftCalendarOAuth.js`)
-  - `calendarView/delta` incremental sync over a 38-day window; delta token discarded after 7 days (Graph delta links never roll their window forward)
-  - Delta can return recurring-series occurrences as bare stubs (no subject/attendees/meeting link); they're backfilled from their series master, one `GET /me/calendars/{calendarId}/events/{id}` per series (calendar-scoped: `/me/events/{id}` 404s for shared calendars). A failed backfill shortens the delta token TTL to 10 min so an early full sync retries instead of leaving untitled blocks
-  - Full re-sync (410 or expired token) prunes stale events like Google
-- **appleCalendarManager.js**: Apple Calendar (EventKit) via the `macos-calendar-listener` Swift helper — macOS only, snapshot-push over stdout, no tokens ("connected" = `apple_calendars` has rows)
-- **calendarReminderScheduler.js**: Provider-agnostic meeting reminder scheduling over the shared `calendar_events` table (provider-scoped reset keys, so one provider's disconnect doesn't re-fire another's reminders)
-- **calendarSyncInterval.js**: Shared interval runner for the REST providers — exponential backoff (2min → 4min → 8min → cap 30min on consecutive failures, reset on success) and 30s focus-sync throttle
-- **oauthLoopbackFlow.js**: Shared PKCE auth-code flow over an ephemeral 127.0.0.1 server, used by both calendar OAuth helpers
-- Events from all providers land in the shared `calendar_events` table with a `provider` column; queries suppress the Apple copy of a meeting when a REST row occupies the same time slot + title (Calendar.app mirrors the same accounts)
-- **menuManager.js**: Application menu management
-- **tray.js**: System tray icon and menu
-- **whisper.js**: Local whisper.cpp integration and model management
-- **parakeet.js**: NVIDIA Parakeet model management via sherpa-onnx
-- **parakeetServer.js**: sherpa-onnx CLI wrapper for transcription
-- **qdrantManager.js**: Qdrant vector DB sidecar process lifecycle (spawn, health check, shutdown)
-- **localEmbeddings.js**: Local text embedding via ONNX Runtime + all-MiniLM-L6-v2 (384-dim vectors)
-- **vectorIndex.js**: Qdrant collection management — upsert, delete, search, batch reindex
-- **windowConfig.js**: Centralized window configuration
-- **windowManager.js**: Window creation and lifecycle management
-- **cliBridge.js**: Loopback HTTP server on ports 8200–8219, bearer-token auth (token at `~/.openwhispr/cli-bridge.json`), 127.0.0.1-only. Used by the unified CLI to talk to a running desktop app. `POST /v1/transcribe` takes a file **path** (never audio) and runs the user's downloaded local model through `IPCHandlers.transcribeLocalFile`, approving the path with `approveAudioPath` first; `GET /v1/transcribe/models` lists local models with download state and the app's default (`localTranscriptionModels.js`, read from the `.env` pre-warm values).
-- **postMigrationDetector.js**: Detects users returning from the pre-Gizmo bundle ID via a `.bundle-migrated` sentinel in userData; consumed by `ipcHandlers.js` to drive the `PostMigrationOnboarding` modal
+**Desktop.** Start at `ipcHandlers.js`, `windowManager.js` and `windowConfig.js`. Helpers cover dragManager, menuManager, tray, debugLogger, devServerManager, clipboard, environment, database and audioManager. On macOS only dockManager owns Dock visibility. Report explicit panel transitions including tray, menu, deep link, activate and ready-to-show. Window show/hide can mean occlusion. Never let dictation hide resurrect the icon. Test dockPolicy.
+
+**Startup.** `autoStart.js` handles settings and `syncAutoStartEntry()` during initializeCoreManagers. See platform rules below. After cleanup-app, autoStartPolicy removes `--hidden` and cold-start links for relaunch-app. Detached waiters reopen `$APPIMAGE` or `$PORTABLE_EXECUTABLE_FILE` from disk after temporary mounts disappear. Dev quits only. Defer to Squirrel for pending macOS updates.
+
+**Hotkeys.** hotkeyManager owns dictation, voiceAgent, translation and meeting slots. Defaults are Globe on macOS and Control+Super elsewhere. Try F8/F9 fallback and report failures via IPC. Linux uses `@homebridge/dbus-native`. kdeShortcut detects KDE via XDG_CURRENT_DESKTOP, converts to Qt keys and uses KGlobalAccel setShortcut/doRegister and globalShortcutPressed. See GNOME and Hyprland below.
+
+**Calendars.** googleCalendarManager and microsoftCalendarManager share oauthLoopbackFlow PKCE on ephemeral 127.0.0.1 and calendarSyncInterval with 30 s focus throttle. On 410 resync fully, pruning stale events but retaining note links.
+
+- Google REST uses a 10 s socket timeout. Retire fixed-window syncToken after one day to maintain 31-day availability within 33-day lookahead.
+- Microsoft Graph uses 38-day calendarView/delta, expiring after seven days. Backfill recurring stubs once per series via `GET /me/calendars/{calendarId}/events/{id}` for shared calendars. On failure shorten TTL to ten minutes.
+- appleCalendarManager consumes EventKit snapshots from macos-calendar-listener. apple_calendars rows signal connection. In shared calendar_events, suppress Apple duplicates matching REST title and slot. Scope reminder reset keys by provider.
+
+**CLI.** `cliBridge.js` binds 127.0.0.1 ports 8200–8219 with bearer in `~/.openwhispr/cli-bridge.json`. `POST /v1/transcribe` accepts a file path only. Call approveAudioPath before IPCHandlers.transcribeLocalFile. `GET /v1/transcribe/models` returns download state and default from localTranscriptionModels.js using prewarm settings.
 
 ### React Components (src/components/)
 
-- **App.jsx** (at `src/App.jsx`): Main dictation interface with recording states
-- **ControlPanel.tsx**: Settings, history, model management UI
-- **OnboardingFlow.tsx**: First-time setup wizard over a versioned, route-based step machine (`src/components/onboarding/flow.ts`; session persisted in `onboardingSessionV2`). Routes vary by auth path (account vs guest), policy (agent allowed), and setup mode (cloud / BYOK / local / enterprise); step components live in `src/components/onboarding/`
-- **PostMigrationOnboarding.tsx**: One-time modal for users returning from the pre-Gizmo bundle ID; reuses `PermissionsSection` to walk through re-granting Microphone, Accessibility, and System Audio. Triggered by `postMigrationDetector.js` (see Helper Modules)
-- **SettingsPage.tsx**: Comprehensive settings interface
-- **TranscriptionModelPicker.tsx**, **LocalModelPicker.tsx**: Model selection and download UI
-- **ui/**: Reusable UI components (buttons, cards, inputs, etc.)
+`src/App.jsx` handles dictation. ControlPanel hosts history, SettingsPage and TranscriptionModelPicker/LocalModelPicker. OnboardingFlow uses `onboarding/flow.ts` with onboardingSessionV2 and routes by auth, policy and mode. For returning pre-Gizmo users, postMigrationDetector checks `.bundle-migrated` in userData. PostMigrationOnboarding reuses PermissionsSection for mic, Accessibility and System Audio.
 
 ### React Hooks (src/hooks/)
 
-- **useAudioRecording.js**: MediaRecorder API wrapper with error handling
-- **useAssistantPanel.js**: Assistant panel lifecycle (open/close choreography, thinking flourish, footer phases, pending voice commands, conversation session boundaries)
-- **useLiveTranscriptPanel.js**: Live transcript panel lifecycle (entrance choreography, buffered text scheduler, measure-then-reveal resize pipeline, preview IPC wiring)
-- **useMainWindowSizeOwner.js**: Single owner of the main window size ladder (panel > menu > toast > pill > base) and the dictation-error pill handoff
-- **useWindowResizeCompensation.js**: Masks split native setBounds frames via CSS-variable counter-translation
-- **useMainProcessNotifications.tsx**: Main-process notifications (hotkey fallback, GPU fallback, learned corrections) as toasts
-- **useClipboard.ts**: Clipboard operations hook
-- **useDialogs.ts**: Electron dialog integration
-- **useHotkey.js**: Hotkey state management
-- **useLocalStorage.ts**: Type-safe localStorage wrapper
-- **usePermissions.ts**: System permission checks and settings access
-  - `openMicPrivacySettings()`: Opens OS microphone privacy settings
-  - `openSoundInputSettings()`: Opens OS sound input device settings
-  - `openAccessibilitySettings()`: Opens OS accessibility settings (macOS only)
-- **useSettings.ts**: Application settings management
-- **useWhisper.ts**: Whisper binary availability check
+- useAudioRecording controls capture. useAssistantPanel owns conversation and pending commands. useLiveTranscriptPanel buffers preview IPC and measures before reveal.
+- useMainWindowSizeOwner prioritizes panel → menu → toast → pill → base and handles error handoff. useWindowResizeCompensation masks split native bounds updates.
+- useMainProcessNotifications surfaces fallback/correction toasts. See useClipboard, useDialogs, useHotkey, useLocalStorage, usePermissions, useSettings and useWhisper for their respective APIs.
 
 ### Services
 
-- **ReasoningService.ts**: AI processing for agent-addressed commands
-  - Detects when user addresses their named agent and removes the agent name from final output
-  - Provider implementations live in a registry at `src/services/ai/inferenceProviders/index.ts`, one file per provider (`anthropic`, `corti`, `enterprise`, `gemini`, `groq`, `lan`, `local`, `openai`, `openwhispr`, `tinfoil`), each implementing the `InferenceProvider` interface from `types.ts`
-  - Per-scope LLM config: 4 scopes (`dictationCleanup`, `dictationAgent`, `noteFormatting`, `chatIntelligence`) defined in `src/config/inferenceScopes.ts`
-  - `selectResolvedLLMConfig(state, scope)` in `settingsStore.ts` resolves provider/model per scope with fallback chains
+ReasoningService handles named commands. Implement InferenceProvider from `src/services/ai/inferenceProviders/types.ts` and register in adjacent index.ts. `settingsStore.ts` resolves provider/model fallbacks through `selectResolvedLLMConfig(state, scope)`. See `src/config/inferenceScopes.ts` for dictationCleanup, dictationAgent, noteFormatting and chatIntelligence.
 
 ### whisper.cpp Integration
 
-- **whisper.js**: Native binary wrapper for local transcription
-  - Bundled binaries in `resources/bin/whisper-cpp-{platform}-{arch}`
-  - Falls back to system installation (`brew install whisper-cpp`)
-  - GGML model downloads from HuggingFace
-  - Models stored in `~/.cache/openwhispr/whisper-models/`
+`whisper.js` uses `resources/bin/whisper-cpp-{platform}-{arch}` with system fallback (`brew install whisper-cpp`). Hugging Face GGML downloads live in `~/.cache/openwhispr/whisper-models/`.
 
 ### NVIDIA Parakeet Integration (via sherpa-onnx)
 
-- **parakeet.js**: Model management for NVIDIA Parakeet ASR models
-  - Uses sherpa-onnx runtime for cross-platform ONNX inference
-  - Bundled binaries in `resources/bin/sherpa-onnx-{platform}-{arch}`
-  - Windows: the bundled ONNX Runtime ships as `ow-onnxrt.dll`, not `onnxruntime.dll`. `scripts/download-sherpa-onnx.js` renames it and rewrites the import tables of every sherpa image (`scripts/lib/pe-imports.js`) because Windows 11 ships an older `onnxruntime.dll` in System32 and some loader configurations resolve the bare name to that copy (#2054). `afterPack.js` fails the Windows build if `onnxruntime.dll` is present or `ow-onnxrt.dll` is missing
-  - INT8 quantized models for efficient CPU inference
-  - Models stored in `~/.cache/openwhispr/parakeet-models/`
-  - Server pre-warming on startup when `LOCAL_TRANSCRIPTION_PROVIDER=nvidia` is set
-  - Provider preference persisted to `.env` via `saveAllKeysToEnvFile()` on server start/stop
+`parakeet.js` manages models in `~/.cache/openwhispr/parakeet-models/`. `parakeetServer.js` runs sherpa-onnx. Prewarm via `LOCAL_TRANSCRIPTION_PROVIDER=nvidia`. Persist provider on start/stop. Windows download rewrites imports with `scripts/lib/pe-imports.js` to avoid old System32 DLL (#2054). afterPack requires `ow-onnxrt.dll` and rejects `onnxruntime.dll`.
 
-- **Available Models**:
-  - `parakeet-tdt-0.6b-v3`: Multilingual (25 languages), ~680MB
-  - `parakeet-unified-en-0.6b`: English-only, ~631MB, state-of-the-art EN accuracy (5.91% avg WER on Open ASR Leaderboard)
-  - `nemotron-speech-streaming-en-0.6b`: English-only, ~632MB, cache-aware streaming FastConformer (`"runtime": "online"` in the registry)
-  - `nemotron-3.5-asr-streaming-0.6b`: Multilingual (15 transcription-ready languages, auto detection), ~650MB, cache-aware streaming FastConformer (`"runtime": "online"`)
-  - `cohere-transcribe-03-2026`: Multilingual (14 languages, NO auto detection — one language per server start), ~1.7GB download / ~2.7GB on disk, Conformer encoder-decoder (`"modelType": "cohere-transcribe"`), most accurate local model (5.42% avg WER). Exposed as the `"cohere"` local provider in settings/UI but served by the same ParakeetManager/sherpa-onnx offline WS server; the dictation language is part of the server identity, so changing it restarts the server. Segments long audio at 30s (model max ~35s)
+| Registry model                      | Approximate size             | Behavior                                                                               |
+| ----------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------- |
+| `parakeet-tdt-0.6b-v3`              | 680 MB                       | 25 languages                                                                           |
+| `parakeet-unified-en-0.6b`          | 631 MB                       | English                                                                                |
+| `nemotron-speech-streaming-en-0.6b` | 632 MB                       | Online English                                                                         |
+| `nemotron-3.5-asr-streaming-0.6b`   | 650 MB                       | Online, 15 languages, auto                                                             |
+| `cohere-transcribe-03-2026`         | 1.7 GB download, 2.7 GB disk | Offline cohere, 14 languages, one per server start. Restart on change. Segment at 30 s |
 
-- **Runtimes**: Models are `offline` (default) or `online` per their registry `runtime` field. Offline models use the bundled `sherpa-onnx-ws-{platform}-{arch}` (offline websocket server); online models use `sherpa-onnx-online-ws-{platform}-{arch}` (online websocket server). Both are downloaded by `scripts/download-sherpa-onnx.js`. Partial/final JSON results are merged by `parakeetWsResult.js`.
+`scripts/download-sherpa-onnx.js` supplies platform/arch binaries including sherpa-onnx-ws (offline default) and sherpa-onnx-online-ws (registry runtime online). Merge results in parakeetWsResult.js.
 
-- **Streaming Commit (online models)**: For online-runtime models, dictation streams worklet PCM to a persistent websocket stream during capture (regardless of the preview toggle) and commits the flushed text at stop as the final transcript — no second decode of the recording. The stop flush is truncation-aware (`finish()` extends its deadline while results keep arriving and flags `truncated`); anything but a clean flush falls back to the record-then-transcribe path (`transcribe-local-parakeet`), which for online models decodes the whole recording over a single stream (no 15s segmentation; segments only bound memory for very long files).
-
-- **Live Transcription Preview**: When the preview toggle is on and an online-runtime model is selected, the preview shares the streaming-commit websocket: partial results update the preview window live (replacing text via `showTranscriptionPreview`). Offline models keep the 1.5s buffered-chunk path (appending via `appendTranscriptionPreview`). If the stream can't start or dies mid-dictation, the preview falls back to the chunked path and the final transcript falls back to the full decode. Tests: `test/helpers/parakeetOnlineStream.test.js` (mock websocket server).
-
-- **Download URLs**: Models from sherpa-onnx ASR models release on GitHub
+Online capture streams worklet PCM even with preview off. Stop commits clean flush without re-decoding. `finish()` extends on arriving results and flags truncation. Failed stream or unclean flush uses `transcribe-local-parakeet` full recording on one stream, splitting only very long files for memory. Online preview replaces via showTranscriptionPreview. Offline/fallback appends 1.5 s chunks via appendTranscriptionPreview. Test parakeetOnlineStream with mock websocket.
 
 ### Local Semantic Search (Qdrant + MiniLM)
 
-Always-on offline semantic search that finds notes by meaning, not just keywords. Used by the AI agent's `search_notes` tool. Qdrant starts automatically on app launch; embedding model auto-downloads on first run if missing.
+Agent `search_notes` uses searchNotesTool.ts cloud → local semantic → FTS5. Manual search is separate. `db-semantic-search-notes` merges parallel FTS5 and cosine hits via reciprocal rank fusion (K=60, cosine threshold 0.3). After SQLite changes schedule _asyncVectorUpsert/_asyncVectorDelete via vectorIndex.js.
 
-**Architecture**:
-
-- **Qdrant sidecar**: Rust binary spawned as child process (`qdrantManager.js`), port 6333–6350
-- **Embedding model**: `all-MiniLM-L6-v2` via ONNX Runtime (`localEmbeddings.js`), 384-dim vectors
-- **Vector index**: Qdrant collection management (`vectorIndex.js`), cosine distance
-- **Hybrid search**: FTS5 + Qdrant in parallel → Reciprocal Rank Fusion (K=60) with 0.3 cosine score threshold
-
-**Pipeline**:
-
-1. App launches → Qdrant binary starts → collection created. Embedding model auto-downloads if missing (~22MB)
-2. Note create/update/delete → SQLite write → background vector upsert/delete via `_asyncVectorUpsert()`/`_asyncVectorDelete()`
-3. Agent searches → `db-semantic-search-notes` IPC → parallel FTS5 + vector search → RRF merge → ranked results
-
-**Search fallback chain** (in `searchNotesTool.ts`): cloud search → local semantic → FTS5 keyword
-
-**Storage**:
-
-- Qdrant data: `~/.cache/openwhispr/qdrant-data/` (`qdrant-data-dev/` in development)
-- Qdrant binary: `resources/bin/qdrant-{platform}-{arch}` (bundled — downloaded during `prebuild` / `predev:main`)
-- Embedding model: `~/.cache/openwhispr/embedding-models/all-MiniLM-L6-v2/` (auto-downloaded on first launch)
-
-**Dependencies**: `@qdrant/js-client-rest`, `onnxruntime-node`
-
-**Dev setup**: The Qdrant binary downloads automatically via `predev:main`/`prestart`. The embedding model auto-downloads on first app launch. To manually download: `npm run download:qdrant` and `npm run download:embedding-model`.
+qdrantManager launches `resources/bin/qdrant-{platform}-{arch}` on ports 6333–6350. Under `~/.cache/openwhispr/` use qdrant-data or qdrant-data-dev. localEmbeddings uses 384-dimensional all-MiniLM-L6-v2 with `onnxruntime-node`. Check `embedding-models/all-MiniLM-L6-v2/model.onnx` (~22 MB). Restore missing downloads with `npm run download:qdrant` and `npm run download:embedding-model`.
 
 ### Build Scripts (scripts/)
 
-- **download-whisper-cpp.js**: Downloads whisper.cpp binaries from GitHub releases
-- **download-llama-server.js**: Downloads llama.cpp server for local LLM inference
-- **download-nircmd.js**: Downloads nircmd.exe for Windows clipboard operations
-- **download-windows-key-listener.js**: Downloads prebuilt Windows key listener binary
-- **download-windows-mic-listener.js**: Downloads prebuilt Windows mic listener binary
-- **download-sherpa-onnx.js**: Downloads sherpa-onnx binaries for Parakeet support
-- **download-qdrant.js**: Downloads Qdrant vector DB binary for local semantic search
-- **download-minilm.js**: Downloads all-MiniLM-L6-v2 ONNX model + tokenizer for local embeddings
-- **download-brand-fonts.js**: Fetches the licensed Yowza font files from the private `OpenWhispr/brand-assets` release into the git-ignored `src/assets/fonts/yowza/`. Runs in `predev:main` and every `prebuild*` chain; skips (Noto Sans fallback) without repo access, fails only when `BRAND_FONTS_REQUIRED=1` (release CI)
-- **sync-nucleo-icons.js**: Regenerates `src/components/icons/` from `nucleo-map.json` using the local Nucleo install (`~/.nucleo/skills`); only the icons the app uses are vendored
-- **build-globe-listener.js**: Compiles macOS Globe key listener from Swift source
-- **build-macos-mic-listener.js**: Compiles macOS mic listener from Swift source
-- **build-windows-key-listener.js**: Compiles Windows key listener (for local development)
-- **run-electron.js**: Development script to launch Electron with proper environment
-- **lib/download-utils.js**: Shared utilities for downloading and extracting files
-  - `fetchLatestRelease(repo, options)`: Fetches latest release from GitHub API
-  - `downloadFile(url, dest)`: Downloads file with progress and retry logic
-  - `extractZip(zipPath, destDir)`: Cross-platform zip extraction
-  - `parseArgs()`: Parses CLI arguments for platform/arch targeting
-  - Supports `GITHUB_TOKEN` for authenticated requests (higher rate limits)
+- `download-*.js` covers whisper-cpp, llama-server, nircmd, Windows listeners, sherpa-onnx, qdrant, minilm and brand-fonts. `lib/download-utils.js` handles release lookup, retry, ZIP, platform/arch arguments and optional GITHUB_TOKEN.
+- Use `build-globe-listener.js`, `build-macos-mic-listener.js` or `build-windows-key-listener.js` for local compilation. `run-electron.js` configures dev launch.
 
 ## Key Implementation Details
 
 ### 1. FFmpeg Integration
 
-FFmpeg is bundled with the app and doesn't require system installation:
-
-```javascript
-// FFmpeg is unpacked from ASAR to app.asar.unpacked/node_modules/ffmpeg-static/
-```
+Use bundled `app.asar.unpacked/node_modules/ffmpeg-static/`.
 
 ### 2. Audio Recording Flow
 
-1. User presses hotkey → MediaRecorder starts
-2. Audio chunks collected in array
-3. User presses hotkey again → Recording stops
-4. Blob created from chunks → Converted to ArrayBuffer
-5. Sent via IPC
-6. Main process writes to temporary file
-7. whisper.cpp processes file → Result sent back
-8. Temporary file deleted
-
-For offline local engines (whisper.cpp, Parakeet/Orukeet, Cohere) the renderer also keeps a 16 kHz mono PCM copy of the same stream from the moment the mic opens (`pcmTap.js`, pre-roll included, capped at 4 minutes) and sends that WAV instead of the WebM, so no FFmpeg decode runs after stop; the WebM still goes to history and remains the fallback for cloud providers and long recordings.
+Hotkey → MediaRecorder chunks → Blob → ArrayBuffer → IPC → temporary file → processing → delete. For offline Whisper, Parakeet/Orukeet and Cohere, pcmTap.js captures 16 kHz mono from mic open including pre-roll, capped at four minutes. Send WAV to avoid post-stop decode. Preserve WebM for history, long recordings and cloud.
 
 ### 3. Local Whisper Models (GGML format)
 
-Models stored in `~/.cache/openwhispr/whisper-models/`:
-
-- tiny: ~75MB (fastest, lowest quality)
-- base: ~142MB (recommended balance)
-- small: ~466MB (better quality)
-- medium: ~1.5GB (high quality)
-- large: ~3GB (best quality)
-- turbo: ~1.6GB (fast with good quality)
+Tiny ~75 MB, base ~142 MB (balanced), small ~466 MB, medium ~1.5 GB, large ~3 GB and turbo ~1.6 GB.
 
 ### 4. Database Schema
 
@@ -348,588 +120,123 @@ CREATE TABLE transcriptions (
 
 ### 5. Settings Storage
 
-Settings stored in localStorage with these keys:
+localStorage uses whisperModel, useLocalWhisper, language, agentName, reasoningModel, reasoningProvider, hotkey, hasCompletedOnboarding and customDictionary. Persist non-secret LOCAL_TRANSCRIPTION_PROVIDER and PARAKEET_MODEL via `saveAllKeysToEnvFile()`.
 
-- `whisperModel`: Selected Whisper model
-- `useLocalWhisper`: Boolean for local vs cloud
-- `language`: Selected language code
-- `agentName`: User's custom agent name
-- `reasoningModel`: Selected AI model for processing
-- `reasoningProvider`: AI provider (openai/anthropic/gemini/local)
-- `hotkey`: Custom hotkey configuration
-- `hasCompletedOnboarding`: Onboarding completion flag
-- `customDictionary`: JSON array of words/phrases for improved transcription accuracy
-
-[`EnvironmentManager`](src/helpers/environment.js) loads `SECRET_KEYS` into
-`process.env` at startup. [`secretCrypto`](src/helpers/secretCrypto.js) prefers
-a keychain-backed master key and can fall back to Electron `safeStorage`.
-Encrypted files live under `userData/secure-keys/`. If encryption is unavailable
-or migration is incomplete, the user profile's `.env` may contain plaintext
-secrets. Keep both locations out of logs and patches.
-
-Non-secret env vars persisted to `.env` (via `saveAllKeysToEnvFile()`):
-
-- `LOCAL_TRANSCRIPTION_PROVIDER`: Transcription engine (`nvidia` for Parakeet)
-- `PARAKEET_MODEL`: Selected Parakeet model name (e.g., `parakeet-tdt-0.6b-v3`)
+[EnvironmentManager](src/helpers/environment.js) loads SECRET_KEYS into process.env. [secretCrypto](src/helpers/secretCrypto.js) prefers keychain master key then Electron safeStorage. Keep `userData/secure-keys/` and profile `.env` out of logs and patches. Incomplete migration or unavailable encryption can leave plaintext secrets.
 
 ### 6. Language Support
 
-60 languages supported, defined in `src/config/languageRegistry.json` and read through
-`src/utils/languageSupport.ts`:
-
-- Each entry has a two-letter code, label, flag, and per-engine support flags
-  (`whisper`, `parakeet`, `assemblyai`) — 59 Whisper, 26 Parakeet, 7 AssemblyAI
-- "auto" is a 61st entry for automatic detection
-- Passed to whisper.cpp via -l parameter
+Read `src/config/languageRegistry.json` via `src/utils/languageSupport.ts`. Check per-engine flags and auto detection. Pass Whisper language via `-l`.
 
 ### 7. Agent Naming System
 
-- Name stored in localStorage and database
-- ReasoningService detects "Hey [AgentName]" patterns
-- Standalone wake-word commands stream into the assistant panel (the address is stripped first, `stripAgentAddress`); a highlighted selection is edited in place by the dictation agent
-- Supports multiple AI providers (all models defined in `src/models/modelRegistryData.json`):
-  - **OpenAI** (Responses API):
-    - GPT-6 Astra (`gpt-6-astra`) - Most capable OpenAI model for coding, computer use, and research, 1M context
-    - GPT-5.6 Series (`gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`) - Flagship, balanced, and fastest tiers
-    - GPT-5.5 (`gpt-5.5`) - Frontier model for complex reasoning, 1M context
-    - GPT-5.2 (`gpt-5.2`) - Strong reasoning model
-    - GPT-5 Mini (`gpt-5-mini`) - Fast and cost-efficient
-    - GPT-5 Nano (`gpt-5-nano`) - Ultra-fast, low latency
-    - GPT-4.1 Series (`gpt-4.1`, `gpt-4.1-mini`, `gpt-4.1-nano`) - Strong baseline with 1M context
-    - GPT-5 and newer reject `temperature`, so their registry entries carry `supportsTemperature: false`
-  - **Anthropic** (Via IPC bridge to avoid CORS):
-    - Claude Fable 5.1 (`claude-fable-5-1`) - Most capable Claude model, Mythos-class, 1M context
-    - Claude Fable 5 (`claude-fable-5`) - Previous Mythos-class flagship, 1M context
-    - Claude Sonnet 5 (`claude-sonnet-5`) - Fast, capable agentic model at lower cost
-    - Claude Sonnet 4.6 (`claude-sonnet-4-6`) - Balanced performance
-    - Claude Haiku 4.5 (`claude-haiku-4-5`) - Fast with near-frontier intelligence
-    - Claude Opus 5 (`claude-opus-5`) - Most capable Opus model, 1M context
-    - Claude Opus 4.8 (`claude-opus-4-8`) - Powerful Opus model tuned for honesty and reliability, 1M context
-    - Claude Opus 4.7 (`claude-opus-4-7`) - Powerful Opus model, 1M context
-    - Claude Opus 4.6 (`claude-opus-4-6`) - Previous Opus generation, 1M context
-    - Claude Sonnet 4.5 (`claude-sonnet-4-5`) - Previous Sonnet generation
-    - Claude Opus 4.5 (`claude-opus-4-5`) - Earlier Opus model
-    - Models from Opus 4.7 onward reject `temperature` (`supportsTemperature: false`); the Anthropic IPC bridge sends no thinking parameters, so no Anthropic entry carries `supportsThinking`
-  - **Google Gemini** (Direct API integration):
-    - Gemini 3.5 Flash (`gemini-3.5-flash`) - Latest fast, high-capability Gemini model
-    - Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) - Fastest, most cost-effective 3.5 model
-    - Gemini 3.1 Pro (`gemini-3.1-pro-preview`) - Most capable Gemini model
-    - Gemini 3.1 Flash Lite (`gemini-3.1-flash-lite`) - Frontier-class performance at low cost (no thinking support, so no `supportsThinking` flag)
-    - Gemini 3 Flash (`gemini-3-flash-preview`) - Ultra-fast, high-capability next-gen model
-    - Gemini 2.5 Flash Lite (`gemini-2.5-flash-lite`) - Lowest latency and cost (retired for new API keys; kept for existing ones)
-    - Gemma 4 (`gemma-4-31b-it`, `gemma-4-26b-a4b-it`) - Google's open Gemma 4 models served through the Gemini API
-  - **Local**: GGUF models via llama.cpp (Qwen, Llama, Mistral, GPT-OSS)
+Persist name in localStorage and database. ReasoningService detects “Hey [AgentName]”. stripAgentAddress removes the address before standalone assistant streaming. Selected text routes to in-place editing where configured.
 
 ### 8. Model Registry Architecture
 
-All AI model definitions are centralized in `src/models/modelRegistryData.json` as the single source of truth:
-
-```json
-{
-  "cloudProviders": [...],   // OpenAI, Anthropic, Gemini API models
-  "localProviders": [...]    // GGUF models with download URLs
-}
-```
-
-**Key files:**
-
-- `src/models/modelRegistryData.json` - Single source of truth for all models
-- `src/models/ModelRegistry.ts` - TypeScript wrapper with helper methods; also derives
-  `REASONING_PROVIDERS` (`buildReasoningProviders()`), consumed by the model pickers
-- `src/models/providerDefaultModel.ts` - `pickProviderDefaultModel()`; with no
-  `defaultModel` on the provider, the first model in the array is the default
-- `src/config/retiredCloudModels.ts` - Remaps selections pinned to a retired model
-- `src/helpers/modelManagerBridge.js` - Handles local model downloads
-
-**Local model features:**
-
-- Each model has `hfRepo` for direct HuggingFace download URLs
-- Chat formatting comes from the GGUF's embedded template (llama-server runs with `--jinja`); the registry carries no prompt templates
-- Download URLs constructed as: `{baseUrl}/{hfRepo}/resolve/main/{fileName}`
+Use [modelRegistryData.json](src/models/modelRegistryData.json) for cloudProviders, localProviders and capabilities. ModelRegistry.ts builds REASONING_PROVIDERS for pickers. providerDefaultModel.ts uses the first model when defaultModel is absent. Remap via `src/config/retiredCloudModels.ts`. modelManagerBridge.js downloads `{baseUrl}/{hfRepo}/resolve/main/{fileName}`. llama-server `--jinja` uses embedded GGUF templates.
 
 ### 9. API Integrations and Updates
 
-**OpenAI Responses API**:
-
-- Endpoint: `https://api.openai.com/v1/responses`
-- Requests send an `input` array; responses return an `output` array of typed items
-- Automatic handling of GPT-5 and o-series model requirements
-- No temperature parameter for newer models (GPT-5, o-series)
-
-**Anthropic Integration**:
-
-- Routes through IPC handler to avoid CORS issues in renderer process
-- Uses main process for API calls with proper error handling
-- Model IDs use alias format (e.g., `claude-sonnet-4-6` not date-suffixed versions)
-
-**Gemini Integration**:
-
-- Direct API calls from renderer process
-- Increased token limits for Gemini 3.1 Pro (2000 minimum)
-- Proper handling of thinking process in responses
-- Error handling for MAX_TOKENS finish reason
-
-**API Key Persistence**:
-
-- API keys and other secrets are stored encrypted under `userData/secure-keys/` and loaded into `process.env` on app start (see Settings Storage)
-- `saveAllKeysToEnvFile()` persists the non-secret settings to `.env`
+OpenAI `https://api.openai.com/v1/responses` uses input and typed output arrays. Respect supportsTemperature restrictions for newer GPT, o-series and Claude. Anthropic uses main IPC for CORS, alias IDs and no thinking parameters. Direct renderer Gemini handles thinking and MAX_TOKENS, with 2,000 token minimum for 3.1 Pro. Check registry and authorization before selecting any model.
 
 ### 10. System Settings Integration
 
-The app can open OS-level settings for microphone permissions, sound input selection, and accessibility:
-
-**IPC Handlers** (in `ipcHandlers.js`):
-
-- `open-microphone-settings`: Opens microphone privacy settings
-- `open-sound-input-settings`: Opens sound/audio input device settings
-- `open-accessibility-settings`: Opens accessibility privacy settings (macOS only)
-- `open-login-items-settings`: Opens the login/startup items pane (macOS Login Items, Windows Startup Apps)
-
-**Platform-specific URLs**:
-
-| Platform | Microphone Privacy                                                           | Sound Input                                                  | Accessibility                                                                   | Login Items                                                         |
-| -------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| macOS    | `x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone` | `x-apple.systempreferences:com.apple.preference.sound?input` | `x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility` | `x-apple.systempreferences:com.apple.LoginItems-Settings.extension` |
-| Windows  | `ms-settings:privacy-microphone`                                             | `ms-settings:sound`                                          | N/A                                                                             | `ms-settings:startupapps`                                           |
-| Linux    | Manual (no URL scheme)                                                       | Manual (e.g., pavucontrol)                                   | N/A                                                                             | N/A (XDG autostart entry, see `linuxAutostart.js`)                  |
-
-**UI Component** (`MicPermissionWarning.tsx`):
-
-- Shows platform-appropriate buttons and messages
-- Linux only shows "Open Sound Settings" (no separate privacy settings)
-- macOS/Windows show both sound and privacy buttons
+IPC open-microphone-settings and open-sound-input-settings use macOS `x-apple.systempreferences:` or Windows `ms-settings:privacy-microphone` and `ms-settings:sound`. open-accessibility-settings is macOS only. open-login-items-settings targets macOS Login Items or Windows `ms-settings:startupapps`. Linux MicPermissionWarning offers sound only. Use pavucontrol manually.
 
 ### 11. Debug Mode
 
-Enable with `--log-level=debug` or `OPENWHISPR_LOG_LEVEL=debug` (can be set in `.env`):
-
-- Logs saved to platform-specific app data directory
-- Comprehensive logging of audio pipeline
-- FFmpeg path resolution details
-- Audio level analysis
-- Complete reasoning pipeline debugging with stage-by-stage logging
-
-Packaged Windows builds keep logger output off stdout/stderr by default. Launch with
-`--console-logs` to opt into terminal output independently of the configured log level.
-Default INFO entries are not persisted in this mode; enabling debug logging retains them
-in the existing log file without enabling terminal output.
+`--log-level=debug` or `OPENWHISPR_LOG_LEVEL=debug` records audio, levels, FFmpeg and reasoning stages under app data. Packaged Windows suppresses terminal output unless `--console-logs` and needs debug to persist INFO.
 
 ### 12. Windows Push-to-Talk
 
-Native Windows support for true push-to-talk functionality using low-level keyboard hooks:
-
-**Architecture**:
-
-- `resources/windows-key-listener.c`: Native C program using Windows `SetWindowsHookEx` for keyboard hooks
-- `src/helpers/windowsKeyManager.js`: Node.js wrapper that spawns and manages the native binary
-- Binary outputs `KEY_DOWN` and `KEY_UP` to stdout when target key is pressed/released
-
-**Compound Hotkey Support**:
-
-- Parses hotkey strings like `CommandOrControl+Shift+F11`
-- Maps modifiers: `CommandOrControl`/`Ctrl` → VK_CONTROL, `Alt`/`Option` → VK_MENU, `Shift` → VK_SHIFT
-- Verifies all required modifiers are held before emitting key events
-
-**Binary Distribution**:
-
-- Prebuilt binary downloaded from GitHub releases (`windows-key-listener-v*` tags)
-- Download script: `scripts/download-windows-key-listener.js`
-- CI workflow: `.github/workflows/build-windows-key-listener.yml`
-- Fallback to tap mode if binary unavailable
-
-**IPC Events**:
-
-- `windows-key-listener:key-down`: Fired when hotkey pressed (start recording)
-- `windows-key-listener:key-up`: Fired when hotkey released (stop recording)
+windowsKeyManager starts windows-key-listener.exe (SetWindowsHookEx/WH_KEYBOARD_LL). Require every modifier before KEY_DOWN/KEY_UP → windows-key-listener:key-down/key-up. CommandOrControl/Ctrl, Option/Alt and Shift map to VK_CONTROL, VK_MENU and VK_SHIFT. Build workflow `.github/workflows/build-windows-key-listener.yml` publishes windows-key-listener-v* releases. Fall back to tap if unavailable.
 
 ### 13. Custom Dictionary
 
-Use **Dictionary** in the control panel to add, edit or remove words such as
-names and technical terms. [DictionaryView](src/components/DictionaryView.tsx)
-uses `useSettings`. The [settings store](src/stores/settingsStore.ts) syncs
-`customDictionary` between localStorage and SQLite.
-
-`src/helpers/audioManager.js` builds recognition hints for supported transcription
-routes. For local Whisper, `src/helpers/whisperServer.js` includes these hints in
-the `prompt` field. A hint can influence recognition without guaranteeing a
-particular spelling.
+[DictionaryView](src/components/DictionaryView.tsx) uses useSettings. [Settings store](src/stores/settingsStore.ts) syncs customDictionary between localStorage and SQLite. audioManager supplies hints including whisperServer prompt. Verify actual recognition.
 
 ### 14. GNOME Wayland Global Hotkeys
 
-On GNOME Wayland, Electron's `globalShortcut` API doesn't work due to Wayland's security model. OpenWhispr uses native GNOME shortcuts:
-
-**Architecture**:
-
-1. `main.js` enables `GlobalShortcutsPortal` feature flag for Wayland
-2. `hotkeyManager.js` detects GNOME + Wayland and initializes `GnomeShortcutManager`
-3. `gnomeShortcut.js` creates D-Bus service at `com.openwhispr.App`
-4. Shortcuts registered via `gsettings` as custom GNOME keybindings
-5. GNOME triggers `dbus-send` command which calls the D-Bus `Toggle()` method
-
-**Key Constants**:
-
-- D-Bus service: `com.openwhispr.App`
-- D-Bus path: `/com/openwhispr/App`
-- gsettings path: `/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/openwhispr/`
-
-**IPC Integration**:
-
-- `get-hotkey-mode-info`: Returns `{ isUsingGnome, isUsingHyprland, isUsingNativeShortcut }` to renderer
-- UI hides activation mode selector when `isUsingNativeShortcut` is true
-- Forces tap-to-talk mode (push-to-talk not supported)
-
-**Hotkey Format Conversion**:
-
-- Electron format: `F8`, `CommandOrControl+Shift+Space`
-- GNOME format: `F8`, `<Control><Shift>space`
-- Backtick (`) → `grave` in GNOME keysym format
+Enable GlobalShortcutsPortal fallback. gnomeShortcut registers gsettings under `/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/openwhispr/`. dbus-send invokes Toggle at `com.openwhispr.App`, `/com/openwhispr/App`. Convert CommandOrControl+Shift+Space to `<Control><Shift>space` and backtick to grave. get-hotkey-mode-info returns isUsingGnome, isUsingHyprland and isUsingNativeShortcut. Native toggle hides activation mode and forces tap. Fall back to globalShortcut/X11 when available.
 
 ### 15. Hyprland Wayland Global Hotkeys
 
-On Hyprland (wlroots Wayland compositor), Electron's `globalShortcut` API and the `GlobalShortcutsPortal` feature don't work reliably. OpenWhispr uses native Hyprland keybindings:
-
-**Architecture**:
-
-1. `main.js` enables `GlobalShortcutsPortal` feature flag for Wayland (fallback)
-2. `hotkeyManager.js` detects Hyprland + Wayland and initializes `HyprlandShortcutManager`
-3. `hyprlandShortcut.js` creates D-Bus service at `com.openwhispr.App` (same as GNOME)
-4. Shortcuts registered via `hyprctl keyword bind` (runtime keybinding)
-5. Hyprland triggers `dbus-send` command which calls the D-Bus `Toggle()` method
-
-**Detection**:
-
-- Primary: `HYPRLAND_INSTANCE_SIGNATURE` environment variable (set by Hyprland)
-- Fallback: `XDG_CURRENT_DESKTOP` contains "hyprland"
-
-**Hotkey Format Conversion**:
-
-- Electron format: `Control+Super`, `CommandOrControl+Shift+Space`
-- Hyprland format: `CTRL, Super_L`, `CTRL SHIFT, space`
-- Modifier-only combos (e.g., `Control+Super`) → `CTRL, Super_L`
-
-**Bind/Unbind Commands**:
-
-- Register: `hyprctl keyword bind "ALT, R, exec, dbus-send --session ..."`
-- Unregister: `hyprctl keyword unbind "ALT, R"`
-- Bindings are ephemeral (don't survive Hyprland restart) but re-registered on app startup
-
-**Limitations**:
-
-- Push-to-talk not supported (Hyprland `bind` fires a single exec, not key-down/key-up)
-- Requires `hyprctl` on PATH (ships with Hyprland)
+hyprlandShortcut detects HYPRLAND_INSTANCE_SIGNATURE then XDG_CURRENT_DESKTOP. Require hyprctl on PATH. Re-register ephemeral `hyprctl keyword bind "ALT, R, exec, dbus-send --session ..."` at startup. Remove via `hyprctl keyword unbind "ALT, R"`. Use GNOME's Toggle service. Convert Control+Super to `CTRL, Super_L` and CommandOrControl+Shift+Space to `CTRL SHIFT, space`. Tap only.
 
 ### 16. Meeting Detection (Event-Driven)
 
-Detects meetings via three independent sources, orchestrated by `MeetingDetectionEngine`:
+MeetingDetectionEngine combines MeetingProcessDetector, AudioActivityDetector and CalendarReminderScheduler. A running app alone never prompts. Use process context for aggregate audio and auto-end. macOS subscribes to workspace notifications. Windows/Linux poll every 30 s via shared processListCache (ps-list, five-second TTL).
 
-**Architecture**:
-
-- `MeetingDetectionEngine` listens to events from `MeetingProcessDetector` and `AudioActivityDetector`
-- `CalendarReminderScheduler` provides calendar context (imminent events, active meetings) from the shared `calendar_events` table, fed by the Google/Microsoft/Apple calendar managers
-- All three sources feed into a unified notification pipeline
-
-**Process Detection** (known meeting apps — Zoom, Teams, Webex, FaceTime):
-
-- macOS: `systemPreferences.subscribeWorkspaceNotification` — zero CPU, instant detection
-- Windows/Linux: `processListCache` shared polling (30s interval, `ps-list` npm)
-- Context-only: a running meeting app never prompts by itself (FaceTime idles in the background). It corroborates unattributed macOS device activity (below) and drives the auto-end process-exit fast path
-
-**Microphone Detection** (unscheduled/browser meetings like Google Meet):
-
-- macOS: `macos-mic-listener` binary — CoreAudio process-object input monitoring, excluding the background `com.apple.CoreSpeech` service (it runs input during ordinary playback). `CAPABILITY PID` transitions prompt on their own. `CAPABILITY AGGREGATE` device activity (no process objects — roughly macOS < 14.2 — or a transient snapshot failure) includes playback on combined input/output devices, so it prompts only while a known meeting app is running; the helper retries PID monitoring every 30s from its heartbeat and the detector accepts the later `CAPABILITY PID`. Capability is logged at info level; `sustained-audio-detected` carries `attributed`
-- Windows: `windows-mic-listener.exe` — WASAPI `IAudioSessionManager2` session monitoring; self-mic exclusion happens in JavaScript using current OpenWhispr and capture-helper PIDs
-- Linux: `pactl subscribe` — PulseAudio source-output events
-- Windows/Linux: Fall back to polling if the native binary/command is unavailable. macOS has no safe polling signal: a missing binary pauses audio prompts, a crashed listener is respawned with exponential backoff (5s → 60s), and meanwhile only calendar reminders prompt while auto-end uses its existing silence fallback
-
-**Calendar Reminders** (scheduled meetings):
-
-- `CalendarReminderScheduler` fires `meetingDetectionEngine.handleCalendarReminder(event)` 1 minute before the scheduled start (`MEETING_REMINDER_LEAD_MS`) — no native OS notifications; all meeting prompts use the in-app overlay so they survive Focus/DND and screen-share notification muting
-- Calendar-sourced prompts show a Join primary action when the event has a meeting link (`getMeetingJoinUrl` in `src/helpers/meetingJoinUrl.js`, shared with the renderer's Upcoming Meetings join button) — Join opens the link and starts the note
-
-**UX Rules**:
-
-- All prompts render in one always-on-top overlay window (`MeetingNotificationCard`), content-protected so it never appears in screen shares
-- Prompt copy is derived in the renderer from `{ variant, event, joinUrl }` (`meetingNotification.*` i18n keys); variants: `detected` (mic evidence), `starting` (calendar event not yet started), `underway` (event in progress)
-- Per-source notification prefs: `notifyCalendarReminders` gates calendar prompts, `notifyMeetingDetection` gates mic/process prompts
-- During recording (tap-to-talk or push-to-talk): ALL notifications suppressed
-- After recording: 2.5s cooldown before showing queued notifications
-- Multiple signals coalesced: one overlay at a time; a newer prompt replaces the current one
-- Calendar-aware: if an ongoing or imminent calendar event exists, the prompt shows the event name and links the note to the event
-- Active meeting recording (meeting mode): all detections suppressed
-
-**Binary Distribution**:
-
-- macOS: Compiled from Swift source via `scripts/build-macos-mic-listener.js` during `compile:native`
-- Windows: Prebuilt binary downloaded via `scripts/download-windows-mic-listener.js` during `prebuild:win`
-- CI workflow: `.github/workflows/build-windows-mic-listener.yml` auto-builds on push to main
-
-**Calendar Sync Resilience**:
-
-- 10s socket timeout on all Google Calendar API requests
-- Exponential backoff on consecutive failures: 2min → 4min → 8min → cap 30min
-- Reset to normal 2min interval on any successful sync
+- macOS excludes com.apple.CoreSpeech. CAPABILITY PID can prompt alone. AGGREGATE needs known meeting app to avoid playback false positives. Retry PID every 30 s. Log capability and propagate attributed. Missing binary pauses audio prompts. Restart crashes with 5–60 s backoff. Retain calendar and auto-end silence fallback.
+- Windows IAudioSessionManager2 excludes current app and helper PIDs in JS. Linux uses `pactl subscribe`. Both can fall back to polling.
+- Fire calendar reminders one minute early. Join via meetingJoinUrl.js opens link and starts note. Link imminent/current events. Gate independently with notifyCalendarReminders and notifyMeetingDetection.
+- Use one protected always-on-top MeetingNotificationCard with translated detected, starting and underway variants. Replace older prompts. Suppress while recording and wait 2.5 s after dictation. Suppress detection throughout active meetings. REST sync backs off 2→4→8 min up to 30, resetting on success.
 
 ### 17. Voice Assistant Hotkey
 
-A dedicated global hotkey that starts a dictation whose transcript is sent straight to the voice assistant as a command — no wake word ("Hey [AgentName]") needed — and that always bypasses the cleanup model. Standalone commands never type at an unverified cursor: with auto-paste enabled and a writable caret verified at capture time (an opaque `caret` session in `selectionManager.js`, revalidated before pasting; terminals and fields with a live selection excluded — the native probes check the focused element's own selection state, closing the clipboard-capture blind spots), the completed answer pastes at that caret and the pill returns to idle. Otherwise the answer streams into a floating assistant panel attached to the dictation pill (there is no separate assistant window) and, with auto-paste enabled, is also copied to the clipboard for manual paste (the Copy button confirms for six seconds). The pill window is content-protected while the panel is open (the panel never appears in screen shares).
+Opt in under Settings → Hotkeys with cross-slot validation. Persist VOICE_AGENT_KEY/voiceAgentKey through update-voice-agent-hotkey and get-voice-agent-key. Use GNOME ToggleVoiceAgent, KDE KGlobalAccel or globalShortcut. `voiceAgent` toggles via sendToggleVoiceAgent → toggle-voice-agent → useAudioRecording → setVoiceAgentRequested(true). Reset on other starts. dictationRouting.js bypasses wake word and cleanup.
 
-**Flow**:
+**Delivery.** Safely replace selection through dictationAgent when reachable. Otherwise quote selection in panel. For auto-paste, capture editable nonterminal caret without selection using native probes and opaque deliverySessionId. Verify again via paste-at-captured-target (assistantResponseDelivery.ts and selectionManager.js). On change, use panel and copy for manual paste if enabled. Cancelled and empty responses never paste or copy.
 
-1. Hotkey pressed → `voiceAgent` slot callback in `main.js` → `windowManager.sendToggleVoiceAgent()` → `toggle-voice-agent` IPC to the main window → recording capsule appears
-2. `useAudioRecording.js` starts a recording with `audioManager.setVoiceAgentRequested(true)` (any other start resets it to `false`)
-3. On transcription, `resolveReasoningRoute` consults `resolveDictationRouteKind()` (`src/helpers/dictationRouting.js`): a voice assistant recording always takes the agent route and never falls back to cleanup. The dictation agent's reachability only gates selection edits — a selection with the dictation agent unconfigured routes to the panel with the selected text quoted instead of editing in place
-4. Standalone commands (no text selected) run through the chat pipeline (`src/components/dictation/AssistantPanel.tsx`): chat tools (notes search/create/update, calendar, web search, clipboard, `get_snippet` — triggers listed in the tool description, body fetched on demand — and `update_dictionary` / `update_snippets`, which write through the settings store so the change syncs like a UI edit), RAG memory, and the custom dictionary plus snippet triggers injected into the system prompt. Conversations persist in the `agent_conversations` table and are browsable from the ControlPanel chat
-5. Response delivery: a capture with `status: "editable"` (a focused writable non-terminal field with no selection) plus auto-paste banks a `deliverySessionId`; the completed answer is pasted via `paste-at-captured-target`, which revalidates the target and fails closed to the panel + clipboard on any change (`assistantResponseDelivery.ts`, `pasteAtCapturedTarget` in `selectionManager.js`). A follow-up spoken while the panel is already open stays panel-first. Cancelled or empty responses never paste and never touch the clipboard
-6. Selection edits are unchanged: highlighted text goes through the `dictationAgent` scope and is safely replaced in place — it never opens the panel
+**Panel.** AssistantPanel.tsx attaches to protected pill. Esc cancels thinking or collapses. Copy confirms for six seconds. Empty stream settles as agentMode.chat.emptyResponse. Typed or spoken follow-ups stay in panel. Store in agent_conversations for Control Panel. Chat uses RAG, dictionary, notes, calendar, web and clipboard. Inject snippet triggers, fetch bodies via get_snippet and write update_dictionary/update_snippets through settings store. resolveChatStreamingInference uses dictationAgent/dictationAgentVision with panel fallback to chatIntelligence. Typed Control Panel/note/container chat uses chatIntelligence.
 
-**Storage & IPC**:
+**Onboarding.** Optional hotkey and mail demo after Notes run headlessly via useOnboardingAssistantDemo with tools and screenshot. onboarding-demo-event emits processing → replying/tool → success.
 
-- Env var: `VOICE_AGENT_KEY` (persisted via `environment.js`), store key: `voiceAgentKey` (no default — user opt-in)
-- IPC handlers: `update-voice-agent-hotkey`, `get-voice-agent-key`
-- Hotkey slot: `voiceAgent` (tap-to-toggle; GNOME-native slot via `ToggleVoiceAgent` D-Bus method, KDE via KGlobalAccel, otherwise `globalShortcut`)
+**Screen Context** defaults off (voiceAgentScreenContext). Protect overlay and start beginScreenContextCapture asynchronously on keypress. screenContextCapture.js uses desktopCapturer on cursor display. macOS requires Screen Recording approval. Skip Wayland. Await consumeScreenContext up to three seconds. Encode original JPEG at ≤1568 px with quality 82→70→55 then resize to 1024 px. Drop above 1.5 MB. Require BYOK supportsImages and supportsVision at request time. Cloud chat attachment pending. Omission must not fail command.
 
-**Panel**:
-
-- Esc collapses the panel; a Copy button copies the answer; a follow-up input takes typed questions. Esc while the command is still thinking cancels it; a command whose stream ends without content settles as `agentMode.chat.emptyResponse`
-- Pressing the hotkey again while the panel is open records a follow-up into the same conversation
-
-**UI**:
-
-- Settings → Hotkeys → "Voice Assistant Hotkey" (with cross-slot conflict validation)
-- Onboarding: optional pair of steps (hotkey, then demo) after the Notes step, so the demo can suggest meeting times from a calendar connected there. The demo card is a mail thread; the reply is answered headlessly in the dictation window by `useOnboardingAssistantDemo` (the panel's streaming pipeline, tools and screenshot included) and streamed back over `onboarding-demo-event` as `processing` (transcript) → `replying` (partial reply, `tool` while one runs) → `success`
-- Panel conversations and in-place selection edits both run on the Voice Assistant scope (Settings → AI Models → Voice Assistant; `dictationAgent`/`dictationAgentVision`), resolved by `resolveChatStreamingInference`; the panel falls back to the `chatIntelligence` scope while the Voice Assistant scope is unreachable. Typed chat (Control Panel, note and container chat) stays on `chatIntelligence`
-
-**Screen Context (opt-in)**:
-
-When "Share screen context" is enabled (Settings → AI Models → Voice Assistant → Screen Context, store key `voiceAgentScreenContext`, default off), each voice-assistant recording start captures the display the cursor is on and attaches it to the request as a base64 JPEG (long edge ≤ 1568 px).
-
-- Capture: `src/helpers/screenContextCapture.js` (main process; `screen.getCursorScreenPoint` + `desktopCapturer`). macOS requires the Screen Recording TCC permission (`useScreenRecordingPermission` hook + `PermissionCard` in `DictationAgentSettings`); Windows/Linux X11 need no permission; Linux Wayland is unsupported (capture silently skipped)
-- Encoding: `encodeWithinBudget()` walks a JPEG quality ladder (82 → 70 → 55), then falls back to a 1024 px resize, keeping the payload under `MAX_ENCODED_BYTES` (1.5 MB ≈ 2.05M base64 chars, inside the API's 2.8M cap). Each rung re-encodes the original bitmap, so quality drops never compound. A screen that still won't fit is dropped
-- Trigger: `useAudioRecording.js` calls `audioManager.beginScreenContextCapture()` at recording start (fire-and-forget); `consumeScreenContext()` (3s guard) is awaited when the request is built. The dictation overlay gets `setContentProtection` while the setting is on so the pill never appears in captures
-- Routing: the press-time screenshot is re-decided against the model that will actually answer. On BYOK, it attaches only when the chat model's provider client is image-wired (`supportsImages` on the `InferenceProvider`) and the model has `supportsVision` in `modelRegistryData.json`; on OpenWhispr Cloud, attachment is pending API vision routing for the chat path. Dropping the image never fails the command
-- Privacy: screenshots live only in renderer memory for one request — never written to disk, stored in history, or logged (loggers emit `hasScreenContext` booleans only)
-- IPC: `capture-screen-context`, `check-screen-recording-access`, `request-screen-recording-access`, `open-screen-recording-settings`, `screen-context-set-enabled`
-
-**Tests**: `test/helpers/dictationRouting.test.js`, `test/helpers/screenContextCapture.test.js` (run with `node --test`)
+Keep screenshot only in renderer memory for one request. Never persist, log or retain history. Log hasScreenContext only. IPC uses capture-screen-context, check-screen-recording-access, request-screen-recording-access, open-screen-recording-settings and screen-context-set-enabled. Run `node --test test/helpers/dictationRouting.test.js test/helpers/screenContextCapture.test.js`.
 
 ### 18. Meeting Transcription: Echo, Duplicate, and Segment Pipeline
 
-Live meeting transcription runs two streams (mic + system-audio tap) and must keep the remote party's voice, as heard through the local speakers, out of the mic transcript. The policy lives in pure, unit-tested seams so it can be tuned without touching the IPC plumbing:
-
-- **Audio layer**: `meetingEchoLeakDetector.js` correlates mic chunks against recent system audio; `meetingMicGate.js` turns chunk RMS/peak (+ a "system speaking" lookback) into a `send` / `zero` / `skip` verdict that `ipcHandlers.js` applies in `dispatchMeetingAudioBuffer` (streaming) and `transcribeLocalMeetingChunk` (local)
-- **Text layer**: `meetingMicHoldback.js` decides whether a mic final is risky (held back), a duplicate of recent system text (dropped), or racing an arriving system final (retracted); the `ipcHandlers.js` adapters (`shouldSkipDuplicateMicSegment`, `hasRiskyMicDuplicateProfile`, `removeRacingMicEntriesFor`, `removePendingMicFinalsFor`) apply the results to closure state and emit `meeting-transcription-segment` events (`partial` / `final` / `retract`)
-- **Renderer**: `src/stores/meetingSegmentReducer.ts` is the pure `(state, event, deps) → reduction` transition for those events (timestamp-sorted insert, retract by exact match, per-source partial slots); `meetingRecordingStore.ts` supplies `mintSegmentId` / `decorateFinal` (speaker identifications, provisional speaker, locks — must not write to the store) and applies the reduction. Tests: `test/stores/meetingSegmentReducer.test.js`, `test/stores/meetingRecordingStoreImports.test.js`
-- **Regression pins**: BYOK `session.update` payload and the disconnect-commit callback (`test/helpers/openaiRealtimeStreaming.test.js`, `tinfoilRealtimeStreaming.test.js`), token-endpoint wire bodies (`test/helpers/realtimeTokenProviders.test.js`). Tests named `characterization: …` pin known oddities on purpose — flip them deliberately when changing policy
-- **Fixtures**: `test/helpers/harness/pcmFixtures.js` — deterministic 24 kHz PCM generators (`makeSine`, `makeSeededNoise`, `mix`, `delayBy`, `toInt16Buffer`, `chunkBuffer`, …) used by the gate and echo-detector tests
+- meetingEchoLeakDetector correlates mic/system across 0–500 ms in 5 ms steps for clean_local, suspected_render_bleed and double_talk. meetingMicGate uses RMS, peak and system lookback. IPC applies send/zero when streaming and send/skip locally.
+- meetingMicHoldback holds risky mic finals, drops duplicates and retracts racing entries. IPC emits meeting-transcription-segment partial/final/retract. meetingSegmentReducer.ts sorts timestamps, retracts exact matches and keeps per-source partials. meetingRecordingStore.ts applies results. Keep mintSegmentId/decorateFinal free of store writes.
+- Use `test/helpers/harness/pcmFixtures.js` (24 kHz), matching module tests, meetingRecordingStoreImports, openaiRealtimeStreaming, tinfoilRealtimeStreaming and realtimeTokenProviders. Change characterization pins deliberately, including session.update and disconnect commits.
 
 ## Development Guidelines
 
 ### Internationalization (i18n) — REQUIRED
 
-All user-facing strings **must** use the i18n system. Never hardcode UI text in components.
-
-Use react-i18next with i18next. Translation files live in `src/locales/{lang}/translation.json`.
-
-**Supported languages**: ar, de, en, es, fr, it, ja, pt, ru, zh-CN, zh-TW
-
-**How to use**:
-
-```tsx
-import { useTranslation } from "react-i18next";
-
-const { t } = useTranslation();
-// Simple: t("notes.list.title")
-// With interpolation: t("notes.upload.using", { model: "Whisper" })
-```
-
-**Rules**:
-
-1. Every new UI string must have a translation key in `en/translation.json` and all other language files
-2. Use `useTranslation()` hook in components and hooks
-3. Keep `{{variable}}` interpolation syntax for dynamic values
-4. Do NOT translate: brand names (OpenWhispr, Pro), technical terms (Markdown, Signal ID), format names (MP3, WAV), or the shared assistant `fullPrompt` in `prompts.json`. The other prompt keys (`cleanupPrompt`, `translatePrompt`, `dictionarySuffix`, `screenContextSuffix`) are translated per locale, and any change to a default prompt must update `CURRENT_DEFAULT_PROMPT_HASHES` in `src/config/retiredPrompts.js`
-5. Group keys by feature area (e.g., `notes.editor.*`, `referral.toasts.*`)
+Use react-i18next `useTranslation()`, feature keys and `{{variable}}` interpolation for every UI string. Update all `src/locales/{lang}/translation.json` files (ar, de, en, es, fr, it, ja, pt, ru, zh-CN, zh-TW). Preserve brands, technical terms, formats and shared fullPrompt. Translate cleanupPrompt, translatePrompt, dictionarySuffix and screenContextSuffix per locale. Update CURRENT_DEFAULT_PROMPT_HASHES in `src/config/retiredPrompts.js` on default prompt changes.
 
 ### Image and Icon Assets — REQUIRED
 
-Raster UI assets live in `src/assets/` (onboarding ones are named `onboarding-*`). Vector provider/brand marks live in `src/assets/icons/`.
+Import raster art from src/assets (onboarding-* prefix) and brand marks from src/assets/icons. Root-relative paths break packaged file URLs. Use `src/components/icons/` only. Extend nucleo-map.json and run `node scripts/sync-nucleo-icons.js`. Avoid direct lucide-react or machine-local imports.
 
-UI icons come from `src/components/icons/` (vendored Nucleo core outline components behind lucide-style names, e.g. `import { Check, Loader2 } from "../icons"`). To add one, map a name to a Nucleo label in `src/components/icons/nucleo-map.json` and run `node scripts/sync-nucleo-icons.js`; never import from `lucide-react` or a machine-local Nucleo path.
+Use lossless WebP for edges/alpha (`cwebp -lossless -z 9 -alpha_q 100 in.png -o out.webp`). Reserve lossy for photos. Author at exactly 2× CSS dimensions. Bake transparent corners once. Set CSS-sized width/height, `decoding="async"` and `draggable={false}`. Decorative art needs `alt="" aria-hidden="true"`. Describe unique information. Check JS for inlined `data:image/webp;base64,` below 4 KB.
 
-**Typography**: `--font-family-sans` is Yowza (brand, Latin only) falling back to the bundled Noto Sans; `--font-family-display` is Yowza Soft for headings. The font files are licensed and never committed — `src/brandFonts.ts` registers whatever `scripts/download-brand-fonts.js` fetched at build time, and a build without them silently uses Noto Sans.
-
-**Rules**:
-
-1. **Always `import` the asset**; never write a literal path like `/assets/foo.webp`. Packaged builds load the renderer from a `file://` origin, so root-relative paths resolve to nothing. Importing lets Vite fingerprint the file and rewrite the URL:
-
-   ```tsx
-   import microphoneIcon from "@/assets/onboarding-permission-microphone.webp";
-   <img src={microphoneIcon} ... />;
-   ```
-
-2. **WebP, lossless** for UI art with hard edges or alpha — `cwebp -lossless -z 9 -alpha_q 100 in.png -o out.webp` (roughly 40–55% smaller than PNG). Reserve lossy for photographic art.
-3. **Author at 2x the CSS slot** and no larger (a 44px slot gets an 88px asset). Retina-sharp without paying for pixels that get downscaled away.
-4. **Bake rounded corners into the artwork as transparency** rather than adding a CSS `rounded-*` on the `<img>` — CSS rounding on top of already-rounded art clips the corners twice.
-5. **Decorative images take `alt=""` plus `aria-hidden="true"`.** Most icons sit beside a visible label that already names them (e.g. the permission rows), so a descriptive `alt` makes screen readers announce the same thing twice. Only write real `alt` text when the image is the _only_ source of that information.
-6. **Always set explicit `width`/`height`** matching the CSS size, to reserve layout space before decode. Add `decoding="async"` and `draggable={false}` (in Electron a draggable image can be dragged out of the window).
-7. **Assets under 4 KB are inlined** by Vite as base64 data URIs, so they will not appear in `dist/assets/`. Grep the JS chunks for `data:image/webp;base64,` before concluding an asset went missing.
+Licensed Yowza Latin (--font-family-sans) and Yowza Soft (--font-family-display) stay uncommitted. download-brand-fonts.js fetches private OpenWhispr/brand-assets into ignored src/assets/fonts/yowza during predev:main/prebuild. src/brandFonts.ts falls back to Noto Sans unless release CI requires BRAND_FONTS_REQUIRED=1.
 
 ### Adding New Features
 
-1. **New IPC Channel** — update `src/helpers/ipcHandlers.js`, `preload.js` and `src/types/electron.ts`.
-2. **New Setting**: Update useSettings.ts and SettingsPage.tsx
-3. **New UI Component** — use TypeScript and follow the patterns in `src/components/ui`.
-4. **New Manager**: Create in src/helpers/, initialize in main.js
-5. **New UI Strings**: Add translation keys to every language file under `src/locales/` (see i18n section above)
-6. **New Sidecar Binary**: Add download script in `scripts/`, add to `prebuild*` scripts in package.json, add manager in `src/helpers/`, initialize in `main.js`. Spawn the child with `detached: process.platform !== "win32"` so it has its own process group on Unix. Right after spawn call `sidecarPidFile.write(name, child.pid)` and on `close` call `sidecarPidFile.clear(name)`. Add the binary fragment to `EXPECTED_BINARY_FRAGMENTS` in `sidecarReaper.js`. Register a stop function via `sidecarRegistry.register(name, () => manager.stop())` in `registerSidecars()` — that single registration replaces the old `will-quit` line.
+- IPC changes span ipcHandlers.js, preload.js and src/types/electron.ts. Settings span useSettings.ts and SettingsPage.tsx. Follow TypeScript src/components/ui patterns.
+- Initialize new src/helpers managers in main.js. For sidecars add downloader and prebuild scripts. Spawn with `detached: process.platform !== "win32"`. Immediately call `sidecarPidFile.write(name, child.pid)`, clear via `sidecarPidFile.clear(name)` on close and add EXPECTED_BINARY_FRAGMENTS in sidecarReaper.js. Register once via `sidecarRegistry.register(name, () => manager.stop())` in registerSidecars() instead of another will-quit handler.
 
 ### Testing Checklist
 
-Choose checks for the affected features. See the [validation ladder](docs/AI_ORCHESTRATION.md#validation-ladder)
-before running builds or live checks. Use isolated data and processes for failure tests.
+Choose affected checks using the [validation ladder](docs/AI_ORCHESTRATION.md#validation-ladder). Isolate failure data and processes.
 
-- [ ] Test both local and cloud processing modes
-- [ ] Verify hotkey works globally
-- [ ] Check clipboard pasting on all platforms
-- [ ] Test with different audio input devices
-- [ ] Verify whisper.cpp binary detection
-- [ ] Test all Whisper models
-- [ ] Check agent naming functionality
-- [ ] Test custom dictionary with uncommon words
-- [ ] Verify Windows Push-to-Talk with compound hotkeys
-- [ ] Test GNOME Wayland hotkeys (if on GNOME + Wayland)
-- [ ] Test Hyprland Wayland hotkeys (if on Hyprland + Wayland)
-- [ ] Verify activation mode selector is hidden on GNOME Wayland and Hyprland Wayland
-- [ ] Verify meeting detection works with event-driven mode (check debug logs for "event-driven")
-- [ ] Test meeting notification suppression during recording
-- [ ] Test post-recording cooldown (notifications shouldn't flash immediately)
-- [ ] Create a note about "quarterly revenue projections", search via agent for "financial forecast" — should match semantically
-- [ ] Verify Qdrant starts on app launch (check debug logs for "qdrant started successfully")
-- [ ] Kill Qdrant process manually — verify FTS5 keyword search still works as fallback
+- [ ] Local/cloud, input devices, Whisper binary and models, names and uncommon dictionary words.
+- [ ] Global hotkeys, clipboard, Windows compound keys, GNOME/Hyprland tap-only UI.
+- [ ] Meeting detection mode, recording suppression and cooldown.
+- [ ] Verify Qdrant startup. Search “financial forecast” against “quarterly revenue projections” via agent. Stop only isolated test Qdrant and verify FTS5 fallback.
 
 ### Common Issues and Solutions
 
-1. **No Audio Detected**:
-   - Check FFmpeg path resolution
-   - Verify microphone permissions
-   - Check audio levels in debug logs
-
-2. **Transcription Fails**:
-   - Ensure whisper.cpp binary is available
-   - Check model is downloaded
-   - Check temporary file creation
-   - Verify FFmpeg is executable
-
-3. **Clipboard Not Working**:
-   - macOS: Check accessibility permissions (required for AppleScript paste)
-   - Linux: Native `linux-fast-paste` binary (XTest) is tried first, works for X11 and XWayland apps
-     - X11: xdotool fallback if native binary unavailable
-     - Hyprland Wayland: wtype → sendshortcut → uinput/ydotool
-     - Sway/wlroots Wayland: wtype → uinput/ydotool
-     - GNOME/KDE Wayland: portal keysyms → uinput/ydotool
-     - Physical Wayland fallbacks use Shift+Insert to avoid layout-sensitive KEY_V
-   - Windows: PowerShell SendKeys (built-in) or nircmd.exe (bundled)
-
-4. **Build Issues**:
-   - Use `npm run pack` for unsigned builds (CSC_IDENTITY_AUTO_DISCOVERY=false)
-   - Signing requires Apple Developer account
-   - ASAR unpacking needed for FFmpeg
-   - Run `npm run download:whisper-cpp` before packaging (current platform)
-   - Use `npm run download:whisper-cpp:all` for multi-platform packaging
-   - **Lockfile**: Always use Node 24 when running `npm install` (matches CI). If your local Node version differs, use `nvm exec 24 npm install`. Running `npm install` with a different major version will produce an incompatible `package-lock.json` that breaks `npm ci` in CI.
-
-5. **Windows Push-to-Talk Binary**:
-   - Prebuilt binary downloaded automatically on Windows during build
-   - If download fails, push-to-talk falls back to tap mode
-   - To compile locally: install Visual Studio Build Tools or MinGW-w64
-   - CI workflow (`.github/workflows/build-windows-key-listener.yml`) auto-builds on push to main
-
-6. **Meeting Detection Not Working**:
-   - Check debug logs for "event-driven" vs "polling" mode; macOS also logs `macOS microphone detection capability` as `PID` or `AGGREGATE`
-   - macOS: Verify `macos-mic-listener` binary exists in `resources/bin/` (compiled during `npm run compile:native`)
-   - Windows: Verify `windows-mic-listener.exe` exists in `resources/bin/` (downloaded during `prebuild:win`)
-   - Linux: Verify `pactl` is installed (`pulseaudio-utils` or `pipewire-pulse` package)
-   - If the event-driven binary is missing, Windows/Linux fall back to polling; macOS pauses audio prompts (and respawns a crashed listener with backoff)
-
-7. **Local Semantic Search Not Working**:
-   - Qdrant binary should be in `resources/bin/qdrant-{platform}-{arch}` (auto-downloaded during `predev:main`/`prebuild`)
-   - Embedding model should be in `~/.cache/openwhispr/embedding-models/all-MiniLM-L6-v2/model.onnx` (auto-downloaded on first app launch)
-   - Run `npm run download:qdrant` and `npm run download:embedding-model` manually if missing
-   - Check debug logs for "qdrant" entries (port, health check, errors)
-   - If Qdrant fails to start, search still works via FTS5 keyword fallback
-   - Semantic search is only available through the AI agent's `search_notes` tool, not the manual search UI
+- Check permissions, levels, executable FFmpeg, temporary files, engine and downloads. For meeting detection inspect event-driven/polling logs, macOS capability and `npm run compile:native`, Windows prebuild:win mic listener or Linux pactl (pulseaudio-utils/pipewire-pulse).
+- Package unsigned via `npm run pack` with CSC_IDENTITY_AUTO_DISCOVERY=false. Use `npm run download:whisper-cpp` or `npm run download:whisper-cpp:all`. Keep Node 24 via `nvm exec 24 npm install` to preserve CI `npm ci` compatibility.
 
 ### Platform-Specific Notes
 
-**macOS**:
-
-- Requires accessibility permissions for clipboard (auto-paste)
-- Requires microphone permission (prompted by system)
-- Uses AppleScript for reliable pasting
-- Notarization needed for distribution
-- Shows in dock with indicator dot when running (LSUIElement: false)
-- whisper.cpp bundled for both arm64 and x64
-- System settings accessible via `x-apple.systempreferences:` URL scheme
-- **Launch at login**: `setLoginItemSettings()`, which routes through `SMAppService` on macOS 13+. `openAsHidden` is deprecated and does nothing, so `wasOpenedAtLogin` is what sends a login launch to the tray. An item can register and still report `status: "requires-approval"` until the user allows it under System Settings → General → Login Items
-
-**Windows**:
-
-- No special accessibility permissions needed
-- Microphone privacy settings at `ms-settings:privacy-microphone`
-- Sound settings at `ms-settings:sound`
-- NSIS installer for distribution
-- whisper.cpp bundled for x64
-- **Launch at login**: `HKCU\...\Run` entry written by Electron, named after the AppUserModelId, carrying `--hidden` so a login launch goes to the tray
-  - Read the state from `executableWillLaunchAtLogin`; `openAtLogin` misses a startup app disabled from Task Manager or Settings
-  - `resources/nsis/installer.nsh` removes the `Run` and `StartupApproved\Run` values on uninstall (but not on update), which Electron itself never cleans up
-- **Push-to-Talk**: Native key listener binary (`windows-key-listener.exe`) enables true push-to-talk
-  - Uses Windows Low-Level Keyboard Hook (`WH_KEYBOARD_LL`)
-  - Supports compound hotkeys (e.g., `Ctrl+Shift+F11`)
-  - Prebuilt binary auto-downloaded from GitHub releases
-  - Falls back to tap mode if unavailable
-
-**Linux**:
-
-- Multiple package manager support
-- Standard XDG directories
-- AppImage for distribution
-- whisper.cpp bundled for x64
-- No standardized URL scheme for system settings (user must open manually)
-- Privacy settings button hidden in UI (not applicable on Linux)
-- Recommend `pavucontrol` for audio device management
-- **Launch at login**: XDG autostart entry at `~/.config/autostart/open-whispr.desktop` (see `linuxAutostart.js`), since Electron's `setLoginItemSettings()` does nothing on Linux
-  - Disabling it from GNOME Tweaks or KDE's autostart editor is reflected in the Settings toggle
-  - "Start minimized" is handled app-side by the `startMinimized` setting, not by the desktop entry
-- **Clipboard paste tools** (at least one required for auto-paste):
-  - **X11**: `xdotool` (recommended)
-  - **Hyprland Wayland**: `wtype`, then `hyprctl` sendshortcut (avoids the sendshortcut stuck-modifier bug when wtype is installed)
-  - **Sway/wlroots Wayland**: `wtype` (requires the virtual keyboard protocol)
-  - **GNOME/KDE Wayland**: RemoteDesktop portal keysyms, then uinput/ydotool
-  - **Wayland physical fallback**: Shift+Insert avoids layout-sensitive KEY_V; `ydotool` requires the `ydotoold` daemon
-  - Terminal detection: Auto-detects terminal emulators and uses Ctrl+Shift+V
-  - Fallback: Text copied to clipboard with manual paste instructions
-- **GNOME Wayland global hotkeys**:
-  - Uses native GNOME shortcuts via D-Bus and gsettings (no special permissions needed)
-  - Hotkeys visible in GNOME Settings → Keyboard → Shortcuts → Custom
-  - Default fallback: `F8` when `Control+Super` cannot be registered
-  - Push-to-talk unavailable (GNOME shortcuts only fire single toggle event)
-  - Falls back to X11/globalShortcut if GNOME integration fails
-  - D-Bus transport: `@homebridge/dbus-native` (pure JavaScript, no native addons)
+- **macOS.** AppleScript paste requires Accessibility. Grant microphone access. Sign with Apple Developer and notarize. Whisper supports arm64/x64. SMAppService registration may require Login Items approval. Use wasOpenedAtLogin for tray launch because openAsHidden is ineffective on 13+.
+- **Windows.** NSIS, x64 Whisper, native guarded paste and PowerShell/nircmd where supported. Build key listener with Visual Studio Build Tools or MinGW-w64. Login Run entry uses AppUserModelId and `--hidden`. Match read/write args. Check executableWillLaunchAtLogin because openAtLogin misses Task Manager disablement. installer.nsh removes Run and StartupApproved values only on uninstall.
+- **Linux.** AppImage and x64 Whisper. linuxAutostart writes `$XDG_CONFIG_HOME/autostart/open-whispr.desktop` using $APPIMAGE before mounted execPath. Compare full Exec including `--hidden`. Preserve Hidden=true and X-GNOME-Autostart-enabled=false. Repair moved binaries outside dev only. Respect startMinimized separately.
+- **Linux paste.** X11/XWayland uses linux-fast-paste (XTest) then xdotool. Hyprland tries wtype before sendshortcut. Sway/wlroots uses wtype. GNOME/KDE uses RemoteDesktop portal keysyms. Fall back to uinput/ydotool with ydotoold and layout-safe Shift+Insert. Detect terminals for Ctrl+Shift+V. Otherwise copy with manual instructions.
 
 ## Performance Considerations
 
-- Whisper model size vs speed tradeoff
-- Audio blob size limits for IPC (10MB)
-- Temporary file cleanup
-- Memory usage with large models
-- Process timeout protection (5 minutes)
-- Meeting detection uses event-driven OS APIs (near-zero CPU) with polling fallback on Windows/Linux
-- Process list cache shared between detectors to avoid duplicate `tasklist`/`pgrep` calls
-- Calendar sync (Google/Microsoft) uses exponential backoff to avoid hammering APIs on network failures
+Budget model memory, 10 MB audio IPC and five-minute process timeouts. Clean temporary files. Share process cache and use event-driven detection with platform fallbacks.
 
 ## Security Considerations
 
-Keep context isolation enabled and expose only the required IPC operations.
-Validate caller, input and file paths in the main process. Keep Node integration
-off in the embedded workspace and restrict navigation to the verified local
-origin. See [settings storage](#5-settings-storage) before changing secret handling.
+Keep context isolation enabled. Expose minimum IPC. Validate caller, input and paths in main. Disable Node integration in embedded Workspace and restrict navigation to verified local origin. See [settings storage](#5-settings-storage).

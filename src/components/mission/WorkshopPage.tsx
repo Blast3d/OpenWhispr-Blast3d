@@ -1,10 +1,19 @@
 import { useState } from "react";
 import Workshop from "./Workshop";
-import { brainstorm, ideaModel, drafts, saveDrafts, type Draft } from "./ideas";
-export default function WorkshopPage({ project, skills }: { project: string; skills: () => void }) {
+import { drafts, saveDrafts, type Draft } from "./ideas";
+export default function WorkshopPage({
+  project,
+  skills,
+  goal,
+  prompt,
+}: {
+  project: string;
+  skills: (id: string) => void;
+  goal: (text: string) => void;
+  prompt: (text: string) => void;
+}) {
   const [items, setItems] = useState(() => drafts(project));
   const [notice, setNotice] = useState("");
-  const [model] = useState(ideaModel);
   function save(rows: Draft[]) {
     if (!saveDrafts(project, rows)) return false;
     setItems(rows);
@@ -12,10 +21,19 @@ export default function WorkshopPage({ project, skills }: { project: string; ski
   }
   return (
     <div className="mc-stack">
+      <section className="mc-card mc-stack" aria-label="Task tools">
+        <h3>Task tools</h3>
+        <small>Explore the OpenWhispr catalog. Opening a pack sends nothing.</small>
+        <div className="mc-row">
+          <button className="mc-btn" onClick={() => skills("skills-video")}>Video skills</button>
+          <button className="mc-btn" onClick={() => skills("skills-modeling")}>Blender and 3D skills</button>
+          <button className="mc-btn" onClick={() => skills("skills-engineering")}>Coding skills</button>
+        </div>
+      </section>
       <Workshop
         project={project}
-        model={model}
-        ask={(prompt) => brainstorm(prompt, model)}
+        goal={goal}
+        prompt={prompt}
         handoff={async (brief) => {
           if (
             !save([
@@ -44,6 +62,9 @@ export default function WorkshopPage({ project, skills }: { project: string; ski
             </summary>
             <pre>{d.brief}</pre>
             <div className="mc-tags">
+              <button className="mc-btn" onClick={() => prompt(d.brief)}>
+                Prepare prompt
+              </button>
               <select
                 className="mc-field"
                 aria-label="Task status"
@@ -76,7 +97,7 @@ export default function WorkshopPage({ project, skills }: { project: string; ski
               >
                 Copy brief
               </button>
-              <button className="mc-btn" onClick={skills}>
+              <button className="mc-btn" onClick={() => skills("skills")}>
                 Open Skill packs
               </button>
             </div>

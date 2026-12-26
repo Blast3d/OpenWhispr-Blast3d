@@ -18,8 +18,8 @@ function event(id = "result-1", text = "The work is finished.") {
   return { id, text, type: "result" };
 }
 
-function answeredState() {
-  return { status: "answered", token: TOKEN, uncertain: false };
+function peerTile() {
+  return { status: "present", token: TOKEN, uncertain: false };
 }
 
 // Admission persists the record (with its approved identity) and starts the
@@ -70,7 +70,6 @@ function pathFixture({ observerFactory, allowOneShotStatus = false, desktopStatu
         // transport replaces it with a one-shot read, counted separately.
         if (!state) return;
         observerStatus += 1;
-        if (state.status === "answered") markAnswered();
       },
     });
     createdObservers.push(client);
@@ -105,8 +104,7 @@ function pathFixture({ observerFactory, allowOneShotStatus = false, desktopStatu
         }
         const next = desktopStatusScript?.shift();
         const state =
-          next === undefined ? answeredState() : typeof next === "function" ? next() : next;
-        if (state && state.status === "answered") markAnswered();
+          next === undefined ? peerTile() : typeof next === "function" ? next() : next;
         return state;
       }
       if (payload.action === "send") {
@@ -124,9 +122,15 @@ function pathFixture({ observerFactory, allowOneShotStatus = false, desktopStatu
   });
 
   const innerCall = transport.call.bind(transport);
-  transport.call = async (...args) => {
+  transport.call = async (recipient, options) => {
     callInvocations += 1;
-    return innerCall(...args);
+    return innerCall(recipient, {
+      ...options,
+      onObservation(state) {
+        if (state.status === "answered") markAnswered();
+        options.onObservation(state);
+      },
+    });
   };
   const innerSend = transport.send.bind(transport);
   transport.send = async (...args) => {
@@ -150,6 +154,13 @@ function pathFixture({ observerFactory, allowOneShotStatus = false, desktopStatu
     context: () => ({ away: true, canSpeak: true, identity: contact }),
     now: () => time,
     answerTimeoutMs: 2000,
+    onConversation(state) {
+      if (state.listeningForHello) {
+        assert.equal(speech.length, 0);
+        assert.equal(!!answeredMark, false);
+        service.acceptTranscript("Hello");
+      }
+    },
     callPollMs: 60000,
     callCheckTimeoutMs: 5000,
     prepareGreeting: (text) => {
@@ -261,7 +272,7 @@ function liveObserverFactory() {
         const state =
           this.requests === 1
             ? { status: "ringing", token: TOKEN, uncertain: false }
-            : answeredState();
+            : peerTile();
         onStatus(state);
         return state;
       },
@@ -306,16 +317,16 @@ function fallbackObserverFactory() {
           onStatus(state);
           return state;
         }
-        if (this.requests === 2) {
-          const state = answeredState();
+        if (this.requests === 2 || this.requests === 3) {
+          const state = peerTile();
           onStatus(state);
           return state;
         }
-        if (this.requests === 3) {
+        if (this.requests === 4) {
           onStatus(null);
           return null;
         }
-        const state = answeredState();
+        const state = peerTile();
         onStatus(state);
         return state;
       },
@@ -358,7 +369,7 @@ test("composed live observer path: pre-arm, 250 ms polls, confirm without wait, 
   );
   assert.equal(path.actions[0], "call");
 
-  assert.deepEqual(path.ringPollWaits(), [250, 250]);
+  assert.deepEqual(path.ringPollWaits(), [250, 250, 250]);
   assert.equal(path.counts().desktopStatus, 0);
   assert.ok(path.createdObservers[0].requests >= 2, "ring polls read through the live observer");
   assert.deepEqual(path.actions, ["call"]);
@@ -376,13 +387,13 @@ test("dead observer factory: 750 ms ring-poll waits and one-shot status reads", 
   const path = pathFixture({
     observerFactory: deadObserverFactory(),
     allowOneShotStatus: true,
-    desktopStatusScript: [{ status: "ringing", token: TOKEN, uncertain: false }, answeredState()],
+    desktopStatusScript: [{ status: "ringing", token: TOKEN, uncertain: false }, peerTile()],
   });
   await awaitDelivery(path.service, event());
 
   assert.equal(path.prepares[0].text, GREETING);
   assert.deepEqual(path.prepares[0].actions, []);
-  assert.deepEqual(path.ringPollWaits(), [750, 750]);
+  assert.deepEqual(path.ringPollWaits(), [750, 750, 750]);
   assert.equal(path.createdObservers[0].requests, 0);
   assert.ok(path.actions.includes("call"));
   assert.ok(
@@ -409,7 +420,7 @@ test("observer confirm null falls back to one one-shot read with no added wait",
 
   const { answeredMark, greetingMark } = path.marks();
   assert.ok(answeredMark);
-  assert.deepEqual(path.ringPollWaits(), [250, 250]);
+  assert.deepEqual(path.ringPollWaits(), [250, 250, 250]);
   assert.equal(
     greetingMark.waits,
     answeredMark.waits,

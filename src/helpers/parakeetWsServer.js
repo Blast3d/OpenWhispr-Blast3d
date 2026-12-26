@@ -233,14 +233,17 @@ class ParakeetWsServer {
   async _waitForReady(readySignal, getProcessInfo) {
     const startTime = Date.now();
 
+    let startupTimer;
     const timeoutPromise = new Promise((_, reject) => {
-      setTimeout(
+      startupTimer = setTimeout(
         () => reject(new Error(`parakeet-ws failed to start within ${STARTUP_TIMEOUT_MS}ms`)),
         STARTUP_TIMEOUT_MS
       );
     });
 
-    const ready = await Promise.race([readySignal, timeoutPromise]);
+    const ready = await Promise.race([readySignal, timeoutPromise]).finally(() =>
+      clearTimeout(startupTimer)
+    );
 
     if (!ready) {
       const info = getProcessInfo ? getProcessInfo() : {};

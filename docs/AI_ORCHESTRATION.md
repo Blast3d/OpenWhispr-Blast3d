@@ -2,64 +2,43 @@
 
 ## When to use orchestration
 
-Routine questions, Git operations and small changes stay with the current agent
-unless the user requests a run. Before substantial coding, research or team work,
-check the switch from the Agent Orchestrator installation.
+Keep small tasks, Git and questions direct unless asked. Check the switch before substantial coding, research or teamwork.
 
 ```powershell
 python "$env:USERPROFILE\Documents\Agent-Orchestrator\orchestrator.py" automatic status
 ```
 
-- **Off or unavailable** — work directly without creating a run or dispatching
-  workers. A user-requested manual run uses `start` without `--automatic`.
-- **On** — use the installed `multi-model-orchestrator` skill and `start --automatic`
-  with the actual lead, workspace, objective, name and project `openwhispr`.
-  A `disabled` response means continue directly.
-- **Existing run** — the switch only affects new starts. Resume the exact run
-  with its current owner, session and generation. Read the checkpoint, reviewed
-  results, operating guide and scoped Brain recall. Reload startup after the
-  generation changes. Follow the policy recorded for that run through closeout.
+- Off/unavailable/`disabled` means direct work, no runs or dispatch. Explicit
+  manual starts omit `--automatic`.
+- On requires `multi-model-orchestrator` and `start --automatic` with actual
+  lead, workspace, name, objective and project `openwhispr`.
+- Existing policy persists. Resume exact run, owner, session and generation.
+  Read checkpoint, reviews, guide and scoped Brain recall. Reload startup
+  after generation changes.
 
-The Agent Orchestrator guide `docs/startup-and-closeout.md` covers review,
-capture and delivery. New runs use a weighted team mix that includes the lead.
-Each other provider family needs accepted work. The lead switch and team mix
-are separate from OpenWhispr's voice target.
+Follow Orchestrator `docs/startup-and-closeout.md`. New mixes include the
+lead and require accepted work from every other family. Voice target is separate.
 
 ## Skills and worker context
 
-Follow [project skill discovery](../AGENTS.md#project-skills) for the local
-editor. For a [reviewed task plan](USER_MANUAL.md#choose-skills-for-one-task),
-Agent Orchestrator reads `config/skill-packs.json` and checks the project,
-catalog and selected files before delivery. A new repository skill can pass
-the mirror check without appearing in that catalog.
+[Discovery](../AGENTS.md#project-skills) and mirrors don't grant [task eligibility](USER_MANUAL.md#choose-skills-for-one-task).
+Check `config/skill-packs.json`, project and files.
 
-Give each native worker `app/assets/worker-guide.md` from Agent Orchestrator,
-authorized recall, its scope and checks, and any approved skill text in the
-assignment. The guarded dispatcher includes the worker guide even when recall
-is off. A saved plan documents selection. The actual request documents delivery.
-Record usefulness after reviewing the answer.
+Give native workers `app/assets/worker-guide.md`, authorized recall, skills,
+scope and checks. Dispatch includes the guide even without recall.
+Distinguish selection, delivery and usefulness.
 
 ## Protect the working checkout
 
-Check [shared instructions](../AGENTS.md), the [current handoff](../CLAUDE_HANDOFF.md)
-and relevant [lessons](agent-lessons.md). Inspect the branch and both staged
-and unstaged changes. Preserve existing edits, the local contact registry,
-settings and models. Keep private transcripts, logs, contacts and credentials
-out of worker assignments unless specifically authorized for that provider.
-Review contact targeting, IPC boundaries, microphone and readback races, and
-shutdown when changing these paths. A review request alone gives no permission
-to restart dictation, send a message, install system software or publish changes.
-
-For an upstream backend/model change that overlaps custom files, use an isolated
-branch/worktree trial with the user's intended scope. Do not merge upstream
-wholesale or remove working local changes to get a clean test environment.
+Read [rules](../AGENTS.md), [handoff](../CLAUDE_HANDOFF.md) and [lessons](agent-lessons.md).
+Inspect branch and both diffs. Preserve edits, contacts, settings and models.
+Private data needs per-provider approval. Review targeting, IPC, audio races
+and shutdown. Reviews authorize no restart, messages, installs or publication.
+Test upstream selectively in isolation.
 
 ## Validation ladder
 
-Use the project's Node version (`.nvmrc`, currently 24). On this Windows machine,
-use `npm.cmd` so blocked PowerShell shims do not interfere. For focused tests,
-invoke Node's test runner directly. The npm test script already includes a
-glob that selects the entire suite.
+Use `.nvmrc` (Node 24), Windows `npm.cmd`. Target tests directly.
 
 ```powershell
 node --require ./test/helpers/harness/blockBrowserLaunch.cjs --import tsx --test test/helpers/spokenCommands.test.js test/helpers/audioProfiles.test.js
@@ -69,62 +48,29 @@ npm.cmd run build:renderer
 git diff --check
 ```
 
-For docs-only changes, check formatting, links and source references. For a
-broader code change, run `npm.cmd test` as appropriate and report failures
-and skipped checks. Synthetic IPC/audio fixtures do not prove real
-Discord capture, audible Piper output, startup behavior, or long-session stability.
-
-Avoid packaging or starting the app just to validate prose. `npm.cmd run dev`,
-`npm.cmd run build`, and packaging scripts may start processes, compile native
-helpers, or download artifacts. Coordinate live restarts with the user because
-they use OpenWhispr to communicate.
+`npm.cmd test` runs all. Report skips/failures separately from live checks.
+For docs check format, links and sources. Avoid packaging, `npm.cmd run dev`
+and `npm.cmd run build`. Coordinate restarts with the user.
 
 ## Brain memory and optional Jev advice
 
-Brain stores reviewed memories with their sources. Use `openwhispr` for this
-fork and `agent-orchestrator` for the Python service. Jev can make billed
-requests for advice when configured. It reads the configured credential from
-the environment first, then from the configured dotenv file.
-
-Open **Workspace → More → Jev** and select `openwhispr` for
-evidence checks, supported-memory proposals, duplicate and relationship advice,
-known fixes, handoff evidence and the other reviewed workflows. The
-Agent-Orchestrator `docs/jev-workflows.md` operator guide lists the payloads,
-limits, cache behavior and commands.
-
-The following command prepares evidence for a native coding worker.
+Scope Brain to `openwhispr` or `agent-orchestrator`. **Workspace > More > Jev**
+offers billed advice (environment key before dotenv). See `docs/jev-workflows.md`.
 
 ```powershell
 python "$env:USERPROFILE\Documents\Agent-Orchestrator\orchestrator.py" jev packet "recording never starts recovery" --project openwhispr --profile implementation --recipient codex
 ```
 
-Include approved evidence in the native assignment. An independent chat does
-not read Brain just because a key is configured. Use **Recall activity** for
-memory feedback. Jev cannot approve memories, send messages, start handlers or
-change the lead.
+Send approved evidence explicitly. Use **Recall activity** for feedback.
+Jev cannot approve memory, dispatch, message or switch leads.
 
 ## Handoff and publishing
 
-Record the actual branch/commit, scoped changes, commands/results, unresolved
-risks, and the next safe live check in [CLAUDE_HANDOFF.md](../CLAUDE_HANDOFF.md).
-Keep older decisions explicitly historical when implementation supersedes them.
+[Log](../CLAUDE_HANDOFF.md) branch/commit, changes, results, history, risks
+and next live check. Require explicit commit/push approval. Verify diff, branch
+and remote. Exclude private/generated data. Upstream PRs/merges need separate approval.
 
-When commit/push is explicitly requested, review the exact diff and destination,
-exclude private/generated data, and write a descriptive commit message. The
-personal fork is `Blast3d/OpenWhispr-Blast3d`. Verify the current remote and branch
-before pushing. Never assume the request authorizes an upstream PR or merge.
-
-The fork's `electron-builder.json` publication destination and release workflow
-`GH_REPO` both name `Blast3d/OpenWhispr-Blast3d`. The release workflow requires
-that repository, and its existing `v<package-version>` tag convention remains.
-The inherited WinGet/Nix update workflows are upstream-only because their
-package identifiers and download sources still describe the official app.
-Do not redirect upstream helper-binary downloads merely to change the fork's
-release destination. Runtime upstream updating remains separately disabled.
-
-Destination validation does not establish installer or signing readiness.
-The inherited Windows Azure signing and macOS identity/notarization settings
-still need an explicitly configured fork signing identity before signed
-packaging. The existing unsigned Windows override inherits the fork destination.
-Keep application identity and profile migration decisions separate from this
-destination correction.
+`electron-builder.json` and `GH_REPO` use `Blast3d/OpenWhispr-Blast3d`
+(`v<package-version>`). Keep WinGet/Nix upstream-only, helper downloads intact
+and runtime updates off. Configure fork Azure/macOS signing and notarization
+separately. Unsigned Windows inherits destination. Decide identity/profile changes separately.

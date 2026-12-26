@@ -20,18 +20,16 @@ function isNum(n: number | null | undefined): n is number {
   return typeof n === "number" && Number.isFinite(n);
 }
 function pending(r: Row) {
-  return /pend|queue|working|blocked|review|running|in.?progress|^open$|^new$/i.test(
+  return /pend|queue|working|blocked|review|running|stale|timeout|in.?progress|^open$|^new$/i.test(
     String(r.status).trim()
   );
 }
 function failed(r: Row) {
-  if (pending(r)) return false;
-  if (r.accepted === false) return true;
-  if (r.accepted === true) return false;
-  return /reject|fail|error|cancel/i.test(r.status);
+  // Older snapshots labeled a reviewed rejection "failed" but still supplied the decision.
+  return r.accepted == null && /^(failed|error)$/i.test(r.status);
 }
 function reviewed(r: Row) {
-  return r.accepted !== null && !pending(r);
+  return typeof r.accepted === "boolean" && !pending(r);
 }
 function avg(xs: Array<number | null | undefined>) {
   const v = xs.filter(isNum);
@@ -66,7 +64,8 @@ function CohortCard({ label, rows }: { label: string; rows: Row[] }) {
       <strong>{label}</strong>
       <ul>
         <li>Count {rows.length}</li>
-        <li>Failure {rows.filter(failed).length}</li>
+        <li>Execution failures {rows.filter(failed).length}</li>
+        <li>Rejected in review {rows.filter((r) => reviewed(r) && !r.accepted).length}</li>
         <li>
           Recorded rework or revision {rows.filter(isRework).length} /{" "}
           {rows.filter((r) => isNum(r.corrections) || isNum(r.revisions)).length} known
@@ -74,11 +73,9 @@ function CohortCard({ label, rows }: { label: string; rows: Row[] }) {
         <li>Avg completion {t == null ? "unknown" : `${fmt(t, 1)}s`}</li>
       </ul>
       {rep.length ? (
-        <p>
-          Repeated exact-title failures: {rep.map(([title, n]) => `${title} (${n})`).join("; ")}
-        </p>
+        <p>Repeated execution failures · {rep.map(([title, n]) => `${title} (${n})`).join(", ")}</p>
       ) : (
-        <p className="muted">No repeated exact-title failures.</p>
+        <p className="muted">No repeated execution failures.</p>
       )}
     </article>
   );
@@ -291,6 +288,8 @@ export default function TeamAnalysis({
                     <strong>{name}</strong>
                     <ul>
                       <li>Rows {rows.length}</li>
+                      <li>Execution failures {rows.filter(failed).length}</li>
+                      <li>Rejected in review {rev.length - acc}</li>
                       <li>Avg seconds {sec == null ? "unknown" : fmt(sec, 1)}</li>
                       <li>Avg reported USD {cost == null ? "unknown" : `${fmt(cost, 5)}`}</li>
                       <li>Avg corrections {corr == null ? "unknown" : fmt(corr, 2)}</li>

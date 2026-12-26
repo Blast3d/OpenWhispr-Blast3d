@@ -275,7 +275,7 @@ function resolveAutoSubmitCommand(text) {
   if (!match) return null;
 
   const requested = match[1].trim().replace(/^(the )/, "");
-  const target = AUTO_SUBMIT_TARGETS[requested];
+  const target = Object.hasOwn(AUTO_SUBMIT_TARGETS, requested) ? AUTO_SUBMIT_TARGETS[requested] : null;
   if (!target) return { action: "contact", alias: requested };
   return { action: "target", target, requested };
 }
@@ -1831,7 +1831,32 @@ class IPCHandlers {
   }
 
   setupHandlers() {
+    // Share the existing Escape shortcut. A desktop plan can outlive recording
+    // and its overlay can outlive the plan. Release only after both are idle.
+    let dictationCancel = false;
+    let desktopCancel = false;
+    const hotkeys = this.windowManager.hotkeyManager;
+    const cancel = () => {
+      desktopVoice?.cancel();
+      if (dictationCancel) this.windowManager.mainWindow?.webContents?.send("cancel-hotkey-pressed");
+    };
+    const desktopVoice = process.platform === "win32"
+      ? require("./desktopVoice").createDesktopVoice({
+          changed: () => require("./handsFreeSession").handsFreeSession.changed(),
+          async setActive(active) {
+            desktopCancel = active;
+            if (!active) {
+              if (!dictationCancel) hotkeys.unregisterSlot("cancel");
+              return true;
+            }
+            if (hotkeys.getSlotHotkey("cancel") === "Escape") return true;
+            return (await hotkeys.registerSlot("cancel", "Escape", cancel)).success;
+          },
+        })
+      : null;
+    if (desktopVoice) app.on("will-quit", () => desktopVoice.destroy());
     require("./handsFreeIpc").registerHandsFreeIpc({
+      desktopVoice,
       ipcMain,
       windowManager: this.windowManager,
       broadcast: broadcastToWindows,
@@ -1978,7 +2003,7 @@ class IPCHandlers {
       if (
         !win || win.isDestroyed() || event.sender !== win.webContents ||
         !event.senderFrame || event.senderFrame !== win.webContents.mainFrame ||
-        !["tasks", "brain", "orchestrator"].includes(id)
+        !["tasks", "brain", "orchestrator", "skills-video", "skills-modeling", "skills-engineering"].includes(id)
       ) return false;
       try {
         await shell.openExternal(`vscode://local-openwhispr.openwhispr-voice-visualizer/workspace/${id}`);
@@ -3613,21 +3638,52 @@ class IPCHandlers {
       );
     };
 
+    ipcMain.handle("spotify-command", (event, action) => {
+      if (!isStartupGreetingSender(event, this.windowManager.mainWindow))
+        throw new Error("The dictation window is required.");
+      return require("./spotifyCommand").spotifyCommand(action, app);
+    });
+
     ipcMain.handle("mission-snapshot", (event, options) => {
       if (!isStartupGreetingSender(event, this.windowManager.controlPanelWindow))
         throw new Error("The control panel is required.");
       return require("./missionData").getMissionSnapshot(options);
     });
+    let missionPin;
+    ipcMain.handle("mission-pin", async (event, action) => {
+      if (!isStartupGreetingSender(event, this.windowManager.controlPanelWindow))
+        throw new Error("The control panel is required.");
+      const pin = (missionPin ??= require("./missionPin").createMissionPin({
+        clipboardManager: this.clipboardManager,
+      }));
+      if (action?.type === "list") return pin.list();
+      if (typeof action?.id !== "string" || !action.id || action.id.length > 256)
+        return { success: false, error: "Choose a window first." };
+      if (action.type === "bind") return pin.bind(action.id);
+      if (pin.current()?.id !== action.id)
+        return { success: false, error: "This pin expired. Choose the window again." };
+      if (action.type === "clear") return pin.clear();
+      if (action.type === "focus") return pin.focus(action.id);
+      if (action.type !== "send" || typeof action.text !== "string" || !action.text.trim() ||
+          action.text.length > 20000 || typeof action.pressEnterAfterTargetPaste !== "boolean")
+        return { success: false, error: "Review a valid prompt before sending." };
+      return pin.send(action.id, action.text, {
+        pressEnterAfterTargetPaste: action.pressEnterAfterTargetPaste,
+      });
+    });
+
     ipcMain.handle("mission-command", (event, action) => {
       const { mainWindow, controlPanelWindow } = this.windowManager;
       const fromVoice = isStartupGreetingSender(event, mainWindow);
       const fromPanel = isStartupGreetingSender(event, controlPanelWindow);
       if (!fromVoice && !fromPanel) return false;
-      const allowed = fromVoice ? ["search", "routine", "open", "brief"] : ["speak"];
+      const allowed = fromVoice
+        ? ["search", "routine", "open", "brief", "workflow", "goals", "pin", "draft", "focusPin", "reviewPin", "sendPin"]
+        : ["speak"];
       const target = fromVoice ? controlPanelWindow : mainWindow;
       if (!target || target.isDestroyed() || target.webContents.isDestroyed() ||
           !allowed.includes(action?.type) || typeof action.id !== "string" ||
-          action.id.length > (fromVoice ? 200 : 1600)) return false;
+          action.id.length > (fromVoice ? (action.type === "draft" ? 20000 : 200) : 1600)) return false;
       target.webContents.send("mission-command", { type: action.type, id: action.id });
       return true;
     });
@@ -5511,15 +5567,15 @@ class IPCHandlers {
     });
 
     ipcMain.handle("register-cancel-hotkey", async (event, key) => {
-      const hotkeyManager = this.windowManager.hotkeyManager;
-      const mainWindow = this.windowManager.mainWindow;
-      return hotkeyManager.registerSlot("cancel", key, () => {
-        mainWindow?.webContents?.send("cancel-hotkey-pressed");
-      });
+      dictationCancel = true;
+      if (desktopCancel && hotkeys.getSlotHotkey("cancel") === "Escape")
+        return { success: true, hotkey: "Escape" };
+      return hotkeys.registerSlot("cancel", key, cancel);
     });
 
     ipcMain.handle("unregister-cancel-hotkey", async () => {
-      this.windowManager.hotkeyManager.unregisterSlot("cancel");
+      dictationCancel = false;
+      if (!desktopCancel) hotkeys.unregisterSlot("cancel");
       return { success: true };
     });
 

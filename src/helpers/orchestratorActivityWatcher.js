@@ -23,6 +23,41 @@ function runLabel(record) {
   return id.replace(/-\d{8}T\d{6}Z-[a-f\d]{8}$/, "").replace(/[-_]+/g, " ");
 }
 
+// Match helper_team.py's stage contract without accessing a path from a task.
+// Only a child result and its team's synthesis can take part in a handoff.
+function helperTeam(raw, record) {
+  const output = raw.requested_output;
+  const { run_path: run, run_id: id } = record;
+  if (typeof output !== "string" || !runLabel(record) || path.resolve(run) !== run) return;
+  const binding = raw.orchestration_startup;
+  if (binding.run_id !== undefined && binding.run_id !== id) return;
+  const team = path.basename(path.dirname(output));
+  const stage = path.basename(output, ".json");
+  if (
+    !/^[a-zA-Z0-9][\w-]{0,47}$/.test(team) ||
+    !/^(?:synthesis|child-[a-zA-Z0-9][\w-]{0,47})$/.test(stage) ||
+    output !== path.join(run, "helper-teams", team, stage + ".json")
+  )
+    return;
+  const digest = (value) => createHash("sha256").update(value).digest("hex").slice(0, 32);
+  if (raw.assignment_id !== "team-" + digest(`${id}/${team}/${stage}`)) return;
+  const scope = [run, team];
+  if (binding.coordinator !== undefined) {
+    const { owner, session, generation } = binding.coordinator || {};
+    if (
+      typeof owner !== "string" || !owner.trim() ||
+      typeof session !== "string" || !session.trim() ||
+      !Number.isSafeInteger(generation) || generation < 1
+    )
+      return;
+    scope.push(owner, session, generation);
+  }
+  return {
+    teamId: digest(JSON.stringify(scope)),
+    teamRole: stage === "synthesis" ? "synthesis" : "child",
+  };
+}
+
 class OrchestratorActivityWatcher {
   constructor(options = {}) {
     this.fs = options.fs || fs;
@@ -147,6 +182,7 @@ class OrchestratorActivityWatcher {
           execution_requested: raw.orchestration_context?.execution_requested,
         },
       };
+      if (record) record.team = helperTeam(raw, record);
       cached = { signature, record };
       this.records.delete(id);
       this.records.set(id, cached);
@@ -204,6 +240,7 @@ class OrchestratorActivityWatcher {
     this.artifacts.set(id, artifactSignature);
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(projected.entries.map(({ timestamp: _time, ...entry }) => entry)))
+      .update(JSON.stringify(record.team || null))
       .digest("hex");
     const restored = baseline || (!previous && created < this.startedAt);
     const answerFingerprint = createHash("sha256").update(answer).digest("hex");
@@ -226,6 +263,7 @@ class OrchestratorActivityWatcher {
     projected.lifecycle = {
       id,
       provider: record.worker,
+      ...record.team,
       status,
       startedAt: new Date(started).toISOString(),
       updatedAt,

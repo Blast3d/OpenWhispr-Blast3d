@@ -1,7 +1,8 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { PROMPTS_BY_LOCALE } from "./locales/prompts";
-import { TRANSLATIONS_BY_LOCALE } from "./locales/translations";
+import { translationBackend } from "./locales/translations";
+import english from "./locales/en/translation.json";
 
 export const SUPPORTED_UI_LANGUAGES = [
   "en",
@@ -48,52 +49,17 @@ export function normalizeUiLanguage(language: string | null | undefined): UiLang
   return "en";
 }
 
-const resources = {
-  en: {
-    translation: TRANSLATIONS_BY_LOCALE.en,
-    prompts: PROMPTS_BY_LOCALE.en,
-  },
-  ar: {
-    translation: TRANSLATIONS_BY_LOCALE.ar,
-    prompts: PROMPTS_BY_LOCALE.ar,
-  },
-  es: {
-    translation: TRANSLATIONS_BY_LOCALE.es,
-    prompts: PROMPTS_BY_LOCALE.es,
-  },
-  fr: {
-    translation: TRANSLATIONS_BY_LOCALE.fr,
-    prompts: PROMPTS_BY_LOCALE.fr,
-  },
-  de: {
-    translation: TRANSLATIONS_BY_LOCALE.de,
-    prompts: PROMPTS_BY_LOCALE.de,
-  },
-  pt: {
-    translation: TRANSLATIONS_BY_LOCALE.pt,
-    prompts: PROMPTS_BY_LOCALE.pt,
-  },
-  it: {
-    translation: TRANSLATIONS_BY_LOCALE.it,
-    prompts: PROMPTS_BY_LOCALE.it,
-  },
-  ru: {
-    translation: TRANSLATIONS_BY_LOCALE.ru,
-    prompts: PROMPTS_BY_LOCALE.ru,
-  },
-  ja: {
-    translation: TRANSLATIONS_BY_LOCALE.ja,
-    prompts: PROMPTS_BY_LOCALE.ja,
-  },
-  "zh-CN": {
-    translation: TRANSLATIONS_BY_LOCALE["zh-CN"],
-    prompts: PROMPTS_BY_LOCALE["zh-CN"],
-  },
-  "zh-TW": {
-    translation: TRANSLATIONS_BY_LOCALE["zh-TW"],
-    prompts: PROMPTS_BY_LOCALE["zh-TW"],
-  },
-} as const;
+// Prompt templates are used synchronously by the dictation pipeline. Only
+// secondary UI translations should wait for a language selection.
+const resources = Object.fromEntries(
+  SUPPORTED_UI_LANGUAGES.map((locale) => [
+    locale,
+    {
+      prompts: PROMPTS_BY_LOCALE[locale],
+      ...(locale === "en" ? { translation: english } : {}),
+    },
+  ])
+);
 
 const browserLanguage =
   typeof navigator !== "undefined" ? navigator.language || navigator.languages?.[0] : undefined;
@@ -103,7 +69,9 @@ const storageLanguage =
 
 const initialLanguage = normalizeUiLanguage(storageLanguage || browserLanguage || "en");
 
-void i18n.use(initReactI18next).init({
+export const i18nReady = i18n.use(translationBackend).use(initReactI18next).init({
+  partialBundledLanguages: true,
+  supportedLngs: [...SUPPORTED_UI_LANGUAGES],
   resources,
   lng: initialLanguage,
   fallbackLng: "en",

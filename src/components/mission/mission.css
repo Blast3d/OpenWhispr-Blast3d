@@ -22,6 +22,33 @@
   box-sizing: border-box;
   min-width: 0;
 }
+.mc-with-controls {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-bottom: 8px;
+}
+.mc-with-controls > * {
+  flex: none;
+}
+.mc-with-controls .mc-controls-host {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 210px;
+}
+.mc-controls-host > div {
+  position: absolute;
+  inset: 0;
+}
+.mc-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.mc-tools select {
+  flex: 0 1 210px;
+}
 .mc :is(button, select) {
   cursor: pointer;
 }
@@ -151,6 +178,28 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   align-items: start;
+}
+.mc-prompts {
+  margin-bottom: 12px;
+}
+.mc-prompts textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.5;
+}
+.mc-prompt-text {
+  white-space: pre-wrap;
+  max-height: 14rem;
+  overflow: auto;
+}
+.mc-prompt-review {
+  padding: 14px;
+  border-left: 3px solid var(--mc-accent);
+  background: var(--mc-surface);
+}
+.mc-with-controls .mc-prompts {
+  max-height: 20%;
+  overflow: auto;
 }
 .mc-inside {
   padding: 15px 17px;

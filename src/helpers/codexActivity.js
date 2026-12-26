@@ -218,7 +218,7 @@ class CodexActivity extends EventEmitter {
     if (!text) return false;
     const key = `${sessionId}:${record.id}`;
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify([text, record.kind, record.status]))
+      .update(JSON.stringify([text, record.kind, record.status, worker?.teamId, worker?.teamRole]))
       .digest("hex");
     if (this.workerSeen.get(key) === fingerprint) return false;
     this.workerSeen.delete(key);

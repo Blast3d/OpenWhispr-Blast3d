@@ -3,7 +3,9 @@
 
   const vscode = acquireVsCodeApi();
   const stage = document.getElementById("stage");
-  const surface = document.getElementById("surface");
+  const jpeg = document.getElementById("surface");
+  const pixels = document.getElementById("pixels");
+  let surface = jpeg;
   const statusEl = document.getElementById("status");
   const sizing = document.getElementById("sizing");
   if (!stage || !surface || !statusEl) {
@@ -127,9 +129,72 @@
 
   // ---- frames and layout ------------------------------------------------------
 
+  function createPainter(canvas, finished) {
+    const ctx = canvas.getContext("2d", { alpha: false });
+    let version = 0,
+      shown = null;
+    function reset() {
+      version++;
+      shown = null;
+    }
+    async function paint(packet) {
+      const current = ++version;
+      const { id, base, pixelWidth: w, pixelHeight: h, patches } = packet;
+      try {
+        if (
+          !id ||
+          !packet.instance ||
+          !positive(packet.width) ||
+          !positive(packet.height) ||
+          ![w, h].every((n) => Number.isInteger(n) && n > 0 && n <= 16384) ||
+          w * h > 16777216 ||
+          !patches.length ||
+          patches.length > 8 ||
+          (base === null
+            ? patches.length !== 1
+            : !shown || base !== shown || w !== canvas.width || h !== canvas.height)
+        ) {
+          throw Error("Missing base or invalid panel size");
+        }
+        const images = await Promise.all(
+          patches.map(async ({ x, y, data }) => {
+            if (![x, y].every((n) => Number.isInteger(n) && n >= 0) || typeof data !== "string")
+              throw Error("Invalid patch");
+            const img = new Image();
+            img.src = "data:image/png;base64," + data;
+            await img.decode();
+            if (
+              x + img.naturalWidth > w ||
+              y + img.naturalHeight > h ||
+              (base === null && (img.naturalWidth !== w || img.naturalHeight !== h))
+            )
+              throw Error("Patch out of bounds");
+            return { x, y, img };
+          })
+        );
+        if (version !== current) return;
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        for (const { x, y, img } of images) ctx.drawImage(img, x, y);
+        shown = id;
+      } catch {
+        if (version === current) finished(packet, false);
+        return;
+      }
+      finished(packet, true);
+    }
+    return { paint, reset };
+  }
+
+  const painter = createPainter(pixels, (frame, ok) => {
+    if (ok) showFrame(frame, pixels);
+    vscode.postMessage({ type: "painted", id: frame.id, ok });
+  });
+
   function onFrame(msg) {
     if (typeof msg.instance !== "string" || msg.instance === "") return;
     if (typeof msg.data !== "string" || !BASE64.test(msg.data)) return;
+    painter.reset();
     pendingFrame = {
       generation,
       url: "data:image/jpeg;base64," + msg.data,
@@ -163,7 +228,13 @@
   }
 
   function showFrame(frame, img) {
-    if (generation !== frame.generation) return;
+    if (frame.generation !== generation) return;
+    const next = img === pixels ? pixels : jpeg;
+    const switched = next !== surface;
+    if (switched) {
+      surface.hidden = true;
+      surface = next;
+    }
     if (frame.instance !== instance) {
       releaseAll(); // the old instance still gets ups for anything held
       instance = frame.instance;
@@ -174,11 +245,11 @@
     const resized = width !== frameW || height !== frameH;
     frameW = width;
     frameH = height;
-    if (resized) {
+    if (resized || switched) {
       surface.style.setProperty("--ratio", String(width / height));
       surface.style.setProperty("--native-width", width + "px");
     }
-    surface.src = frame.url;
+    if (surface === jpeg) surface.src = frame.url;
     surface.hidden = false;
     setStatus("");
     if (resized) centerFill();
@@ -472,8 +543,13 @@
     const msg = ev.data;
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "frame") onFrame(msg);
-    else if (msg.type === "status") {
+    else if (msg.type === "patches") {
       generation++;
+      pendingFrame = null;
+      painter.paint({ ...msg, generation });
+    } else if (msg.type === "status") {
+      generation++;
+      painter.reset();
       pendingFrame = null;
       instance = null;
       releaseAll();
@@ -481,7 +557,8 @@
       statusEl.classList.toggle("retrying", keepFrame);
       if (!keepFrame) {
         surface.hidden = true;
-        surface.removeAttribute("src");
+        jpeg.removeAttribute("src");
+        pixels.width = 0;
       }
       setStatus(msg.message);
     }

@@ -8,6 +8,73 @@ $stage = 'validate_identity'
 # implements ReadLineAsync synchronously, so Wait(timeout) on it never expires.
 $script:stdin = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false))
 
+# The built-in Away profile sends Piper to the first Voicemeeter virtual input.
+# This checks the local B/B1 assignment only. It cannot verify Discord's mic.
+function Invoke-AwayAudioSession([Type]$Native) {
+  $login = -1
+  $result = 'unknown'
+  try {
+    $login = $Native::VBVMR_Login()
+    if ($login -eq 1) { $result = 'mixer_stopped' }
+    elseif ($login -eq 0) {
+      Start-Sleep -Milliseconds 200
+      if ($Native::VBVMR_IsParametersDirty() -lt 0) { throw 'Mixer not ready' }
+      $type = 0
+      if ($Native::VBVMR_GetVoicemeeterType([ref]$type) -ne 0 -or $type -notin 1,2,3) {
+        throw 'Unknown mixer'
+      }
+      # Standard, Banana, Potato have different hardware strip and bus counts.
+      $strip = @(2,3,5)[$type - 1]
+      $bus = @(1,3,5)[$type - 1]
+      $values = @{}
+      foreach ($name in "Strip[$strip].Mute", "Strip[$strip].B1", "Bus[$bus].Mute") {
+        [float]$value = -1
+        if ($Native::VBVMR_GetParameterFloat($name, [ref]$value) -ne 0 -or ($value -ne 0 -and $value -ne 1)) {
+          throw 'Mixer reading unavailable'
+        }
+        $values[$name] = $value
+      }
+      if ($values["Strip[$strip].Mute"] -eq 1) { $result = 'input_muted' }
+      elseif ($values["Strip[$strip].B1"] -eq 0) { $result = 'return_off' }
+      elseif ($values["Bus[$bus].Mute"] -eq 1) { $result = 'return_muted' }
+      else { $result = 'ready' }
+    }
+  } catch { $result = 'unknown' }
+  finally {
+    if ($login -ge 0) {
+      try { if ($Native::VBVMR_Logout() -lt 0) { $result = 'unknown' } }
+      catch { $result = 'unknown' }
+    }
+  }
+  return $result
+}
+
+function Get-AwayAudioReturn {
+  try {
+    if (-not [Environment]::Is64BitProcess) { return 'unknown' }
+    # No caller-selected DLLs, PATH lookup, mixer startup or setting changes.
+    $path = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+    if (-not [IO.Path]::IsPathRooted($path)) { return 'unknown' }
+    foreach ($part in 'VB','Voicemeeter','VoicemeeterRemote64.dll') {
+      $path = [IO.Path]::Combine($path, $part)
+      if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { return 'unknown' }
+    }
+    if (-not [IO.File]::Exists($path)) { return 'unknown' }
+    Add-Type -TypeDefinition @"
+using System.Runtime.InteropServices;
+public static class AwayAudioNative {
+  const string Dll = @"$path";
+  [DllImport(Dll)] public static extern int VBVMR_Login();
+  [DllImport(Dll)] public static extern int VBVMR_Logout();
+  [DllImport(Dll)] public static extern int VBVMR_IsParametersDirty();
+  [DllImport(Dll)] public static extern int VBVMR_GetVoicemeeterType(out int type);
+  [DllImport(Dll, CharSet=CharSet.Ansi)] public static extern int VBVMR_GetParameterFloat(string name, out float value);
+}
+"@
+    Invoke-AwayAudioSession ([AwayAudioNative])
+  } catch { 'unknown' }
+}
+
 function InitializeDesktop {
   Add-Type -AssemblyName UIAutomationClient
   Add-Type -AssemblyName UIAutomationTypes
@@ -55,6 +122,31 @@ function Authorize([string]$effect) {
   $script:authorizationExpiresAt = $grant.expiresAt
 }
 function FocusedComposer { return [System.Windows.Automation.AutomationElement]::FocusedElement }
+function WaitForDiscordWindow($previousWindow, $expectedWindow) {
+  # Activation is asynchronous. Allow only the original window to transition
+  # to this DM. An intervening app or an expired grant ends the attempt.
+  do {
+    $current = [NotificationWindow]::GetForegroundWindow()
+    if ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -ge $script:authorizationExpiresAt) { break }
+    if ($current -eq $expectedWindow) { return }
+    if ($current -ne $previousWindow) { break }
+    Start-Sleep -Milliseconds 15
+  } while ($true)
+  throw 'Discord foreground could not be verified'
+}
+function WaitForComposerFocus($expectedRuntime, $expectedWindow) {
+  # Discord can report the previous element for a moment after SetFocus.
+  # Wait only in the same foreground window, before the short draft grant.
+  # Never refocus, retry a key, or wait through a switch to another app.
+  $timer = [System.Diagnostics.Stopwatch]::StartNew()
+  do {
+    if ([NotificationWindow]::GetForegroundWindow() -ne $expectedWindow) { throw 'Discord lost foreground' }
+    $focused = FocusedComposer
+    if ($null -ne $focused -and ($focused.GetRuntimeId() -join '.') -eq $expectedRuntime) { return }
+    Start-Sleep -Milliseconds 20
+  } while ($timer.ElapsedMilliseconds -lt 350)
+  throw 'Discord composer focus was not verified'
+}
 function AssertComposerInput($edit, $expectedRuntime, $expectedWindow) {
   foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
     if (([NotificationWindow]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { throw 'Physical modifier held; draft preserved unsent' }
@@ -108,7 +200,21 @@ function SetDraftClipboard([string]$text) {
   return [NotificationWindow]::GetClipboardSequenceNumber()
 }
 function ConfirmDraftClipboard([string]$text, [uint32]$sequence) {
-  if ([NotificationWindow]::GetClipboardSequenceNumber() -ne $sequence -or [System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::UnicodeText) -cne $text) { throw 'Clipboard changed; draft preserved unsent' }
+  # Only retry the read when Windows reports CLIPBRD_E_CANT_OPEN.
+  # Any other error, different text or a new copy cancels the operation.
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    if ([NotificationWindow]::GetClipboardSequenceNumber() -ne $sequence) { throw 'Clipboard changed; draft preserved unsent' }
+    try {
+      $actual = [System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::UnicodeText)
+    } catch {
+      if ($_.Exception.GetBaseException().HResult -ne -2147221040 -or $attempt -eq 3 -or
+          [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 15 -ge $script:authorizationExpiresAt) { throw }
+      Start-Sleep -Milliseconds 15
+      continue
+    }
+    if ([NotificationWindow]::GetClipboardSequenceNumber() -ne $sequence -or -not (DraftMatches $actual $text)) { throw 'Clipboard changed; draft preserved unsent' }
+    return
+  }
 }
 function RestoreDraftClipboard($original, [uint32]$sequence) {
   if ([NotificationWindow]::GetClipboardSequenceNumber() -ne $sequence) { return }
@@ -129,9 +235,11 @@ function PasteVerifiedDraft($edit, $value, [string]$text, $runtime, $hwnd) {
     AssertComposerInput $edit $runtime $hwnd
     if ($value.Current.IsReadOnly -or -not (EmptyComposer $value.Current.Value)) { throw 'Composer changed; draft preserved unsent' }
     ConfirmOriginalClipboard $original
-    $script:stage = 'paste_draft'
+    $script:stage = 'set_draft'
     $ownedSequence = SetDraftClipboard $text
     ConfirmDraftClipboard $text $ownedSequence
+    $script:stage = 'paste_draft'
+    if ($value.Current.IsReadOnly -or -not (EmptyComposer $value.Current.Value)) { throw 'Composer changed; draft preserved unsent' }
     AssertComposerInput $edit $runtime $hwnd
     SendDraftPaste
     $script:stage = 'verify_draft'
@@ -266,11 +374,18 @@ function ClassifyCall($observation) {
   if ($observation.connectedCount -ne 1) { return @{status='unknown'; reason='connection_unverified'} }
   $state = @{status='unknown'; token=$observation.token}
   if ($observation.voiceTargetCount -ne 1) { $state.reason='voice_target_mismatch'; return $state }
+  # A recipient card appears while the phone is still ringing. A verified
+  # card authorizes waiting for "hello", never speech on its own.
+  $hasPeer = $observation.participantCount -eq 2 -and $observation.peerCount -eq 1 -and $observation.namedParticipantCount -eq 2
+  $alone = $observation.participantCount -eq 1 -and $observation.namedParticipantCount -eq 1 -and $observation.peerCount -eq 0
+  if ($observation.regionCount -eq 1 -and -not $observation.hiddenParticipant -and ($hasPeer -or $alone)) {
+    $state.canLeave = $true
+  }
   if ($observation.waitingCount -gt 0) { $state.status='ringing'; $state.reason='remote_ringing'; return $state }
   if ($observation.regionCount -ne 1) { $state.reason='participant_region_unavailable'; return $state }
   if ($observation.deafenedPeerCount -gt 0) { $state.status='unavailable'; $state.reason='remote_deafened'; return $state }
-  if ($observation.participantCount -eq 2 -and $observation.peerCount -eq 1 -and $observation.namedParticipantCount -eq 2) {
-    $state.status='answered'; $state.reason='remote_participant_verified'; return $state
+  if ($hasPeer) {
+    $state.status='present'; $state.reason='peer_tile_visible'; return $state
   }
   $state.reason='remote_participant_unverified'
   return $state
@@ -299,9 +414,15 @@ function CallState {
   # Collect each voice region once, sharing it between row and ringing checks.
   $rows = [System.Collections.Generic.List[object]]::new()
   $waitingCount = 0
+  $hiddenParticipant = $false
   foreach ($region in $script:callIndex.regions) {
     foreach ($element in (Elements $region)) {
-      if (-not (Visible $element)) { continue }
+      if (-not (Visible $element)) {
+        if ($element.Cached.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and $element.Cached.ClassName -match '(^|\s)participant_') {
+          $hiddenParticipant = $true
+        }
+        continue
+      }
       if ($element.Cached.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and $element.Cached.ClassName -match '(^|\s)participant_') {
         $rows.Add($element)
       }
@@ -338,15 +459,56 @@ function CallState {
   $ringControls = @(Buttons 'Stop Ringing')
   # Bind polls to the local connection, which survives remote presence changes.
   # A presence badge's runtime ID changes as the recipient answers.
-  $token = if ($connected.Count -eq 1) { $connected[0].GetRuntimeId() -join '.' } else { $null }
+  $token = if ($connected.Count -eq 1) {
+    (@($startup.processId, $startup.handle) + $connected[0].GetRuntimeId()) -join '.'
+  } else { $null }
   return ClassifyCall @{
     startCount=@(Buttons 'Start Voice Call').Count; joinCount=@(Buttons 'Join Call').Count
     disconnectCount=@(Buttons 'Disconnect').Count; connectedCount=$connected.Count
     voiceTargetCount=$voiceTargetCount; regionCount=$script:callIndex.regions.Count
     waitingCount=($waitingCount + $ringControls.Count)
-    participantCount=$rows.Count; namedParticipantCount=$names.Count
+    participantCount=$rows.Count; namedParticipantCount=$names.Count; hiddenParticipant=$hiddenParticipant
     peerCount=$peers.Count; token=$token; deafenedPeerCount=$deafenedPeers.Count
   }
+}
+
+function LeaveOwnedConnection {
+  # The caller only supplies this transient token for a dial it initiated.
+  # CallState refreshes both the pinned account and exact approved DM.
+  $expected = $payload.token
+  if ($expected -isnot [string] -or $expected -cnotmatch '^\d+\.-?\d+(?:\.-?\d+)+$' -or
+      [string]::IsNullOrWhiteSpace($payload.senderDisplayName)) { return @{status='blocked'} }
+  $state = CallState
+  if ($state.status -eq 'idle') { return @{status='already_ended'} }
+  if ($state.token -cne $expected -or $state.canLeave -ne $true) { return @{status='blocked'} }
+  # Discord can show two Disconnect buttons. Only the single one in the
+  # verified account's voice panel belongs to this connection.
+  $panel = @(AccountElements)
+  $disconnect = @($panel | Where-Object {
+    (Visible $_) -and $_.Cached.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Cached.Name -ceq 'Disconnect'
+  })
+  $connected = @($panel | Where-Object {
+    (Visible $_) -and $_.Cached.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Cached.Name -ceq 'Voice Details Voice Connected'
+  })
+  if ($disconnect.Count -ne 1 -or $connected.Count -ne 1) { return @{status='blocked'} }
+  $button = $disconnect[0]
+  $invoke = $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+  Authorize 'finish_call'
+  $current = (@($startup.processId, $startup.handle) + $connected[0].GetRuntimeId()) -join '.'
+  if ($current -cne $expected -or $connected[0].Current.Name -cne 'Voice Details Voice Connected' -or
+      $button.Current.Name -cne 'Disconnect' -or -not $button.Current.IsEnabled -or $button.Current.IsOffscreen) {
+    return @{status='blocked'}
+  }
+  if ($script:authorizationExpiresAt -lt [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) { return @{status='blocked'} }
+  $invoke.Invoke()
+  # Never repeat a click. Confirm we left, even if the peer is still in the DM.
+  for ($i=0; $i -lt 5; $i++) {
+    Start-Sleep -Milliseconds 160
+    $after = CallState
+    if ($after.status -eq 'idle' -and $after.reason -eq 'no_local_call') { return @{status='disconnected'} }
+    if ($after.token -and $after.token -cne $expected) { break }
+  }
+  return @{status='unverified'}
 }
 
 function ObserverOptions($value) {
@@ -458,6 +620,10 @@ function ObserveLoop($startup, [string]$operationId, [int]$idleTimeoutMs, [int]$
 
 try {
   $payload = $script:stdin.ReadLine() | ConvertFrom-Json
+  if ($payload.action -ceq 'audio') {
+    Result @{audio=(Get-AwayAudioReturn)}
+    exit 0
+  }
   if ([string]$payload.contact.channelId -notmatch '^\d{17,20}$' -or [string]$payload.contact.userId -notmatch '^\d{17,20}$') { throw 'Invalid contact identity' }
   if ([string]::IsNullOrWhiteSpace([string]$payload.contact.displayName)) { throw 'Missing contact display name' }
   $observerOptions = $null
@@ -482,11 +648,12 @@ try {
       exit $observerExit
     }
     'status' { Result (CallState); break }
+    'finish' { Result (LeaveOwnedConnection); break }
     'call' {
       $state = CallState
-      if ($state.status -eq 'answered') { Result $state; break }
-      # Never replace another ongoing voice call.
-      if ((Buttons 'Disconnect').Count -gt 0) { Result @{status='unavailable'}; break }
+      # Never adopt, interrupt or disconnect a pre-existing voice call.
+      if ($state.status -ne 'idle' -or $state.reason -ne 'no_local_call' -or
+          (Buttons 'Disconnect').Count -gt 0) { Result @{status='unavailable';reason='existing_or_unknown_call'}; break }
       $buttons = Buttons 'Start Voice Call'
       if ($buttons.Count -ne 1) { Result @{status='unavailable'}; break }
       Authorize 'prepare_call'
@@ -505,18 +672,21 @@ try {
       $value = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
       $stage = 'check_draft'
       if ($value.Current.IsReadOnly -or -not (EmptyComposer $value.Current.Value)) { throw 'Composer is read-only or contains an existing draft' }
+      $previousWindow = [NotificationWindow]::GetForegroundWindow()
       Authorize 'prepare_send'
       $stage = 'focus_composer'
-      if ([NotificationWindow]::IsIconic($hwnd)) { [void][NotificationWindow]::ShowWindowAsync($hwnd, 9) }
-      [Microsoft.VisualBasic.Interaction]::AppActivate($windows[0].Id)
-      [void][NotificationWindow]::SetForegroundWindow($hwnd)
-      Start-Sleep -Milliseconds 100
+      if ($previousWindow -ne $hwnd) {
+        if ([NotificationWindow]::GetForegroundWindow() -ne $previousWindow) { throw 'Active window changed' }
+        if ([NotificationWindow]::IsIconic($hwnd)) { [void][NotificationWindow]::ShowWindowAsync($hwnd, 9) }
+        [Microsoft.VisualBasic.Interaction]::AppActivate($windows[0].Id)
+        [void][NotificationWindow]::SetForegroundWindow($hwnd)
+      }
+      $stage = 'verify_foreground'
+      WaitForDiscordWindow $previousWindow $hwnd
       $stage = 'focus_edit'
       $edit.SetFocus()
-      Start-Sleep -Milliseconds 50
-      $stage = 'verify_foreground'
-      if ([NotificationWindow]::GetForegroundWindow() -ne $hwnd) { throw 'Discord foreground could not be verified' }
       $runtime = $edit.GetRuntimeId() -join '.'
+      WaitForComposerFocus $runtime $hwnd
       PasteVerifiedDraft $edit $value $text $runtime $hwnd
       SubmitVerifiedMessage $edit $value $text $runtime $hwnd
       $deadline = [DateTime]::UtcNow.AddSeconds(4)

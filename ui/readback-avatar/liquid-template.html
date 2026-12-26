@@ -26,6 +26,37 @@
   body:has(#status[data-state="idle"]) .hud.bottom{display:none;}
   .rail{position:fixed;z-index:5;right:18px;bottom:66px;width:min(320px,calc(100vw - 36px));max-height:calc(100dvh - 90px);overflow-y:auto;display:grid;grid-template-columns:1fr;gap:12px;padding:12px;border:1px solid var(--rule);border-radius:14px;background:rgba(5,12,18,.96);box-shadow:0 10px 48px #0009;}
   .rail[hidden]{display:none!important;}
+  .rail{grid-template-columns:minmax(0,1fr);scrollbar-width:thin;scrollbar-color:#6383a1 transparent;}
+  @media(max-width:1150px), (max-height:850px){
+    .rail{max-height:calc(100dvh - 136px);}
+  }
+  @media(max-width:530px) and (min-height:475px){
+    .rail{bottom:112px;max-height:calc(100dvh - 182px);}
+  }
+  @media(max-width:640px){
+    body:has(#controlsPanel:not([hidden])) #workerList{visibility:hidden;}
+  }
+  .wt-panel{--wt-line:#92cebc3d;--wt-accent:#86d8bd;min-width:0;padding:3px 4px 10px;display:grid;
+    grid-template-columns:minmax(0,1fr);gap:7px;color:#c2ebdd;border-bottom:1px solid var(--wt-line);}
+  .wt-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .wt-head h2{margin:0;font-size:13px;font-weight:600;letter-spacing:.02em;color:#ddf6ef;}
+  .wt-reset{min-height:26px;padding:2px 9px;border:1px solid var(--wt-line);border-radius:6px;
+    background:transparent;color:#a8d8ca;font:inherit;font-size:12px;cursor:pointer;}
+  .wt-reset:hover{color:#dcfff4;border-color:var(--wt-accent);background:#86d8bd1f;}
+  .wt-stage{position:sticky;top:0;z-index:2;border-radius:9px;overflow:hidden;
+    background:radial-gradient(ellipse at 50% 100%,#10242d,#050b12 80%);box-shadow:0 0 0 1px var(--wt-line);}
+  .wt-canvas{display:block;width:100%;height:clamp(84px,20dvh,140px);}
+  .wt-controls{margin:0;padding:0;border:0;min-width:0;display:grid;gap:4px;}
+  .wt-row{display:grid;grid-template-columns:70px minmax(0,1fr) 42px;align-items:center;gap:8px;scroll-margin-top:155px;}
+  .wt-row label{font-size:12px;color:#b4d6d2;}
+  .wt-row output{text-align:right;font:11px 'JetBrains Mono',Consolas,monospace;color:#c2ebdd;}
+  .wt-row input[type=range]{min-width:0;height:26px;cursor:pointer;accent-color:var(--wt-accent);}
+  .wt-reset:focus-visible,.wt-row input:focus-visible{outline:2px solid #aef0d9;outline-offset:2px;border-radius:4px;}
+  @media(max-height:480px){
+    .wt-controls,.wt-panel{gap:2px;}
+    .wt-canvas{height:clamp(58px,18dvh,84px);}
+    .wt-row{scroll-margin-top:100px;}
+  }
   #spotifyControl[hidden],#spotifyControl:has(#spotify:not(:checked)) .music-style{display:none;}
   .music-style{display:grid;gap:7px;margin-top:10px;font-size:12px;color:var(--muted);}
   .music-style select{width:100%;border:1px solid var(--rule);border-radius:8px;color:var(--accent);background:#08141d;font:inherit;padding:9px 10px;}
@@ -230,6 +261,37 @@
     </section>
     </div>
     <aside class="rail" id="controlsPanel" aria-label="Visualizer controls" hidden>
+      <section class="wt-panel" aria-labelledby="wtTitle">
+        <div class="wt-head">
+          <h2 id="wtTitle">Workers</h2>
+          <button class="wt-reset" id="workerReset" type="button" aria-label="Reset worker settings">Reset</button>
+        </div>
+        <div class="wt-stage">
+          <canvas class="wt-canvas" id="workerPreview" width="278" height="140" role="img" aria-label="Live worker preview"></canvas>
+        </div>
+        <fieldset class="wt-controls" aria-label="Settings for all workers">
+          <div class="wt-row">
+            <label for="workerSize">Size</label>
+            <input id="workerSize" type="range" min="50" max="150" value="100">
+            <output id="workerSizeOut" for="workerSize">1.00×</output>
+          </div>
+          <div class="wt-row">
+            <label for="workerSpeed">Orbit speed</label>
+            <input id="workerSpeed" type="range" min="15" max="180" value="100">
+            <output id="workerSpeedOut" for="workerSpeed">1.00×</output>
+          </div>
+          <div class="wt-row">
+            <label for="workerLiquid">Fluidity</label>
+            <input id="workerLiquid" type="range" min="20" max="160" value="100">
+            <output id="workerLiquidOut" for="workerLiquid">1.00×</output>
+          </div>
+          <div class="wt-row">
+            <label for="workerFlow">Flow speed</label>
+            <input id="workerFlow" type="range" min="20" max="180" value="100">
+            <output id="workerFlowOut" for="workerFlow">1.00×</output>
+          </div>
+        </fieldset>
+      </section>
       <section class="block"><h2 id="color-h">Color</h2><div class="faces" id="palettes" role="radiogroup" aria-labelledby="color-h"></div></section>
       <section class="block"><h2>Voice</h2><p class="voice">Piper · Original sample clips</p><div class="clips" id="clips"></div><div class="actions"><input id="file" type="file" accept="audio/*,.wav,.mp3"><label class="btn" for="file">Play your own WAV or MP3</label><button class="btn" id="stop" type="button" aria-disabled="true">Stop</button></div><p class="err" id="err" hidden></p></section>
       <section class="block"><h2>Movement</h2>

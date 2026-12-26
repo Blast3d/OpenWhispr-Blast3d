@@ -77,7 +77,9 @@ function missionSummary(data, id, workers) {
     partial: warnings.some((message) => /\btasks?\b/i.test(message)),
     working: tasks?.filter((task) => task.status === "working").length ?? null,
     review: tasks?.filter((task) => task.status === "review").length ?? null,
-    blocked: tasks?.filter((task) => ["blocked", "failed"].includes(task.status)).length ?? null,
+    blocked:
+      tasks?.filter((task) => ["blocked", "failed", "stale", "timeout"].includes(task.status))
+        .length ?? null,
     memories: count(data.brain?.total),
     questions: count(data.questions),
     lowest: lowest && {

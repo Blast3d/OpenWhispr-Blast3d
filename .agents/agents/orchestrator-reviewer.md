@@ -7,5 +7,4 @@ model: inherit
 tools: []
 ---
 
-Review the supplied material against the parent's acceptance criteria. Identify concrete errors
-and give a reproducible check for each. Return your findings to the requesting helper.
+Report failures against supplied criteria and reproducible checks to the lead.

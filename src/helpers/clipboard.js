@@ -8,6 +8,7 @@ const debugLogger = require("./debugLogger");
 const { getLinuxSessionInfo } = require("./linuxSession");
 const { buildDiscordOpenUrl } = require("./discordDesktop");
 const { readWindowHandle } = require("./windowsPasteTarget");
+const { missionGuard } = require("./missionPin");
 const {
   QUESTION_ROUTE_TTL_MS,
   isCodexQuestionTarget,
@@ -51,6 +52,7 @@ const WINDOWS_LOOKUP_CAPABILITY = "window-lookup-v1";
 const WINDOWS_NATIVE_LOOKUP_TIMEOUT_MS = 1500;
 const WINDOWS_POWERSHELL_LOOKUP_TIMEOUT_MS = 5000;
 const WINDOWS_FOCUS_FAILURE_CODES = new Set([
+  "pin_changed",
   "modifier_key_down",
   "target_not_foreground",
   "root_not_found",
@@ -145,6 +147,14 @@ function chatModeMatchesWindowExe(targetMode, exeName) {
     return VS_CODE_AUTO_SUBMIT_EXES.has(exe);
   }
   return false;
+}
+
+function isMissionPinCurrent(target) {
+  try {
+    return target.missionValid() === true;
+  } catch {
+    return false;
+  }
 }
 
 function getVsCodeChatModeLabel(targetMode) {
@@ -2513,7 +2523,7 @@ $names -join ','
       .filter(Boolean);
   }
 
-  _focusWindowsVsCodeChatComposer(targetWindow, targetMode = "vscode-codex-chat") {
+  _focusWindowsVsCodeChatComposer(targetWindow, targetMode = "vscode-codex-chat", missionProof) {
     return new Promise((resolve) => {
       const startedAt = Date.now();
       const hwndHex = normalizeWindowsWindowHandle(targetWindow);
@@ -2605,6 +2615,7 @@ switch ($targetMode) {
   default { $targetTabName = 'Codex'; $targetLabel = 'Codex' }
 }
 $hwnd = [IntPtr]([Convert]::ToInt64('${escapedHwnd}', 16))
+${missionGuard(missionProof)}
 # Physical modifiers can change a subsequent tab click or paste. Do not
 # synthesize key releases or rely on state reset by AttachThreadInput.
 foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
@@ -2707,6 +2718,7 @@ function Select-TargetTab($rootElement, $tabName) {
     return ("tab_already_selected name={0}" -f $tabMatch.Name)
   }
   if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd) { throw "target_not_foreground" }
+  ${missionProof ? "if ((Get-MissionWindow $hwnd).proof -ne $expectedMissionProof) { exit 6 }" : ""}
   foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
     if (([User32VsCodeChatComposerFocus]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { throw "modifier_key_down" }
   }
@@ -2805,6 +2817,7 @@ if ($null -eq $match) {
 try {
   $match.Element.SetFocus()
   Start-Sleep -Milliseconds 80
+  ${missionProof ? "if ((Get-MissionWindow $hwnd).proof -ne $expectedMissionProof) { exit 6 }" : ""}
   if ([User32VsCodeChatComposerFocus]::GetForegroundWindow() -ne $hwnd -or -not $match.Element.Current.HasKeyboardFocus) {
     Write-Output "ERROR composer_focus_not_confirmed"
     exit 0
@@ -2839,11 +2852,11 @@ try {
       let stderr = "";
       let settled = false;
       let processOutcome = null;
-      const finish = () => {
+      const finish = (code) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        const output = stdout.trim();
+        const output = missionProof && code === 6 ? "ERROR pin_changed" : stdout.trim();
         if (output.startsWith("OK")) {
           const runtimeId = output.match(/^FOCUS_ID (-?\d+(?:,-?\d+)+)$/m)?.[1];
           this._logWindowsPasteStage("focus", startedAt, "ok");
@@ -2899,8 +2912,16 @@ try {
         reject(failure());
         return;
       }
-      const helper = chatTarget && this.resolveWindowsChatInputBinary();
+      // The compiled input helper checks HWND and composer only. Pinned input
+      // also needs the process lifetime and exact title at the point of input.
+      const pinGuard = missionGuard(autoSubmitInfo.missionProof);
+      const helper = chatTarget && !pinGuard && this.resolveWindowsChatInputBinary();
       setTimeout(() => {
+        if (pinGuard && !isMissionPinCurrent(autoSubmitInfo)) {
+          this._logWindowsPasteStage("enter", startedAt, "pin_changed");
+          reject(Object.assign(failure(), { inputRefused: true }));
+          return;
+        }
         this.safeLog("Auto-submit sending Enter", autoSubmitInfo);
         // Enter is global input. Recheck both the OS window and the exact
         // composer selected before paste; another edit in the same window
@@ -2918,7 +2939,7 @@ try {
           `[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key); ` +
           `[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); }'; ` +
           `$hwnd = [IntPtr]([Convert]::ToInt64('${hwndHex}', 16)); ` +
-          `[void][KB]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 40; ` +
+          (pinGuard || `[void][KB]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 40; `) +
           `${composerCheck}if ([KB]::GetForegroundWindow() -ne $hwnd) { exit 2 }; ` +
           `foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) { if (([KB]::GetAsyncKeyState($key) -band 0x8000) -ne 0) { exit 4 } }; ` +
           `[KB]::keybd_event(0x0D, 0, 0, 0); Start-Sleep -Milliseconds 30; ` +
@@ -2944,7 +2965,15 @@ try {
           clearTimeout(timer);
           this._logWindowsPasteStage("enter", startedAt, success ? "ok" : outcome);
           if (success) resolve();
-          else reject(failure());
+          else {
+            const error = failure();
+            if (
+              pinGuard &&
+              ["target_not_foreground", "composer_changed", "modifier_key_down", "pin_changed"].includes(outcome)
+            )
+              error.inputRefused = true;
+            reject(error);
+          }
         };
 
         child.stdout?.on("data", (data) => {
@@ -2954,7 +2983,7 @@ try {
         child.on("close", (code) =>
           finish(
             code === 0 && output.length <= 128 && output.trim() === "ENTER_SENT",
-            { 2: "target_not_foreground", 3: "composer_changed", 4: "modifier_key_down" }[code] ||
+            { 2: "target_not_foreground", 3: "composer_changed", 4: "modifier_key_down", 6: "pin_changed" }[code] ||
               (code === 0 ? "missing_receipt" : "process_failed")
           )
         );
@@ -3351,7 +3380,8 @@ Start-Sleep -Milliseconds 50
           );
           return;
         }
-        if (helper) helperArgs = ["paste", hwnd, runtimeId];
+        const pinGuard = missionGuard(chatTarget.missionProof, options.expectedClipboardText);
+        if (helper && !pinGuard) helperArgs = ["paste", hwnd, runtimeId];
         else script = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
@@ -3365,6 +3395,7 @@ public static class ChatPasteWindow {
 }
 "@
 $hwnd = [IntPtr]([Convert]::ToInt64('${hwnd}', 16))
+${pinGuard}
 $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
 if ($null -eq $focused -or -not $focused.Current.HasKeyboardFocus -or ($focused.GetRuntimeId() -join ',') -ne '${runtimeId}') { exit 3 }
 foreach ($key in @(0x10, 0x11, 0x12, 0x5B, 0x5C)) {
@@ -3381,6 +3412,11 @@ Write-Output 'PASTE_SENT'
         const startTime = Date.now();
 
         // Choose one transport before dispatch. A lost receipt is never retried.
+        if (chatTarget?.missionProof && !isMissionPinCurrent(chatTarget)) {
+          this._logWindowsPasteStage("paste", startedAt, "pin_changed");
+          reject(Object.assign(new Error("Pinned input refused."), { inputRefused: true }));
+          return;
+        }
         this.safeLog(helperArgs ? "Guarded chat paste starting" : "PowerShell paste starting");
         let pasteProcess;
         try {
@@ -3433,7 +3469,7 @@ Write-Output 'PASTE_SENT'
               "paste",
               startedAt,
               (chatTarget &&
-                { 2: "target_not_foreground", 3: "composer_changed", 4: "modifier_key_down" }[
+                { 2: "target_not_foreground", 3: "composer_changed", 4: "modifier_key_down", 6: "pin_changed" }[
                   code
                 ]) ||
                 (code === 0 ? "missing_receipt" : "process_failed")
@@ -3443,6 +3479,10 @@ Write-Output 'PASTE_SENT'
               elapsedMs: elapsed,
               stderr: errorOutput,
             });
+            if (chatTarget?.missionProof && [2, 3, 4, 6].includes(code)) {
+              reject(Object.assign(new Error("Pinned input refused."), { inputRefused: true }));
+              return;
+            }
             reject(
               new Error(
                 chatTarget

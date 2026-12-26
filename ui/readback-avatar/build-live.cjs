@@ -8,7 +8,7 @@ for(const asset of ['three.min.js','JetBrainsMono.woff2']) {
 const adapter=fs.readFileSync(path.join(__dirname,'live-audio.js'),'utf8');
 const liveCss=`
   @font-face{font-family:'JetBrains Mono';src:url('./JetBrainsMono.woff2') format('woff2');font-weight:500;font-display:swap;}
-  .rail .block:nth-child(2){display:none;}
+  .rail .block:has(#clips){display:none;}
   #openDashboard{justify-content:center;}
 `;
 let html=fs.readFileSync(path.join(__dirname,'preview.html'),'utf8')

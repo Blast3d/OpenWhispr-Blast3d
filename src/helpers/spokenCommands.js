@@ -1,5 +1,6 @@
 // Spoken-command parser for the hands-free dictation loop.
 // Kept Electron-free so the alias/target patterns can be unit-tested.
+import { matchCommandMistake } from "./commandSuggestions.js";
 
 const SPOKEN_VSCODE_PATTERN = "(?:v\\s*s\\s*code|vs\\s*code|visual\\s+studio\\s+code|vscode|code)";
 // "clot" and "claw" are how the streaming recognizer rendered "Claude" in real
@@ -58,6 +59,7 @@ const SPOKEN_ROUTING_VERB_PATTERN =
 const SPOKEN_TARGET_VERB_PATTERN =
   "(?:" + SPOKEN_ROUTING_VERB_PATTERN + "|send|sent)\\s+(?:the\\s+)?";
 const SPOKEN_TARGET_COMMAND_PATTERN = SPOKEN_TARGET_VERB_PATTERN + SPOKEN_TARGET_PATTERN;
+const SPOKEN_KNOWN_TARGET = new RegExp("^" + SPOKEN_TARGET_VERB_PATTERN + SPOKEN_APP_TARGET_PATTERN + "$", "i");
 // Selected dot names require the deliberate clanker prefix.
 const SPOKEN_BARE_TARGET_COMMAND_PATTERN =
   "(?:" +
@@ -225,6 +227,22 @@ const SPOKEN_CONTACT_SELECTION_AT_END = new RegExp(
 // that must not be sent down the Discord contact path. An explicit
 // `clanker message <name>` can still use any alias.
 const SPOKEN_RESERVED_CONTROL_WORDS = new Set([
+  "give",
+  "clanker",
+  "go",
+  "short",
+  "skip",
+  "search",
+  "run",
+  "catch",
+  "next",
+  "previous",
+  "play",
+  "spotify",
+  "desktop",
+  "desk",
+  "click",
+  "scroll",
   "show",
   "hide",
   "close",
@@ -321,9 +339,10 @@ function normalizeSpokenCommandText(text) {
     .replace(/\s+/g, " ");
 }
 
-function unrecognizedSpokenCommand(commandText) {
+function unrecognizedSpokenCommand(commandText, mistake) {
   return {
     type: "unrecognizedCommand",
+    suggestion: mistake?.suggestion,
     commandText: String(commandText || "").trim(),
     body: "",
     prefixed: true,
@@ -332,10 +351,20 @@ function unrecognizedSpokenCommand(commandText) {
 
 // The recognizer sometimes runs "switch to" into the next word. Spell out the
 // forms it produces so the main process, which splits on "to ", sees them.
+const SPOKEN_COMPOUND_CLAUDE_TARGET = new RegExp(
+  "\\b(?:" + SPOKEN_CLAUDE_WORD_PATTERN + " in " + SPOKEN_VSCODE_PATTERN +
+  "|" + SPOKEN_VSCODE_PATTERN + " " + SPOKEN_CLAUDE_WORD_PATTERN + "(?: code)?)$"
+);
+
 function canonicalSpokenTargetText(normalized) {
   return normalized
     .replace(/^switch totepad\b/, "switch to totepad")
     .replace(/ cogo$/, " relay")
+    .replace(/^(stop|disable|turn off) autosend$/, "$1 auto send")
+    .replace(/ dex terminal$/, " codex terminal")
+    .replace(/ (?:curser|cursors) (agent|chat|composer|ai)$/, " cursor $1")
+    .replace(SPOKEN_COMPOUND_CLAUDE_TARGET, "claude code")
+    .replace(/\bv scode(?= |$)/, "v s code")
     .replace(/\banti[\s-]+gravity\b/, "antigravity")
     .replace(/\b(?:v\s*s\s*code|visual studio code) antigravity$/, "antigravity");
 }
@@ -438,8 +467,7 @@ function classifySpokenCommand(commandText) {
   return null;
 }
 
-function identifyMissionCommand(text) {
-  const command = text.toLowerCase().replace(/[.,:!?]/g, " ").replace(/\s+/g, " ").trim();
+function identifyMissionCommand(command) {
   const nav = {
     "clanker give me the short version": "short",
     "clanker short version": "short",
@@ -455,14 +483,67 @@ function identifyMissionCommand(text) {
     return { type: "brief", id: "" };
   if (command === "clanker open mission control" || command === "clanker open workshop")
     return { type: "open", id: command.endsWith("workshop") ? "Workshop" : "Overview" };
+  const page = /^clanker (?:open|focus) (?:the )?(goals|workflows|prompts|workshop|map|team|overview|briefing|routines|memory|run controls)$/.exec(command);
+  if (page && command !== "clanker open memory")
+    return { type: "open", id: page[1][0].toUpperCase() + page[1].slice(1) };
+  if (/^clanker (?:show|read)(?: me)? (?:the )?(?:unproven|unbacked) goals$/.test(command))
+    return { type: "goals", id: "unproven" };
+  const workflow = /^clanker run workflow (.+)$/.exec(command);
+  if (workflow) return { type: "workflow", id: workflow[1] };
+  const pin = /^clanker pin (?:this |the )?prompt to (?:the )?(.+)$/.exec(command);
+  if (pin) return { type: "pin", id: pin[1] };
+  if (command === "clanker focus pinned window") return { type: "focusPin", id: "" };
+  if (command === "clanker review pinned prompt") return { type: "reviewPin", id: "" };
+  if (command === "clanker send pinned prompt") return { type: "sendPin", id: "" };
   const match = /^clanker (search workspace|run routine)(?: (.*))?$/.exec(command);
   if (match) return { type: match[1] === "run routine" ? "routine" : "search", id: match[2] || "" };
   return null;
 }
 
+const notificationModes = new Map([
+  ["clanker busy", "message"],
+  ["clanker message only", "message"],
+  ["clanker call when done", "call"],
+  ["clanker notifications off", "off"],
+]);
+
+const spotifyActions = new Map([
+  ["clanker what is playing on spotify", "status"],
+  ["clanker what's playing on spotify", "status"],
+  ["clanker resume spotify", "play"],
+  ["clanker play spotify", "play"],
+  ["clanker pause spotify", "pause"],
+  ["clanker next track on spotify", "next"],
+  ["clanker previous track on spotify", "previous"],
+]);
+
+// Reserve the entire utterance, including invalid and unfinished plans. Never
+// reinterpret a desktop target as a recipient, suffix command or paste body.
+function resolveDesktopCommand(text) {
+  const source = String(text || "").trim();
+  // Live headset transcripts misheard only the wake word. Accept exactly
+  // the read-only badge request. Never forward a near match as an action.
+  if (/^(?:clicker|clinker|flanker)[\s,.:;!?-]+desktop[\s,.:;!?-]+show\s+controls[.!?]*$/i.test(source))
+    return { type: "desktop", commandText: "show controls", body: "", prefixed: true };
+  // Local Nemotron repeatedly heard "deskop" in the synthetic voice test.
+  const match = /^clanker[\s,.:;!?-]+(?:desktop|deskop)\b[\s,.:;!?-]*([\s\S]*)$/i.exec(source);
+  return match
+    ? { type: "desktop", commandText: match[1], body: "", prefixed: true }
+    : null;
+}
+
+function isDesktopNearMiss(text) {
+  return /^(?:(?:clicker|clinker|flanker|planker|plank her)[\s,.:;!?-]+(?:desktop|deskop|deskto)|clanker[\s,.:;!?-]+(?:deskto|desktap|destkop|desk\s+top|desktops))\b/i.test(
+    String(text || "").trim()
+  );
+}
+
 function resolveSpokenTranscriptCommand(text, settings = {}) {
   const source = String(text || "").trim();
   if (!source) return null;
+  const desktop = resolveDesktopCommand(source);
+  if (desktop) return desktop;
+  if (isDesktopNearMiss(source)) return unrecognizedSpokenCommand("desktop");
 
   // Only a complete help request opens the list. A streaming preview may still grow.
   const help = /^clanker(?:\s*[,.:;!?-]\s*|\s+)(show|hide|close)\s+commands[.!?]*$/i.exec(source);
@@ -471,17 +552,43 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
       commandText: source, body: "", prefixed: true };
   }
 
-  const mission = identifyMissionCommand(source);
+  const phrase = source.toLowerCase().replace(/[.,:;!?]/g, " ").replace(/\s+/g, " ").trim();
+  const control = { commandText: source, body: "", prefixed: true };
+  const question = /^clanker (start|stop) (questions|question focus)$/.exec(phrase);
+  if (question) {
+    return {
+      ...control,
+      type: "questionControl",
+      enabled: question[1] === "start",
+      focusOnly: question[2] === "question focus",
+    };
+  }
+  if (notificationModes.has(phrase)) {
+    return { ...control, type: "notificationMode", mode: notificationModes.get(phrase) };
+  }
+  if (spotifyActions.has(phrase)) {
+    return { ...control, type: "spotify", action: spotifyActions.get(phrase) };
+  }
+
+  // Keep exact case and punctuation in explicitly dictated prompt text.
+  const draft = /^clanker[,:.\s]+draft\s+prompt\b[,:\s]*([\s\S]*)$/i.exec(source);
+  const mission = draft ? { type: "draft", id: draft[1].trim() } : identifyMissionCommand(phrase);
   if (mission) return { type: "mission", mission, commandText: source, body: "", prefixed: true };
 
   // Wait for the complete utterance so "clanker open task manager" cannot
   // navigate away while the speaker is still dictating.
   const dashboard = source.match(
-    /^clanker(?:\s*[:;,.-]\s*|\s+)open\s+(tasks?|memory|brain|orchestrator)[.!?]*$/i
+    /^clanker(?:\s*[:;,.-]\s*|\s+)open\s+(tasks?|memory|brain|orchestrator|(?:video|blender|coding)\s+skills)[.!?]*$/i
   );
   if (dashboard) {
-    const name = dashboard[1].toLowerCase();
-    const aliases = { task: "tasks", memory: "brain" };
+    const name = dashboard[1].toLowerCase().replace(/\s+/g, " ");
+    const aliases = {
+      task: "tasks",
+      memory: "brain",
+      "video skills": "skills-video",
+      "blender skills": "skills-modeling",
+      "coding skills": "skills-engineering",
+    };
     return {
       type: "openWorkspaceDashboard",
       id: aliases[name] || name,
@@ -530,6 +637,12 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
     }
   }
   if (!resolved) {
+    // A misspelled control verb would otherwise be read as an alias, with
+    // the rest of the command as a message. Explicit messages take precedence.
+    if (fragment && !isSpokenCommandNoun(source.slice(0, fragment.index), fragment[1])) {
+      const mistake = matchCommandMistake(fragment[1]);
+      if (mistake) return unrecognizedSpokenCommand(fragment[1], mistake);
+    }
     const selectionMatch = source.match(SPOKEN_CONTACT_SELECTION_AT_END);
     const usedAsNoun =
       selectionMatch &&
@@ -572,6 +685,17 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
   const classification = classifySpokenCommand(resolved.match[2]);
   if (!classification) return null;
 
+  // Generic one-word destinations are potential contacts. Do not route a
+  // near miss like "switch to codec" there or stop a streaming preview.
+  if (
+    resolved.prefixed === true &&
+    classification.type === "autoSubmit" &&
+    !SPOKEN_KNOWN_TARGET.test(classification.commandText)
+  ) {
+    const mistake = matchCommandMistake(classification.commandText);
+    if (mistake) return unrecognizedSpokenCommand(classification.commandText, mistake);
+  }
+
   return {
     ...classification,
     body: trimSpokenCommandBody(resolved.match[1]),
@@ -587,16 +711,19 @@ function resolveSpokenTranscriptCommand(text, settings = {}) {
 function shouldStopForSpokenPreviewCommand(command, { handsFreePaused = false } = {}) {
   if (!command) return false;
 
+  // These single words can still grow into a complete Spotify command.
+  if (!command.body && /^(pause|resume)$/i.test(command.commandText)) return false;
   if (command.type === "pause") return !command.body;
   if (command.type === "unpause") return !command.body || handsFreePaused;
   // Neither a selection nor the first message word proves that the utterance
   // is finished. Wait for the existing silence timer or physical commit so
   // `clanker dax are you free tonight` is not cut off after "are".
   if (command.type === "autoSubmit" && command.contactMessage) return false;
-  // A preview can still grow into "VS Code Antigravity" or "Antigravity desktop".
+  // A preview can still grow into "note pad", "VS Code Antigravity" or
+  // "Antigravity desktop". Don't select a contact on the first fragment.
   if (
     command.type === "autoSubmit" &&
-    /\b(?:antigravity|v|v\s*s(?:\s*code)?|visual(?: studio(?: code)?)?)$/.test(command.commandText)
+    /\b(?:note|antigravity|v|v\s*s(?:\s*code)?|visual(?: studio(?: code)?)?)$/.test(command.commandText)
   ) return false;
 
   return [
@@ -612,6 +739,8 @@ function shouldStopForSpokenPreviewCommand(command, { handsFreePaused = false } 
 
 export {
   classifySpokenCommand,
+  isDesktopNearMiss,
+  resolveDesktopCommand,
   resolveSpokenTranscriptCommand,
   shouldStopForSpokenPreviewCommand,
   trimSpokenCommandBody,

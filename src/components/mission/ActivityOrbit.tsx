@@ -1,4 +1,5 @@
 import * as React from "react";
+import { usePanelActivity } from "./useMission";
 
 type OrbitTask = {
   id: string;
@@ -30,6 +31,9 @@ const COLORS: Record<string, string> = {
   working: "#45ffd9",
   review: "#7cc4ff",
   blocked: "#ffbe55",
+  timeout: "#ff985c",
+  stale: "#b7c7d5",
+  rejected: "#ceafff",
   done: "#63e6a8",
   failed: "#ff6e7f",
   queued: "#8da6bd",
@@ -169,7 +173,7 @@ function drawScene(
     ctx.moveTo(sx, sy);
     ctx.lineTo(n.x, n.y);
     ctx.stroke();
-    if (n.working || sel) {
+    if (n.working) {
       const p = (t * 0.62 + i * 0.21) % 1;
       ctx.globalAlpha = 0.85 * Math.sin(p * Math.PI);
       ctx.fillStyle = n.color;
@@ -307,6 +311,15 @@ export default function ActivityOrbit({
   const [size, setSize] = React.useState({ w: 320, h: 340 });
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [reduced, setReduced] = React.useState(false);
+  const mode = usePanelActivity();
+  const [inView, setInView] = React.useState(true);
+  React.useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
 
   const orbitTasks = React.useMemo(() => tasks.slice(0, 6), [tasks]);
   const moreTasks = React.useMemo(() => tasks.slice(6), [tasks]);
@@ -359,28 +372,26 @@ export default function ActivityOrbit({
 
   React.useEffect(() => {
     drawRef.current = { layout, selectedId };
-    if (reduced && canvasRef.current)
+    if (reduced && inView && mode !== "hidden" && canvasRef.current)
       drawScene(canvasRef.current, layout, selectedId, phaseRef.current);
-  }, [reduced, layout, selectedId]);
+  }, [reduced, layout, selectedId, inView, mode]);
 
   React.useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    if (reduced) {
-      drawScene(canvas, drawRef.current.layout, drawRef.current.selectedId, phaseRef.current);
-      return;
-    }
-    let raf = 0,
-      last = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (!canvas || reduced || !inView || mode === "hidden") return;
+    const interval = 1000 / (mode === "mirror" ? 30 : 60);
+    let raf = 0, last = performance.now(), due = last;
     const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (now < due - 0.5) return;
+      due = Math.max(due + interval, now);
       phaseRef.current += Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       drawScene(canvas, drawRef.current.layout, drawRef.current.selectedId, phaseRef.current);
-      raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [reduced]);
+  }, [reduced, inView, mode]);
 
   const css = React.useMemo(
     () => `
@@ -395,6 +406,7 @@ export default function ActivityOrbit({
 .${scope} .ao-sat:hover,.${scope} .ao-sat[aria-pressed="true"]{background:rgba(11,42,62,.95);box-shadow:0 0 16px rgba(69,255,217,.22);transform:translate(-50%,-50%) scale(1.03)}
 .${scope} button:focus-visible{outline:2px solid #78ffeb;outline-offset:2px}
 .${scope} .ao-r{display:flex;align-items:center;gap:5px;min-width:0;width:100%}
+.${scope} .ao-c .ao-r{gap:3px}
 .${scope} .ao-w{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600;line-height:1.15}
 .${scope} .ao-s{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9.5px;line-height:1.15;color:#a8ccd6}
 .${scope} .ao-t{flex:0 0 auto;font-size:9.5px;line-height:1.15;font-variant-numeric:tabular-nums;color:#8ec5d1}
@@ -414,7 +426,7 @@ export default function ActivityOrbit({
 .${scope} .ao-card{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:min(336px,calc(100% - 16px));max-height:calc(100% - 16px);overflow-y:auto;padding:10px 12px;border-radius:12px;background:rgba(5,19,31,.95);backdrop-filter:blur(10px);border:1px solid rgba(100,247,224,.38);box-shadow:0 12px 30px rgba(0,0,0,.55);z-index:6;display:flex;flex-direction:column;gap:6px}
 .${scope} .ao-x{border:0;background:rgba(255,255,255,.09);color:#d7f5f2;width:22px;height:22px;border-radius:6px;cursor:pointer;flex:0 0 auto;font-size:14px;line-height:1;display:grid;place-items:center}
 .${scope} .ao-pill{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 6px;border-radius:999px;border:1px solid currentColor;flex:0 0 auto}
-.${scope} .ao-meta{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:10.5px;color:#99c2ce}
+.${scope} .ao-meta{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;font-size:10.5px;color:#99c2ce}
 .${scope} .ao-meta b{color:#e8fbf8;font-weight:600;word-break:break-word}
 .${scope} .ao-prog{font-size:11px;line-height:1.35;color:#cde8ee;padding-top:4px;border-top:1px solid rgba(104,247,222,.14);overflow-wrap:anywhere}`,
     [scope]
@@ -463,7 +475,7 @@ export default function ActivityOrbit({
               type="button"
               className={layout.compact ? "ao-sat ao-c" : "ao-sat"}
               aria-pressed={isSel}
-              title={`${n.task.worker} — ${n.task.title}`}
+              title={`${n.task.worker} — ${n.task.status} · ${n.task.title}`}
               aria-label={`${n.task.worker}: ${n.task.title}, ${n.task.status}, ${elapsed}`}
               style={{
                 left: n.x,
@@ -487,7 +499,8 @@ export default function ActivityOrbit({
               </span>
               <span className="ao-r">
                 <span className="ao-s" style={layout.compact ? { color: n.color } : undefined}>
-                  {layout.compact ? n.task.status.trim() || "unknown" : n.task.title || "—"}
+                  {n.task.status.trim() || "unknown"}
+                  {!layout.compact && n.task.title && ` · ${n.task.title}`}
                 </span>
                 {layout.compact && n.task.elapsed !== null && (
                   <span className="ao-t">{elapsed}</span>
@@ -542,7 +555,8 @@ export default function ActivityOrbit({
                 Model: <b>{selected.model || "—"}</b>
               </span>
               <span>
-                Elapsed: <b>{formatElapsed(selected.elapsed)}</b>
+                {selected.status === "stale" ? "Last known" : "Elapsed"}{" "}
+                <b>{formatElapsed(selected.elapsed)}</b>
               </span>
             </div>
             <div className="ao-prog">{selected.progress || "—"}</div>
@@ -576,7 +590,7 @@ export default function ActivityOrbit({
                   type="button"
                   className="ao-mbtn"
                   aria-pressed={isSel}
-                  title={`${t.worker} — ${t.title}`}
+                  title={`${t.worker} — ${t.status} · ${t.title}`}
                   aria-label={`${t.worker}: ${t.title}, ${t.status}, ${elapsed}`}
                   style={{ borderColor: isSel ? col : undefined }}
                   onClick={(e) => toggle(t.id, e)}
@@ -591,7 +605,8 @@ export default function ActivityOrbit({
                     {layout.wide && t.elapsed !== null && <span className="ao-t">{elapsed}</span>}
                   </span>
                   <span className="ao-s" style={layout.wide ? undefined : { color: col }}>
-                    {layout.wide ? t.title || "—" : t.status.trim() || "unknown"}
+                    {t.status.trim() || "unknown"}
+                    {layout.wide && t.title && ` · ${t.title}`}
                   </span>
                 </button>
               );

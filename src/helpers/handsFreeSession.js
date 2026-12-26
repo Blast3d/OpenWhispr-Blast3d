@@ -204,6 +204,25 @@ class HandsFreeSession extends EventEmitter {
         throw error;
       }
     }
+    // While the mic is busy, keep only the latest automatic update. The
+    // renderer rechecks canRead before playback. Never interrupt active speech,
+    // discard an explicit replay, or let a helper retire its lead's update.
+    if (
+      ["codex", "claude-code"].includes(kind) &&
+      sessionId !== "unidentified" &&
+      !item.speakerRole && !item.recovered && !item.remoteDelivery &&
+      item.status === "pending"
+    ) {
+      for (const prior of this.items) {
+        if (
+          prior.conversationId === conversationId &&
+          prior.responseType === "acknowledgment" &&
+          prior.attempt === 1 &&
+          !prior.speakerRole && !prior.recovered && !prior.remoteDelivery &&
+          ["pending", "queued"].includes(prior.status)
+        ) prior.status = "skipped";
+      }
+    }
     if (active(item) && this.items.filter(active).length >= this.maxActive) {
       try {
         if (!this.archive) throw new Error("Local readback storage is unavailable.");
